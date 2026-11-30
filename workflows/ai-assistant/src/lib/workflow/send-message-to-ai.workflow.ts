@@ -155,16 +155,13 @@ export class SendMessageToAIWorkflow {
   }
 
   private async authorize(objectiveId: string, ownerId: string): Promise<void> {
-    const instance = this.runtime.peek(objectiveId);
-
-    if (instance) {
-      if (instance.ownerId !== ownerId) throw new ConversationNotFoundError(objectiveId);
-      return;
-    }
 
     if (!(await this.deps.chatService.hasConversation(objectiveId, ownerId))) {
       throw new ConversationNotFoundError(objectiveId);
     }
+
+    const instance = this.runtime.peek(objectiveId);
+
   }
 
   private async require(objectiveId: string, ownerId: string): Promise<AssistantInstance> {
@@ -178,7 +175,7 @@ export class SendMessageToAIWorkflow {
     create: boolean,
   ): Promise<AssistantInstance | null> {
     try {
-      return await this.runtime.obtain(objectiveId, ownerId, { create });
+      return await this.runtime.obtain(objectiveId, { create });
     } catch (error) {
       // L'état persisté appartient à quelqu'un d'autre : pour cette personne, il n'y a pas de conversation.
       if (error instanceof WorkflowOwnerMismatchError) throw new ConversationNotFoundError(objectiveId);

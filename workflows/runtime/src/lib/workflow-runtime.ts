@@ -12,7 +12,6 @@ import type {
 } from 'xstate';
 import { createActor } from 'xstate';
 import type { BusEvent, EventBus } from '@org/event-bus';
-import { WorkflowOwnerMismatchError } from './errors/workflow-owner-mismatch.error';
 import { StoredWorkflowState, WorkflowStateStore } from './protocols/workflow-state-store';
 import { WorkflowDefinition } from './workflow-definition';
 
@@ -41,13 +40,11 @@ export type WorkflowRuntimeOptions = {
 /** Une instance en mémoire : sa clé, la personne à qui elle appartient, son acteur. */
 export type WorkflowInstance<TMachine extends AnyStateMachine> = {
   readonly key: string;
-  readonly ownerId: string;
   readonly actor: Actor<TMachine>;
 };
 
 type Tracked<TMachine extends AnyStateMachine> = {
   key: string;
-  ownerId: string;
   actor: Actor<TMachine>;
   lastActivity: number;
   /** Les sauvegardes partent l'une après l'autre : une ancienne n'écrase jamais une plus récente. */
@@ -116,13 +113,11 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   }
 
   /**
-   * L'instance de cette clé : en mémoire, sinon restaurée depuis son état stocké, sinon (si `create`) créée
-   * pour `ownerId`. `null` quand rien n'existe et que `create` est faux. Un état stocké qui appartient à
-   * quelqu'un d'autre lève `WorkflowOwnerMismatchError`.
+   * L'instance de cette clé : en mémoire, sinon restaurée depuis son état stocké, sinon (si `create`).
+   * `null` quand rien n'existe et que `create` est faux.
    */
   obtain(
     key: string,
-    ownerId: string,
     { create }: { create: boolean },
   ): Promise<WorkflowInstance<TMachine> | null> {
     return this.withLock(key, async () => {
@@ -141,12 +136,10 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       const state = await this.store.findById(key);
 
       if (state) {
-        const owner = this.definition.ownerOf?.(state);
-        if (owner && owner !== ownerId) throw new WorkflowOwnerMismatchError(key);
-        return this.startRestored(key, ownerId, state);
+        return this.startRestored(key, state);
       }
 
-      return create ? this.track(key, ownerId, this.createActor()) : null;
+      return create ? this.track(key, this.createActor()) : null;
     });
   }
 
@@ -217,27 +210,25 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
 
   private startRestored(
     key: string,
-    ownerId: string,
     state: StoredWorkflowState<ContextFrom<TMachine>>,
   ): Tracked<TMachine> {
     const persisted = state.persistedSnapshot as Snapshot<unknown> | undefined;
 
     if (persisted && persisted.status === 'active') {
       try {
-        return this.track(key, ownerId, this.createActor(persisted));
+        return this.track(key, this.createActor(persisted));
       } catch (error) {
         this.logger.error(`Workflow ${key}: the persisted snapshot could not be restored`, error);
       }
     }
 
     // Un ancien format, ou un snapshot inutilisable : la définition sait le rebâtir ; sinon, on repart de zéro.
-    return this.track(key, ownerId, this.createActor(this.definition.recover?.(state)));
+    return this.track(key, this.createActor(this.definition.recover?.(state)));
   }
 
-  private track(key: string, ownerId: string, actor: Actor<TMachine>): Tracked<TMachine> {
+  private track(key: string, actor: Actor<TMachine>): Tracked<TMachine> {
     const tracked: Tracked<TMachine> = {
       key,
-      ownerId,
       actor,
       lastActivity: Date.now(),
       persisting: Promise.resolve(),
@@ -339,7 +330,6 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
         type: `${this.definition.name}.${type}`,
         source: this.definition.name,
         key: tracked.key,
-        ownerId: tracked.ownerId,
         audience,
         occurredAt: this.now().toISOString(),
         payload,

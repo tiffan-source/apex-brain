@@ -82,7 +82,6 @@ function createRuntime(definition: Partial<WorkflowDefinition<CounterMachine>> =
       {
         name: 'counter',
         machine,
-        ownerOf: (state) => state.context.owner || undefined,
         publicEvents: ['counted'],
         ...definition,
       },

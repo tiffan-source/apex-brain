@@ -9,8 +9,6 @@ export type WorkflowDefinition<TMachine extends AnyStateMachine> = {
   /** Le nom du workflow (`ai-assistant`). */
   name: string;
   machine: TMachine;
-  /** À qui appartient un état stocké, s'il le dit : le runtime refuse de le rendre à quelqu'un d'autre. */
-  ownerOf?: (state: StoredWorkflowState<ContextFrom<TMachine>>) => string | undefined;
   /**
    * Rebâtir un snapshot quand l'état stocké n'a pas de snapshot XState restaurable (un ancien format, un
    * snapshot qui ne se relit plus). Sans lui, l'instance repart de l'état initial.
