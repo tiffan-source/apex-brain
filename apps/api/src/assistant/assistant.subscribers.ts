@@ -10,7 +10,7 @@ import { EventBus } from '@org/event-bus';
  * sans savoir qui écoute. Des réactions du serveur, livrées sur une seule instance (celle où le tour a eu
  * lieu), pour qu'un tour ne compte pas autant de fois qu'il y a d'instances.
  *
- * Les abonnements durent autant que le bus : à l'arrêt, le runtime publie ses derniers événements, puis le
+ * Les abonnements durent autant que le bus : à l'arrêt, le workflow publie ses derniers événements, puis le
  * bus les remet avant de se fermer (`ProductionAdaptersModule`). Se désabonner plus tôt les perdrait.
  */
 @Injectable()

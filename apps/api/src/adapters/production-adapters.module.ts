@@ -38,7 +38,7 @@ export class ProductionAdaptersModule implements OnApplicationShutdown {
 
   /**
    * Fermer le bus en dernier : module global, ses crochets d'arrêt passent après ceux des modules qui
-   * l'utilisent (le runtime de l'assistant a publié ses derniers événements, les abonnés les traitent).
+   * l'utilisent (le workflow de l'assistant a publié ses derniers événements, les abonnés les traitent).
    */
   async onApplicationShutdown(): Promise<void> {
     await this.bus.close();

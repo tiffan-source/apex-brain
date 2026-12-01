@@ -16,7 +16,7 @@ l'application NestJS `apps/api`.
 │   contrôleurs ── schémas zod (contrat HTTP) ── gardes ── filtre      │
 │   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles)        │
 │   modules métier : assemblent cas d'usage et workflow sur les ports  │
-│   abonnés du bus : réagissent aux faits annoncés par les workflows   │
+│   abonnés du bus : réagissent aux événements publiés par un workflow │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
 └──────────────────────────────────────────────────────────────────────┘
      │ connexion, rôles    │ cas d'usage, queries   │ workflow
@@ -89,27 +89,34 @@ domaine, rien hors du dossier `bff/` ne les lit.
   plusieurs instances).
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : la machine, ses ports, et les règles d'une requête
-  (`SendMessageToAIWorkflow`). `aiAssistantWorkflow(…)` la confie au runtime.
+  (`SendMessageToAIWorkflow`), dont l'appartenance : à chaque requête, la conversation de l'objectif
+  doit être celle de la personne. `aiAssistantWorkflow(…)` confie la machine au runtime, et fait des
+  faits qu'elle annonce les événements de l'assistant, qu'il publie lui-même dans le bus
+  (`AssistantEventPublisher`, `events/assistant-events.ts`).
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,
-  `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il est le seul à écouter les faits
-  que la machine annonce (`emit`) : il les enveloppe et les publie dans le bus, après avoir sauvegardé
-  l'état qui les a produits.
+  `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il ne sait ni à qui appartient
+  une instance, ni ce que deviennent les faits que la machine annonce (`emit`) : seul à écouter les
+  acteurs, il les remet au workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui
+  les a produits. Il ne connaît pas le bus.
 - **Bus d'événements** : `libs/event-bus`, le port `EventBus` et sa version en mémoire (une seule
-  instance de l'API) ; `libs/redis`, sa version Redis (plusieurs instances, `EVENT_BUS=redis`). Un
-  fait porte son type (`ai-assistant.turn.succeeded`), sa source, sa clé, son propriétaire, son
-  `audience` (`public`, vers le client de la personne ; `internal`, jamais hors du serveur) et sa
-  charge. Les réactions de l'API sont des abonnés livrés sur une seule instance, celle qui publie
+  instance de l'API) ; `libs/redis`, sa version Redis (plusieurs instances, `EVENT_BUS=redis`). Les
+  workflows y publient leurs événements. Un événement porte son type
+  (`ai-assistant.turn.succeeded`), sa source, sa clé, son propriétaire, son `audience` (`public`,
+  vers le client de la personne ; `internal`, jamais hors du serveur) et sa charge. Les réactions de
+  l'API sont des abonnés livrés sur une seule instance, celle qui publie
   (`apps/api/src/assistant/assistant.subscribers.ts` : le comptage d'usage d'Akari, la
   journalisation des pannes de tour) ; le flux SSE des clients est un abonné livré sur chaque
   instance (`assistant-event-stream.ts`, `delivery: 'every-instance'` : les événements publics d'un
-  objectif, pour sa propriétaire, quelle que soit l'instance où tourne le tour). Au plus une fois :
-  un fait peut se perdre si le serveur tombe entre la sauvegarde et la publication, ou, pour les
-  autres instances, pendant une coupure de Redis.
+  objectif, pour sa propriétaire, quelle que soit l'instance où tourne le tour ; l'état n'y passe
+  pas, il se lit par `GET …/assistant`). Au plus une fois : un événement peut se perdre si le
+  serveur tombe entre la sauvegarde et la publication, ou, pour les autres instances, pendant une
+  coupure de Redis.
 - **Arrêt** : les flux SSE se terminent avant que le serveur HTTP ne ferme ses connexions
-  (`beforeApplicationShutdown`), le runtime termine ses sauvegardes et publications, puis le bus se
-  ferme en dernier (module global des adaptateurs), une fois ses abonnés servis.
+  (`beforeApplicationShutdown`), le runtime termine ses sauvegardes et la remise des faits (que le
+  workflow publie), puis le bus se ferme en dernier (module global des adaptateurs), une fois ses
+  abonnés servis.
 - **Racine de composition** : `apps/api/src/adapters/production-adapters.module.ts` (ports →
   adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports).
 - **Contrat HTTP** : `apps/api/src/<contexte>/*.schemas.ts` (zod) ; les mêmes schémas valident

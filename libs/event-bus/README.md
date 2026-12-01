@@ -1,8 +1,9 @@
 # event-bus
 
 Le bus d'événements ([ADR 0010](../../docs/adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) : les
-workflows y publient leurs faits, l'application s'y abonne pour réagir, sans que l'un connaisse les
-autres ni le bus qui les transporte (tag `type:runtime`).
+workflows y publient leurs événements, l'application s'y abonne pour réagir, sans que l'un connaisse
+les autres ni le bus qui les transporte (tag `type:runtime`). Le runtime des workflows, lui, ne le
+connaît pas : c'est chaque workflow qui publie.
 
 - `EventBus` : le port (`publish`, `subscribe`, `close`) ; `BusEvent` : l'enveloppe d'un fait ;
   `parseBusEvent` : relire un fait transporté en JSON par un bus distant.
