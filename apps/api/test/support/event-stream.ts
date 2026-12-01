@@ -30,6 +30,8 @@ export async function openEventStream(url: string, authorization?: string) {
 
   const messages: StreamMessage[] = [];
   const comments: string[] = [];
+  /** Les délais de reconnexion que le serveur a donnés (champ `retry`), en millisecondes. */
+  const retries: number[] = [];
   const closed = new Promise<void>((resolve) => res.on('close', resolve));
   const ended = new Promise<void>((resolve) => res.on('end', resolve));
   res.setEncoding('utf8');
@@ -40,7 +42,7 @@ export async function openEventStream(url: string, authorization?: string) {
     res.on('data', (chunk: string) => {
       buffer += chunk;
       for (let end = buffer.indexOf('\n\n'); end >= 0; end = buffer.indexOf('\n\n')) {
-        readFrame(buffer.slice(0, end), messages, comments);
+        readFrame(buffer.slice(0, end), messages, comments, retries);
         buffer = buffer.slice(end + 2);
       }
     });
@@ -58,6 +60,7 @@ export async function openEventStream(url: string, authorization?: string) {
     body,
     messages,
     comments,
+    retries,
     /** Attendre le premier message, dans l'ordre d'arrivée, qui satisfait `predicate`. */
     waitFor: (predicate: (message: StreamMessage) => boolean): Promise<StreamMessage> =>
       vi.waitFor(
@@ -79,7 +82,7 @@ export async function openEventStream(url: string, authorization?: string) {
 
 export type EventStream = Awaited<ReturnType<typeof openEventStream>>;
 
-function readFrame(frame: string, messages: StreamMessage[], comments: string[]): void {
+function readFrame(frame: string, messages: StreamMessage[], comments: string[], retries: number[]): void {
   let event = 'message';
   let id: string | undefined;
   const data: string[] = [];
@@ -95,6 +98,7 @@ function readFrame(frame: string, messages: StreamMessage[], comments: string[])
     if (field === 'event') event = value;
     else if (field === 'id') id = value;
     else if (field === 'data') data.push(value);
+    else if (field === 'retry') retries.push(Number(value));
   }
 
   if (data.length > 0) messages.push({ event, id, data: JSON.parse(data.join('\n')) });

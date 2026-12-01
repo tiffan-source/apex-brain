@@ -82,6 +82,9 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     expect(stream.status).toBe(200);
     expect(stream.contentType).toContain('text/event-stream');
     await opened(stream);
+    // Dès l'ouverture, sans événement : le délai avant de se reconnecter.
+    expect(stream.retries).toEqual([3000]);
+    expect(stream.messages).toEqual([]);
 
     t.ai.willRespond(t.ai.text('Bonjour !'));
     expect((await send('Salut')).status).toBe(202);
