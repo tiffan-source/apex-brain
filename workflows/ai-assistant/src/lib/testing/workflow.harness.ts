@@ -2,22 +2,22 @@ import { ScriptedAIProvider } from '@org/ai/testing';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { SequentialIdGenerator } from '@org/chore/testing';
 import { ObjectiveInternalService } from '@org/objective';
+import { BusEvent, InMemoryEventBus } from '@org/event-bus';
 import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objective/testing';
+import { InMemoryWorkflowStateStore, WorkflowLogger, WorkflowRuntimeOptions } from '@org/workflow-runtime';
 import { AIService } from '../ai/ai.service';
 import { ChatService } from '../chat/chat.service';
 import { AkariSystemContextProvider } from '../context/system-context.provider';
-import { InMemoryWorkflowStateRepository } from '../persistence/in-memory-workflow-state.repository';
 import { CreateSubObjectiveTool } from '../tools/create-sub-objective.tool';
 import { CreateTaskTool } from '../tools/create-task.tool';
 import { GetObjectiveTreeTool } from '../tools/get-objective-tree.tool';
 import { ToolExecutor } from '../tools/tool-executor';
 import { ToolPolicy } from '../tools/tool-policy';
 import { ToolRegistry } from '../tools/tool-registry';
+import { WorkflowContext, WorkflowStateValue } from '../model/workflow.model';
 import {
   SendMessageToAIWorkflow,
   SendMessageToAIWorkflowDependencies,
-  SendMessageToAIWorkflowOptions,
-  WorkflowLogger,
 } from '../workflow/send-message-to-ai.workflow';
 import { WorkflowStateView, WorkflowStatus } from '../workflow/workflow-state.view';
 
@@ -33,9 +33,10 @@ export const silentLogger: WorkflowLogger & { errors: unknown[] } = {
 
 /**
  * Un workflow complet branché sur des doublures en mémoire : Alice possède l'objectif `o1`
- * (avec sa conversation), Mallory possède `m1`.
+ * (avec sa conversation), Mallory possède `m1`. Le workflow est construit comme dans l'API : il reçoit
+ * ses dépendances, et bâtit lui-même sa machine et son runtime.
  */
-export function createWorkflowHarness(options: SendMessageToAIWorkflowOptions = {}) {
+export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
   const objectives = createInMemoryObjectiveInfrastructure();
   const chat = createInMemoryChatInfrastructure();
   const ai = new ScriptedAIProvider();
@@ -54,21 +55,34 @@ export function createWorkflowHarness(options: SendMessageToAIWorkflowOptions = 
     new CreateSubObjectiveTool(objectiveService),
     new CreateTaskTool(objectiveService),
   ]);
-  const workflowStateRepository = new InMemoryWorkflowStateRepository();
+  const workflowStates = new InMemoryWorkflowStateStore<WorkflowContext, WorkflowStateValue>();
+  const bus = new InMemoryEventBus(silentLogger);
+  /** Tout ce que l'assistant a publié dans le bus, dans l'ordre. */
+  const events: BusEvent[] = [];
+  bus.subscribe('*', (event) => void events.push(event));
+  const workflows: SendMessageToAIWorkflow[] = [];
 
+  /** Les dépendances du workflow. Un test peut en changer une (l'horloge…) avant `restart`. */
   const deps: SendMessageToAIWorkflowDependencies = {
     chatService: new ChatService(chat.getConversationsQuery, chat.addMessageCommand),
     aiService: new AIService(ai),
+    toolRegistry,
     toolExecutor: new ToolExecutor(toolRegistry),
     toolPolicy: new ToolPolicy(toolRegistry),
-    toolRegistry,
     systemContextProvider: new AkariSystemContextProvider(),
     idGenerator: new SequentialIdGenerator('message'),
-    workflowStateRepository,
+    workflowStates,
+    eventPublisher: bus,
   };
 
-  const build = (overrides: SendMessageToAIWorkflowOptions = {}) =>
-    new SendMessageToAIWorkflow(deps, { logger: silentLogger, ...options, ...overrides });
+  const build = (overrides: WorkflowRuntimeOptions = {}) => {
+    const workflow = new SendMessageToAIWorkflow({
+      ...deps,
+      runtimeOptions: { logger: silentLogger, ...options, ...overrides },
+    });
+    workflows.push(workflow);
+    return workflow;
+  };
 
   return {
     workflow: build(),
@@ -78,7 +92,14 @@ export function createWorkflowHarness(options: SendMessageToAIWorkflowOptions = 
     ai,
     chat,
     objectives,
-    workflowStateRepository,
+    workflowStates,
+    bus,
+    events,
+    /** Attendre que les sauvegardes soient faites, les événements publiés et leurs abonnés servis. */
+    settle: async () => {
+      for (const workflow of workflows) await workflow.idle();
+      await bus.idle();
+    },
   };
 }
 
