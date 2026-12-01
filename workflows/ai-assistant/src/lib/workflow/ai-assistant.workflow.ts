@@ -10,8 +10,9 @@ import { isRestingValue } from './workflow-state.view';
 
 /**
  * Le workflow de l'assistant, tel que le runtime l'héberge : la machine munie de ses ports, et ce que le
- * runtime ne sait pas seul (à qui appartient un état stocké, comment relire un document d'Apex, quand une
- * instance est au repos, que faire des faits que la machine annonce).
+ * runtime ne sait pas seul (comment relire un document d'Apex, quand une instance est au repos, que faire
+ * des faits que la machine annonce). À qui appartient une instance, le runtime n'a pas à le savoir : c'est
+ * `SendMessageToAIWorkflow` qui le vérifie.
  *
  * `events` : où le workflow publie ses événements. La machine, elle, ne reçoit que `deps`.
  */
@@ -27,7 +28,6 @@ export function aiAssistantWorkflow(
     machine,
     // Les faits de la machine deviennent les événements de l'assistant : le workflow les publie lui-même.
     onAnnouncement: (announcement) => publisher.publish(announcement),
-    ownerOf: (state) => state.context?.userId || undefined,
     isResting: (snapshot) => isRestingValue(snapshot.value as WorkflowStateValue),
     // Document d'Apex (valeur + contexte), ou snapshot inutilisable. Un état au repos se reprend tel quel ;
     // un tour qui était en cours ne peut pas être relancé : on revient au repos et on le dit.

@@ -725,6 +725,29 @@ describe('SendMessageToAIWorkflow', () => {
       }
     });
 
+    it('vérifie la conversation à chaque requête, même quand le workflow est déjà en mémoire', async () => {
+      const { workflow, ai, chat } = createWorkflowHarness();
+      ai.willRespond(ai.text('Salut Alice.'));
+      await workflow.sendMessage('o1', 'alice', 'Salut');
+      await waitForStatus(workflow, 'ready');
+      expect(workflow.activeWorkflowCount).toBe(1);
+
+      // La conversation n'est plus la sienne (ici, elle a disparu) : le workflow resté en mémoire ne
+      // répond plus. Le runtime ne sait pas à qui il est, c'est la façade qui le vérifie.
+      chat.db.deleteConversation('o1');
+
+      for (const attempt of [
+        workflow.getState('o1', 'alice'),
+        workflow.sendMessage('o1', 'alice', 'Encore'),
+        workflow.respondToPermission('o1', 'alice', true),
+      ]) {
+        await expect(attempt).resolves.toMatchObject({
+          success: false,
+          error: { code: 'CONVERSATION_NOT_FOUND' },
+        });
+      }
+    });
+
     it('signale CONVERSATION_NOT_FOUND pour un objectif sans conversation', async () => {
       const { workflow } = createWorkflowHarness();
 

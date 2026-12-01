@@ -1,10 +1,9 @@
 import { assign, emit, fromPromise, setup } from 'xstate';
-import { WorkflowOwnerMismatchError } from './errors/workflow-owner-mismatch.error';
 import { InMemoryWorkflowStateStore } from './memory/in-memory-workflow-state-store';
 import { WorkflowAnnouncement, WorkflowDefinition } from './workflow-definition';
 import { WorkflowLogger, WorkflowRuntime, WorkflowRuntimeOptions } from './workflow-runtime';
 
-type Context = { owner: string; done: number };
+type Context = { done: number };
 
 /** Une étape lente, que le test termine quand il veut. */
 function slowStep() {
@@ -25,7 +24,7 @@ function counterMachine(step: ReturnType<typeof slowStep>) {
   return setup({
     types: {
       context: {} as Context,
-      events: {} as { type: 'start'; owner: string },
+      events: {} as { type: 'start' },
       emitted: {} as { type: 'counted'; done: number } | { type: 'audited'; secret: string },
     },
     actors: {
@@ -34,10 +33,10 @@ function counterMachine(step: ReturnType<typeof slowStep>) {
   }).createMachine({
     id: 'counter',
     initial: 'idle',
-    context: { owner: '', done: 0 },
+    context: { done: 0 },
     states: {
       idle: {
-        on: { start: { target: 'working', actions: assign({ owner: ({ event }) => event.owner }) } },
+        on: { start: 'working' },
       },
       working: {
         invoke: {
@@ -79,7 +78,6 @@ function createRuntime(definition: Partial<WorkflowDefinition<CounterMachine>> =
       {
         name: 'counter',
         machine,
-        ownerOf: (state) => state.context.owner || undefined,
         onAnnouncement: (announcement) => void announced.push(announcement),
         ...definition,
       },
@@ -98,11 +96,11 @@ describe('WorkflowRuntime', () => {
   it("ne crée une instance que sur demande, et sauvegarde dès qu'elle existe", async () => {
     const { runtime, store } = createRuntime();
 
-    await expect(runtime.obtain('k', 'alice', { create: false })).resolves.toBeNull();
+    await expect(runtime.obtain('k', { create: false })).resolves.toBeNull();
     expect(store.saves).toBe(0);
 
-    const instance = await runtime.obtain('k', 'alice', { create: true });
-    expect(instance).toMatchObject({ key: 'k', ownerId: 'alice' });
+    const instance = await runtime.obtain('k', { create: true });
+    expect(instance).toMatchObject({ key: 'k' });
     expect(runtime.activeCount).toBe(1);
 
     await runtime.shutdown();
@@ -112,14 +110,14 @@ describe('WorkflowRuntime', () => {
 
   it("relance après un redémarrage l'étape qui était en cours", async () => {
     const { runtime, restart, store, step } = createRuntime();
-    const instance = await runtime.obtain('k', 'alice', { create: true });
+    const instance = await runtime.obtain('k', { create: true });
 
-    instance?.actor.send({ type: 'start', owner: 'alice' });
+    instance?.actor.send({ type: 'start' });
     expect(step.started).toBe(1);
     await runtime.shutdown();
     await expect(store.findById('k')).resolves.toMatchObject({ value: 'working' });
 
-    const restored = await restart().obtain('k', 'alice', { create: false });
+    const restored = await restart().obtain('k', { create: false });
     expect(step.started).toBe(2);
 
     step.finishAll();
@@ -127,41 +125,28 @@ describe('WorkflowRuntime', () => {
     expect(restored?.actor.getSnapshot().context.done).toBe(1);
   });
 
-  it("refuse de rendre l'état stocké de quelqu'un d'autre", async () => {
-    const { runtime, restart, step } = createRuntime();
-    const instance = await runtime.obtain('k', 'alice', { create: true });
-    instance?.actor.send({ type: 'start', owner: 'alice' });
-    step.finishAll();
-    await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
-    await runtime.shutdown();
-
-    await expect(restart().obtain('k', 'mallory', { create: true })).rejects.toBeInstanceOf(
-      WorkflowOwnerMismatchError,
-    );
-  });
-
   it("rebâtit l'instance avec la définition quand l'état stocké n'a pas de snapshot XState", async () => {
     const withRecover = createRuntime({
       recover: (state) => withRecover.machine.resolveState({ value: 'idle', context: state.context }),
     });
-    await withRecover.store.overwrite({ id: 'k', value: 'idle', context: { owner: 'alice', done: 7 } });
+    await withRecover.store.overwrite({ id: 'k', value: 'idle', context: { done: 7 } });
 
-    const recovered = await withRecover.runtime.obtain('k', 'alice', { create: false });
+    const recovered = await withRecover.runtime.obtain('k', { create: false });
     expect(recovered?.actor.getSnapshot().context.done).toBe(7);
 
     // Sans `recover`, l'instance repart de l'état initial.
     const plain = createRuntime();
-    await plain.store.overwrite({ id: 'k', value: 'idle', context: { owner: 'alice', done: 7 } });
-    const fresh = await plain.runtime.obtain('k', 'alice', { create: false });
+    await plain.store.overwrite({ id: 'k', value: 'idle', context: { done: 7 } });
+    const fresh = await plain.runtime.obtain('k', { create: false });
     expect(fresh?.actor.getSnapshot().context.done).toBe(0);
   });
 
   it("libère la mémoire des instances au repos, jamais d'une instance en pleine étape", async () => {
     const { restart, step } = createRuntime();
     const runtime = restart({ idleTimeoutMs: 1000 });
-    await runtime.obtain('resting', 'alice', { create: true });
-    const busy = await runtime.obtain('busy', 'alice', { create: true });
-    busy?.actor.send({ type: 'start', owner: 'alice' });
+    await runtime.obtain('resting', { create: true });
+    const busy = await runtime.obtain('busy', { create: true });
+    busy?.actor.send({ type: 'start' });
 
     await expect(runtime.evictIdle(Date.now())).resolves.toEqual([]);
     await expect(runtime.evictIdle(Date.now() + 5000)).resolves.toEqual(['resting']);
@@ -174,7 +159,7 @@ describe('WorkflowRuntime', () => {
 
   it("oublie une instance : plus d'acteur, plus d'état stocké", async () => {
     const { runtime, store } = createRuntime();
-    await runtime.obtain('k', 'alice', { create: true });
+    await runtime.obtain('k', { create: true });
 
     await runtime.forget('k');
 
@@ -184,9 +169,9 @@ describe('WorkflowRuntime', () => {
 
   it('remet au workflow les faits que la machine annonce, tels quels, avec leur état', async () => {
     const { runtime, step, announced } = createRuntime();
-    const instance = await runtime.obtain('k', 'alice', { create: true });
+    const instance = await runtime.obtain('k', { create: true });
 
-    instance?.actor.send({ type: 'start', owner: 'alice' });
+    instance?.actor.send({ type: 'start' });
     step.finishAll();
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.idle();
@@ -198,8 +183,8 @@ describe('WorkflowRuntime', () => {
     ]);
     // L'état qui les accompagne est celui que leur transition a produit.
     expect(announced.map(({ snapshot }) => [snapshot.value, snapshot.context])).toEqual([
-      ['idle', { owner: 'alice', done: 1 }],
-      ['idle', { owner: 'alice', done: 1 }],
+      ['idle', { done: 1 }],
+      ['idle', { done: 1 }],
     ]);
   });
 
@@ -215,8 +200,8 @@ describe('WorkflowRuntime', () => {
       order.push(`sauvegarde ${String(state.value)} ${state.context.done}`);
     });
 
-    const instance = await runtime.obtain('k', 'alice', { create: true });
-    instance?.actor.send({ type: 'start', owner: 'alice' });
+    const instance = await runtime.obtain('k', { create: true });
+    instance?.actor.send({ type: 'start' });
     step.finishAll();
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.idle();
@@ -240,8 +225,8 @@ describe('WorkflowRuntime', () => {
       },
     });
 
-    const instance = await runtime.obtain('k', 'alice', { create: true });
-    instance?.actor.send({ type: 'start', owner: 'alice' });
+    const instance = await runtime.obtain('k', { create: true });
+    instance?.actor.send({ type: 'start' });
     step.finishAll();
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.shutdown();
@@ -261,8 +246,8 @@ describe('WorkflowRuntime', () => {
     const saveFailure = new Error('stockage injoignable');
     vi.spyOn(store, 'save').mockRejectedValue(saveFailure);
 
-    const instance = await runtime.obtain('k', 'alice', { create: true });
-    instance?.actor.send({ type: 'start', owner: 'alice' });
+    const instance = await runtime.obtain('k', { create: true });
+    instance?.actor.send({ type: 'start' });
     step.finishAll();
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.idle();
@@ -275,9 +260,9 @@ describe('WorkflowRuntime', () => {
 
   it("laisse sans suite les faits d'un workflow qui n'en fait rien", async () => {
     const { runtime, step, store } = createRuntime({ onAnnouncement: undefined });
-    const instance = await runtime.obtain('k', 'alice', { create: true });
+    const instance = await runtime.obtain('k', { create: true });
 
-    instance?.actor.send({ type: 'start', owner: 'alice' });
+    instance?.actor.send({ type: 'start' });
     step.finishAll();
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.shutdown();

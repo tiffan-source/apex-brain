@@ -1,7 +1,6 @@
 import { ConversationNotFoundError } from '@org/chat';
 import { Result, runWithResult } from '@org/chore';
 import type { WorkflowInstance, WorkflowRuntime } from '@org/workflow-runtime';
-import { WorkflowOwnerMismatchError } from '@org/workflow-runtime';
 import { NoPendingPermissionError } from '../errors/no-pending-permission.error';
 import { WorkflowBusyError } from '../errors/workflow-busy.error';
 import { WORKFLOW_READY_FOR_NEW_MESSAGE, WorkflowStateValue } from '../model/workflow.model';
@@ -32,6 +31,8 @@ type AssistantInstance = WorkflowInstance<ConversationMachine>;
  * Chaque méthode vérifie d'abord que la conversation de l'objectif appartient à la personne, puis demande au
  * runtime l'instance de l'objectif : en mémoire, restaurée depuis son état persisté, ou créée. Le runtime
  * héberge les acteurs et persiste chaque transition ; restaurer un snapshot relance l'étape qui était en cours.
+ *
+ * L'appartenance se vérifie ici, à chaque requête : le runtime ne sait pas à qui est une instance.
  */
 export class SendMessageToAIWorkflow {
   private readonly runtime: WorkflowRuntime<ConversationMachine>;
@@ -154,14 +155,8 @@ export class SendMessageToAIWorkflow {
     return this.runtime.activeCount;
   }
 
+  /** La conversation de l'objectif doit être celle de la personne : sinon, pour elle, il n'y en a pas. */
   private async authorize(objectiveId: string, ownerId: string): Promise<void> {
-    const instance = this.runtime.peek(objectiveId);
-
-    if (instance) {
-      if (instance.ownerId !== ownerId) throw new ConversationNotFoundError(objectiveId);
-      return;
-    }
-
     if (!(await this.deps.chatService.hasConversation(objectiveId, ownerId))) {
       throw new ConversationNotFoundError(objectiveId);
     }
@@ -177,13 +172,14 @@ export class SendMessageToAIWorkflow {
     ownerId: string,
     create: boolean,
   ): Promise<AssistantInstance | null> {
-    try {
-      return await this.runtime.obtain(objectiveId, ownerId, { create });
-    } catch (error) {
-      // L'état persisté appartient à quelqu'un d'autre : pour cette personne, il n'y a pas de conversation.
-      if (error instanceof WorkflowOwnerMismatchError) throw new ConversationNotFoundError(objectiveId);
-      throw error;
-    }
+    const instance = await this.runtime.obtain(objectiveId, { create });
+
+    // La machine garde la personne de son dernier tour. Un état qui a servi à quelqu'un d'autre n'est pas
+    // rendu : pour cette personne, il n'y a pas de conversation.
+    const servedUserId = instance?.actor.getSnapshot().context.userId;
+    if (servedUserId && servedUserId !== ownerId) throw new ConversationNotFoundError(objectiveId);
+
+    return instance;
   }
 
   private view(objectiveId: string, instance: AssistantInstance): WorkflowStateView {
