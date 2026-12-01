@@ -14,9 +14,9 @@ const HEARTBEAT_MS = 25_000;
 const RECONNECT_AFTER_MS = 3_000;
 
 /**
- * Le flux SSE de l'assistant, pour la propriétaire d'un objectif (docs/adr/0010) : son état à l'ouverture,
- * puis les événements publics de son objectif, tels que le bus les transporte. Le bus garde les événements
- * internes et ceux des autres personnes ; le flux ne lit rien d'autre que le bus et l'état.
+ * Le flux SSE de l'assistant, pour la propriétaire d'un objectif (docs/adr/0010) : les événements publics
+ * de son objectif, tels que le bus les transporte. Les événements internes et ceux des autres personnes
+ * n'y passent pas. L'état de l'assistant n'y passe pas non plus : il se lit par `GET …/assistant`.
  */
 @Injectable()
 export class AssistantEventStream implements BeforeApplicationShutdown {
@@ -46,18 +46,13 @@ export class AssistantEventStream implements BeforeApplicationShutdown {
       // Le serveur s'arrête : rien à suivre ici.
       if (this.closing) return subscriber.complete();
 
-      let started = false;
-      const waiting: BusEvent[] = [];
       this.active.add(subscriber);
 
-      // Abonné au bus avant de relire l'état : rien ne se perd entre les deux, au pire un état arrive deux fois.
       // Sur chaque instance : le workflow de l'objectif ne tourne pas forcément sur celle de ce flux.
       const subscription = this.bus.subscribe(
         '*',
         (event) => {
-          if (!isForOwner(event, objectiveId, ownerId)) return;
-          if (started) subscriber.next(toMessage(event));
-          else waiting.push(event);
+          if (isForOwner(event, objectiveId, ownerId)) subscriber.next(toMessage(event));
         },
         { delivery: 'every-instance' },
       );
@@ -65,15 +60,8 @@ export class AssistantEventStream implements BeforeApplicationShutdown {
       const heartbeat = setInterval(() => subscriber.next({ comment: 'ping' }), HEARTBEAT_MS);
       heartbeat.unref();
 
-      void this.workflow.getState(objectiveId, ownerId).then((state) => {
-        if (subscriber.closed) return;
-        // La conversation a disparu entre-temps : le flux se ferme, la reconnexion dira 404.
-        if (!state.success) return subscriber.complete();
-
-        subscriber.next({ type: 'state.changed', data: state.data, retry: RECONNECT_AFTER_MS });
-        for (const event of waiting.splice(0)) subscriber.next(toMessage(event));
-        started = true;
-      });
+      // Dès l'ouverture, une fois abonné au bus : le délai de reconnexion, sans événement.
+      subscriber.next({ comment: 'open', retry: RECONNECT_AFTER_MS });
 
       return () => {
         clearInterval(heartbeat);

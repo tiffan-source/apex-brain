@@ -54,7 +54,7 @@ describe("L'assistant sur plusieurs instances (e2e)", () => {
       alice.authorization,
     );
     streams.push(stream);
-    await stream.waitFor(() => true);
+    await vi.waitFor(() => expect(stream.comments).toContain('open'));
 
     // … le message part sur la première, où tourne le tour.
     first.ai.willRespond(first.ai.text('Bonjour !'));
@@ -66,16 +66,17 @@ describe("L'assistant sur plusieurs instances (e2e)", () => {
     expect(sent.status).toBe(202);
 
     const succeeded = await stream.waitFor(({ event }) => event === 'turn.succeeded');
-    const final = await stream.waitFor(
-      ({ event, data }) =>
-        event === 'state.changed' &&
-        workflowStateResponseSchema.parse(data).lastRegisteredMessage?.sender === 'AI',
-    );
     await first.settle();
     await second.settle();
     await cluster.idle();
 
-    const reply = workflowStateResponseSchema.parse(final.data).lastRegisteredMessage;
+    // L'état se lit sur l'instance qui héberge la conversation.
+    const read = await first
+      .http()
+      .get(`/v2/objectives/${objectiveId}/assistant`)
+      .set('Authorization', alice.authorization);
+    const reply = workflowStateResponseSchema.parse(read.body).lastRegisteredMessage;
+    expect(reply?.sender).toBe('AI');
     expect(succeeded.data).toEqual({ replyMessageId: reply?.id });
     // Les deux instances sont abonnées au comptage : seule celle du tour a réagi.
     expect(recorded).toHaveBeenCalledTimes(1);

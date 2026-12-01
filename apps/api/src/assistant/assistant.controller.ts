@@ -54,17 +54,17 @@ export class AssistantController {
   }
 
   /**
-   * Suivre l'assistant en direct (SSE) : `state.changed` (l'état, comme `GET …/assistant`) à l'ouverture
-   * puis après chaque transition, `turn.succeeded` quand Akari a répondu. Remplace l'interrogation chaque
-   * seconde, pas la lecture : à chaque reconnexion, le flux repart de l'état.
+   * Suivre l'assistant en direct (SSE) : les événements publics de l'objectif, aujourd'hui `turn.succeeded`
+   * quand Akari a répondu. Le flux ne porte pas l'état : il se lit, et se suit pendant un tour, par
+   * `GET …/assistant`.
    */
   @Sse('events')
   @ApiProduces('text/event-stream')
   @ApiResponse({
     status: 200,
     description:
-      'Flux `text/event-stream` : `state.changed` (données : `WorkflowState`), `turn.succeeded` ' +
-      '(données : `{ replyMessageId }`), et un commentaire `ping` régulier',
+      'Flux `text/event-stream` : `turn.succeeded` (données : `{ replyMessageId }`), et un commentaire ' +
+      '`ping` régulier',
   })
   @ApiResponse({ status: 404, description: 'CONVERSATION_NOT_FOUND', schema: openApiErrorSchema() })
   events(

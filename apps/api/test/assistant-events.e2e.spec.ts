@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { AIProviderError } from '@org/ai';
 import { workflowStateResponseSchema } from '../src/assistant/assistant.schemas';
-import type { EventStream, StreamMessage } from './support/event-stream';
+import type { EventStream } from './support/event-stream';
 import { openEventStream } from './support/event-stream';
 import type { TestApp } from './support/test-app';
 import { createTestApp } from './support/test-app';
@@ -50,6 +50,9 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     return stream;
   };
 
+  /** Le flux est ouvert et abonné au bus : son premier commentaire est arrivé. */
+  const opened = (stream: EventStream) => vi.waitFor(() => expect(stream.comments).toContain('open'));
+
   const send = (message: string, who = alice, id = objectiveId) =>
     t
       .http()
@@ -57,88 +60,89 @@ describe("Flux SSE de l'assistant (e2e)", () => {
       .set('Authorization', who.authorization)
       .send({ message });
 
-  const stateOf = (message: StreamMessage): State => workflowStateResponseSchema.parse(message.data);
-  const states = (stream: EventStream) =>
-    stream.messages.filter(({ event }) => event === 'state.changed').map(stateOf);
+  const read = async (who: Person, id = objectiveId): Promise<State> => {
+    const response = await t
+      .http()
+      .get(`/v2/objectives/${id}/assistant`)
+      .set('Authorization', who.authorization);
+    expect(response.status).toBe(200);
+    return workflowStateResponseSchema.parse(response.body);
+  };
 
-  it("suit un tour en direct : l'état à l'ouverture, chaque étape, puis la réponse d'Akari", async () => {
+  /** Interroger l'état, comme un client, jusqu'à ce que le tour soit revenu au repos. */
+  const turnEnded = (who: Person, id = objectiveId) =>
+    vi.waitFor(async () => {
+      const state = await read(who, id);
+      expect(state.status).toBe('ready');
+      return state;
+    });
+
+  it("annonce en direct la réponse d'Akari, et ne porte pas l'état", async () => {
     const stream = await open(alice);
     expect(stream.status).toBe(200);
     expect(stream.contentType).toContain('text/event-stream');
-
-    const opening = await stream.waitFor(() => true);
-    expect(opening.event).toBe('state.changed');
-    expect(stateOf(opening)).toMatchObject({ objectiveId, status: 'ready', activity: null });
+    await opened(stream);
 
     t.ai.willRespond(t.ai.text('Bonjour !'));
     expect((await send('Salut')).status).toBe(202);
 
     const succeeded = await stream.waitFor(({ event }) => event === 'turn.succeeded');
-    const final = await stream.waitFor(
-      (message) =>
-        message.event === 'state.changed' && stateOf(message).lastRegisteredMessage?.sender === 'AI',
-    );
+    await t.settle();
 
-    expect(stateOf(final)).toMatchObject({ status: 'ready', activity: null, lastError: null });
-    expect(succeeded.data).toEqual({ replyMessageId: stateOf(final).lastRegisteredMessage?.id });
-    // Chaque étape passe par le flux, même trop brève pour une interrogation chaque seconde.
-    expect(states(stream).map(({ activity }) => activity?.step ?? null)).toEqual([
-      null,
-      null,
-      'saving-message',
-      'thinking',
-      'saving-reply',
-      null,
-    ]);
-    // Le dernier état est celui que rend la lecture.
-    const read = await t
-      .http()
-      .get(`/v2/objectives/${objectiveId}/assistant`)
-      .set('Authorization', alice.authorization);
-    expect(final.data).toEqual(read.body);
+    // L'état se lit à part ; il n'est pas en retard sur l'événement : la réponse annoncée y est.
+    const state = await read(alice);
+    expect(state).toMatchObject({ status: 'ready', activity: null, lastError: null });
+    expect(state.lastRegisteredMessage?.sender).toBe('AI');
+    expect(succeeded.id).toEqual(expect.any(String));
+    expect(succeeded.data).toEqual({ replyMessageId: state.lastRegisteredMessage?.id });
+    // Ni l'état, ni les étapes du tour ne passent par le flux.
+    expect(stream.messages).toEqual([succeeded]);
   });
 
-  it("ne montre à chacun que les événements publics de son objectif, jamais le détail d'une panne", async () => {
+  it('ne montre à chacun que les événements publics de son objectif, jamais une panne', async () => {
     const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const malloryObjective = await createObjective(mallory, 'Objectif de Mallory');
     const otherObjective = await createObjective(alice, 'Un autre objectif');
     const aliceStream = await open(alice);
     const malloryStream = await open(mallory, malloryObjective);
-    await aliceStream.waitFor(() => true);
-    await malloryStream.waitFor(() => true);
+    await opened(aliceStream);
+    await opened(malloryStream);
 
+    // Le tour de Mallory, celui d'un autre objectif d'Alice, puis une panne sur l'objectif suivi…
     t.ai.willRespond(t.ai.text('Pour Mallory.'));
     await send('Salut', mallory, malloryObjective);
-    await malloryStream.waitFor(({ event }) => event === 'turn.succeeded');
+    const forMallory = await malloryStream.waitFor(({ event }) => event === 'turn.succeeded');
 
     t.ai.willRespond(t.ai.text('Pour son autre objectif.'));
     await send('Salut', alice, otherObjective);
-    await vi.waitFor(async () => {
-      const read = await t
-        .http()
-        .get(`/v2/objectives/${otherObjective}/assistant`)
-        .set('Authorization', alice.authorization);
-      expect(read.body.lastRegisteredMessage?.sender).toBe('AI');
-    });
+    expect((await turnEnded(alice, otherObjective)).lastRegisteredMessage?.sender).toBe('AI');
 
     t.ai.willRespond(new AIProviderError('clé secrète refusée'));
     await send('Bonjour');
-    const failed = await aliceStream.waitFor(
-      (message) => message.event === 'state.changed' && stateOf(message).lastError !== null,
-    );
+    expect((await turnEnded(alice)).lastError).toMatchObject({ code: 'AI_PROVIDER_FAILURE' });
+
+    // … puis, sur chaque flux, un tour réussi : tout ce qui devait arriver avant lui est arrivé.
+    t.ai.willRespond(t.ai.text('Me revoilà.'));
+    await send('Encore');
+    const forAlice = await aliceStream.waitFor(({ event }) => event === 'turn.succeeded');
+    const aliceState = await turnEnded(alice);
+
+    t.ai.willRespond(t.ai.text('Encore pour Mallory.'));
+    await send('Encore', mallory, malloryObjective);
+    await vi.waitFor(() => expect(malloryStream.messages).toHaveLength(2));
     await t.settle();
     logged.mockRestore();
 
-    expect(stateOf(failed).lastError).toEqual({
-      code: 'AI_PROVIDER_FAILURE',
-      step: 'SendingPromptToAI',
-      at: expect.any(String),
-    });
-    expect(states(aliceStream).every((state) => state.objectiveId === objectiveId)).toBe(true);
-    expect(aliceStream.messages.map(({ event }) => event)).not.toContain('turn.succeeded');
-    expect(aliceStream.messages.map(({ event }) => event)).not.toContain('turn.failed');
+    // Alice n'a reçu que la réponse à son objectif : ni les tours des autres, ni sa panne (interne).
+    expect(aliceStream.messages).toEqual([forAlice]);
+    expect(forAlice.data).toEqual({ replyMessageId: aliceState.lastRegisteredMessage?.id });
     expect(JSON.stringify(aliceStream.messages)).not.toContain('clé secrète refusée');
-    expect(states(malloryStream).every((state) => state.objectiveId === malloryObjective)).toBe(true);
+    // Mallory n'a reçu que ses deux réponses.
+    expect(malloryStream.messages.map(({ event }) => event)).toEqual(['turn.succeeded', 'turn.succeeded']);
+    expect(malloryStream.messages[0]).toEqual(forMallory);
+    expect(malloryStream.messages[1].data).toEqual({
+      replyMessageId: (await read(mallory, malloryObjective)).lastRegisteredMessage?.id,
+    });
   });
 
   it("refuse en JSON, avant tout flux : sans jeton (401), pour l'objectif d'une autre personne (404)", async () => {
@@ -154,7 +158,7 @@ describe("Flux SSE de l'assistant (e2e)", () => {
   it("se désabonne du bus quand le client s'en va", async () => {
     const before = t.bus.subscriberCount;
     const stream = await open(alice);
-    await stream.waitFor(() => true);
+    await opened(stream);
     expect(t.bus.subscriberCount).toBe(before + 1);
 
     await stream.close();
@@ -164,7 +168,7 @@ describe("Flux SSE de l'assistant (e2e)", () => {
 
   it("se termine à l'arrêt du serveur, qui n'attend pas que le client s'en aille", async () => {
     const stream = await open(alice);
-    await stream.waitFor(() => true);
+    await opened(stream);
 
     closed = true;
     const startedAt = Date.now();
@@ -177,7 +181,8 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     const document = (await t.http().get('/docs-json')).body;
     const route = document.paths['/v2/objectives/{objectiveId}/assistant/events'].get;
 
-    expect(route.responses['200'].description).toContain('state.changed');
+    expect(route.responses['200'].description).toContain('turn.succeeded');
+    expect(route.responses['200'].description).not.toContain('state.changed');
     expect(Object.keys(route.responses)).toEqual(expect.arrayContaining(['200', '404']));
   });
 });
