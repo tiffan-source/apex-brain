@@ -30,10 +30,11 @@ machine. Et les clients interrogent l'état chaque seconde pour suivre un tour.
    **Un workflow est une classe, et il bâtit lui-même son runtime.** Il étend
    `ApplicationWorkflow` (même lib) : il reçoit à la construction tout ce dont il a besoin (les
    ports de sa machine, où garder l'état, où publier), et la classe mère lui impose `buildRuntime`,
-   où il instancie son `WorkflowRuntime` avec sa machine et sa définition. Elle l'appelle une seule
-   fois, au premier besoin, et porte ce que tout workflow doit à qui l'héberge (`evictIdle`,
-   `shutdown`). L'application ne câble ni machine, ni définition, ni runtime : elle construit le
-   workflow avec ses dépendances. Tout ce qui fait un workflow se lit ainsi dans sa classe.
+   où il instancie son `WorkflowRuntime` avec sa machine et sa définition. Elle l'appelle dans son
+   constructeur : le runtime existe dès que le workflow est construit. Elle porte aussi ce que tout
+   workflow doit à qui l'héberge (`evictIdle`, `shutdown`). L'application ne câble ni machine, ni
+   définition, ni runtime : elle construit le workflow avec ses dépendances. Tout ce qui fait un
+   workflow se lit ainsi dans sa classe.
 2. **La machine annonce des faits ; le workflow en fait ses événements et les publie.** La machine
    déclare ses faits avec l'action `emit` d'XState, sans dépendance. Le runtime est le seul à
    écouter les acteurs, parce que lui seul sait quand il en crée, en restaure ou en libère un. Mais
@@ -87,10 +88,14 @@ jamais (une panne porte un message technique).
   À revoir si des règles qui ne sont pas les siennes y entrent (rôles, quotas : elles restent
   dehors), ou quand un deuxième workflow répétera les mêmes morceaux (ils remonteront dans la
   classe mère).
-- **Le runtime d'un workflow est bâti à son premier besoin**, pas dans le constructeur de la
-  classe mère : `buildRuntime` y lirait des champs que la classe fille n'a pas encore. La machine
-  de l'assistant, elle, est bâtie dans son constructeur : une machine mal définie arrête le
-  démarrage du serveur, pas la première requête.
+- **Le runtime d'un workflow est bâti dans le constructeur de la classe mère** : il est
+  disponible dès que le workflow existe, et une machine mal définie arrête le démarrage du
+  serveur, pas la première requête. En contrepartie, `buildRuntime` s'exécute avant le
+  constructeur de la classe fille, dont les champs n'existent pas encore : elle ne lit que
+  `this.deps` (la classe mère garde les dépendances avant de l'appeler) et garde ce qu'elle bâtit
+  en chemin, la machine, dans ses variables locales. Une classe de workflow n'a donc ni
+  constructeur ni champs à elle. Un runtime bâti sans machine ou sans stockage (lus dans un champ
+  qui n'existe pas encore) est refusé à la construction, plutôt qu'à la première requête.
 - **L'appartenance se vérifie à chaque requête, dans le workflow.** La façade de l'assistant
   interroge la conversation à chaque appel, même quand l'instance est déjà en mémoire : une lecture
   de plus par lecture d'état, y compris pendant l'interrogation d'un tour. Elle refuse aussi un

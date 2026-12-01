@@ -7,20 +7,14 @@ sait pas non plus à qui appartient une instance, et ne connaît pas le bus d'é
 
 ## Écrire un workflow
 
-Un workflow est une classe qui étend `ApplicationWorkflow`. Elle reçoit tout ce dont elle a besoin
-dans son constructeur, bâtit son runtime dans `buildRuntime`, et expose ses gestes :
+Un workflow est une classe qui étend `ApplicationWorkflow`. Elle décrit tout ce dont elle a besoin
+(ses dépendances), bâtit son runtime dans `buildRuntime`, et expose ses gestes :
 
 ```ts
-export class ReminderWorkflow extends ApplicationWorkflow<ReminderMachine> {
-  private readonly machine: ReminderMachine;
-
-  constructor(private readonly deps: ReminderWorkflowDependencies) {
-    super();
-    this.machine = createReminderMachine(deps);
-  }
-
+export class ReminderWorkflow extends ApplicationWorkflow<ReminderMachine, ReminderWorkflowDependencies> {
   protected buildRuntime(): WorkflowRuntime<ReminderMachine> {
-    return new WorkflowRuntime({ name: 'reminder', machine: this.machine }, this.deps.workflowStates);
+    const machine = createReminderMachine(this.deps);
+    return new WorkflowRuntime({ name: 'reminder', machine }, this.deps.workflowStates);
   }
 
   async snooze(reminderId: string): Promise<void> {
@@ -28,13 +22,19 @@ export class ReminderWorkflow extends ApplicationWorkflow<ReminderMachine> {
     instance?.actor.send({ type: 'snooze' });
   }
 }
+
+new ReminderWorkflow({ workflowStates, … }); // le runtime existe aussitôt
 ```
 
-- La classe mère impose `buildRuntime` et choisit le moment : une seule fois, au premier besoin,
-  donc une fois la classe fille construite (ses champs sont là). On ne l'appelle jamais soi-même :
-  les gestes passent par `this.runtime`.
-- Elle porte aussi ce que tout workflow doit à qui l'héberge : `evictIdle`, `shutdown`, `idle`
-  (tests), `activeInstanceCount`.
+- Le constructeur de la classe mère reçoit les dépendances, les garde dans `this.deps`, puis appelle
+  `buildRuntime` : le runtime existe dès que le workflow est construit, et une machine mal définie
+  arrête le démarrage.
+- `buildRuntime` s'exécute donc **avant** le constructeur de la classe fille, dont les champs
+  n'existent pas encore. Elle ne lit que `this.deps`, et garde ce qu'elle bâtit en chemin (la
+  machine) dans ses variables locales. Une classe de workflow n'a besoin ni de constructeur ni de
+  champs à elle. Un runtime bâti sans machine ou sans stockage est refusé à la construction.
+- La classe mère porte aussi ce que tout workflow doit à qui l'héberge : `evictIdle`, `shutdown`,
+  `idle` (tests), `activeInstanceCount`.
 - Qui héberge le workflow (l'API) le construit avec ses dépendances, appelle `evictIdle` de temps
   en temps et `shutdown` à l'arrêt. Il ne bâtit ni machine, ni définition, ni runtime.
 

@@ -158,12 +158,15 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
    `type:workflow`), munie de ses ports, des classes abstraites (`actors.protocols.ts`). Elle
    annonce ses faits avec `emit`, sans savoir qui écoute.
 2. **Workflow** : une classe `…Workflow extends ApplicationWorkflow<SaMachine>`.
-   - Son constructeur reçoit toutes ses dépendances dans un objet (`…WorkflowDependencies`) : les
-     ports de sa machine, où garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`),
-     les options de son runtime. Il y bâtit sa machine.
-   - `buildRuntime()`, imposée par la classe mère, rend son `WorkflowRuntime` : sa définition (son
-     nom, sa machine, `isResting`, `recover`, `onAnnouncement`), son stockage, ses options. La
-     classe mère l'appelle une seule fois, au premier besoin.
+   - Ses dépendances tiennent dans un type (`…WorkflowDependencies`) : les ports de sa machine, où
+     garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`), les options de son
+     runtime. Le constructeur de la classe mère les reçoit et les garde dans `this.deps` : la
+     classe du workflow n'a ni constructeur ni champs à elle.
+   - `buildRuntime()`, imposée par la classe mère, bâtit sa machine et rend son `WorkflowRuntime` :
+     sa définition (son nom, sa machine, `isResting`, `recover`, `onAnnouncement`), son stockage,
+     ses options. Le constructeur de la classe mère l'appelle : le runtime existe dès que le
+     workflow est construit. Elle ne lit donc que `this.deps`, et garde la machine dans une
+     variable locale.
    - Ses gestes (`sendMessage`…) demandent leur instance à `this.runtime`
      (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`. Ils vérifient
      d'abord à qui est l'instance : le runtime ne le sait pas.
