@@ -82,8 +82,9 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `@Roles([...])` ([ADR 0008](./adr/0008-roles.md)).
 - **Quota d'Akari** : `libs/akari-access`, un service du système (`AkariAccess`) et ses ports
   (`AkariRuleSource` pour les règles des rôles, `AkariUsageJournal` pour le journal des tours
-  réussis, `Clock`). `AkariAccess.check` décide (`decideAkariAccess`, pure) dans `AkariQuotaGuard`,
-  sur l'envoi d'un message ; `AkariAccess.record` compte un tour, abonné du bus à
+  réussis, `Clock`). Toute la logique tient dans `AkariAccess`, sans dossier `models/` ; chaque port
+  porte dans son fichier les formes qu'il échange. `AkariAccess.check` décide dans
+  `AkariQuotaGuard`, sur l'envoi d'un message ; `AkariAccess.record` compte un tour, abonné du bus à
   `ai-assistant.turn.succeeded` (`AssistantSubscribers`). Le workflow ne connaît ni rôles ni quotas.
 - **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`, `libs/redis` (le bus entre
   plusieurs instances).
