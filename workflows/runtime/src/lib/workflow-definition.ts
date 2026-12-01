@@ -15,8 +15,8 @@ export type WorkflowAnnouncement<TMachine extends AnyStateMachine> = {
 };
 
 /**
- * Ce qu'un workflow confie au runtime : son nom, sa machine (déjà munie de ses ports), et ce que le
- * runtime ne peut pas deviner seul. Le runtime ne sait rien d'autre du workflow.
+ * Ce qu'un workflow confie au runtime, dans son `buildRuntime` : son nom, sa machine (déjà munie de ses
+ * ports), et ce que le runtime ne peut pas deviner seul. Le runtime ne sait rien d'autre du workflow.
  */
 export type WorkflowDefinition<TMachine extends AnyStateMachine> = {
   /** Le nom du workflow (`ai-assistant`). */

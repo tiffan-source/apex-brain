@@ -9,7 +9,7 @@ import {
   InMemoryAkariRuleSource,
   InMemoryAkariUsageJournal,
 } from '@org/akari-access/testing';
-import type { ConversationMachine } from '@org/ai-assistant';
+import { SendMessageToAIWorkflow } from '@org/ai-assistant';
 import { AuthProvider } from '@org/auth';
 import { InMemoryAuthProvider } from '@org/auth/testing';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
@@ -21,12 +21,10 @@ import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
 import type { Role } from '@org/user';
-import type { WorkflowRuntime } from '@org/workflow-runtime';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import request from 'supertest';
 import { PORTS } from '../../src/adapters/ports';
 import { AppModule } from '../../src/app.module';
-import { ASSISTANT_RUNTIME } from '../../src/assistant/assistant.module';
 import type { Environment } from '../../src/config/environment';
 import { loadEnvironment } from '../../src/config/environment';
 import { configureApp } from '../../src/configure-app';
@@ -137,7 +135,7 @@ export async function createTestApp(
    * réagi : le comptage d'un tour réussi suit sa fin d'une fraction de seconde (docs/adr/0010).
    */
   const settle = async () => {
-    await app.get<WorkflowRuntime<ConversationMachine>>(ASSISTANT_RUNTIME).idle();
+    await app.get(SendMessageToAIWorkflow).idle();
     await bus.idle();
   };
 

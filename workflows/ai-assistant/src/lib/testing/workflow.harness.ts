@@ -4,12 +4,7 @@ import { SequentialIdGenerator } from '@org/chore/testing';
 import { ObjectiveInternalService } from '@org/objective';
 import { BusEvent, InMemoryEventBus } from '@org/event-bus';
 import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objective/testing';
-import {
-  InMemoryWorkflowStateStore,
-  WorkflowLogger,
-  WorkflowRuntime,
-  WorkflowRuntimeOptions,
-} from '@org/workflow-runtime';
+import { InMemoryWorkflowStateStore, WorkflowLogger, WorkflowRuntimeOptions } from '@org/workflow-runtime';
 import { AIService } from '../ai/ai.service';
 import { ChatService } from '../chat/chat.service';
 import { AkariSystemContextProvider } from '../context/system-context.provider';
@@ -20,9 +15,10 @@ import { ToolExecutor } from '../tools/tool-executor';
 import { ToolPolicy } from '../tools/tool-policy';
 import { ToolRegistry } from '../tools/tool-registry';
 import { WorkflowContext, WorkflowStateValue } from '../model/workflow.model';
-import { aiAssistantWorkflow } from '../workflow/ai-assistant.workflow';
-import { ConversationMachine, MachineDependencies } from '../workflow/machine';
-import { SendMessageToAIWorkflow } from '../workflow/send-message-to-ai.workflow';
+import {
+  SendMessageToAIWorkflow,
+  SendMessageToAIWorkflowDependencies,
+} from '../workflow/send-message-to-ai.workflow';
 import { WorkflowStateView, WorkflowStatus } from '../workflow/workflow-state.view';
 
 export const silentLogger: WorkflowLogger & { errors: unknown[] } = {
@@ -37,8 +33,8 @@ export const silentLogger: WorkflowLogger & { errors: unknown[] } = {
 
 /**
  * Un workflow complet branché sur des doublures en mémoire : Alice possède l'objectif `o1`
- * (avec sa conversation), Mallory possède `m1`. Le runtime et le workflow sont construits comme dans
- * l'API : la définition de l'assistant confiée à un runtime, et les règles d'une requête par-dessus.
+ * (avec sa conversation), Mallory possède `m1`. Le workflow est construit comme dans l'API : il reçoit
+ * ses dépendances, et bâtit lui-même sa machine et son runtime.
  */
 export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
   const objectives = createInMemoryObjectiveInfrastructure();
@@ -64,26 +60,28 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
   /** Tout ce que l'assistant a publié dans le bus, dans l'ordre. */
   const events: BusEvent[] = [];
   bus.subscribe('*', (event) => void events.push(event));
-  const runtimes: Array<WorkflowRuntime<ConversationMachine>> = [];
+  const workflows: SendMessageToAIWorkflow[] = [];
 
-  const deps: MachineDependencies = {
+  /** Les dépendances du workflow. Un test peut en changer une (l'horloge…) avant `restart`. */
+  const deps: SendMessageToAIWorkflowDependencies = {
     chatService: new ChatService(chat.getConversationsQuery, chat.addMessageCommand),
     aiService: new AIService(ai),
+    toolRegistry,
     toolExecutor: new ToolExecutor(toolRegistry),
     toolPolicy: new ToolPolicy(toolRegistry),
-    toolRegistry,
     systemContextProvider: new AkariSystemContextProvider(),
     idGenerator: new SequentialIdGenerator('message'),
+    workflowStates,
+    eventPublisher: bus,
   };
 
   const build = (overrides: WorkflowRuntimeOptions = {}) => {
-    const runtime = new WorkflowRuntime(aiAssistantWorkflow(deps, { bus }), workflowStates, {
-      logger: silentLogger,
-      ...options,
-      ...overrides,
+    const workflow = new SendMessageToAIWorkflow({
+      ...deps,
+      runtimeOptions: { logger: silentLogger, ...options, ...overrides },
     });
-    runtimes.push(runtime);
-    return new SendMessageToAIWorkflow({ runtime, chatService: deps.chatService, now: deps.now });
+    workflows.push(workflow);
+    return workflow;
   };
 
   return {
@@ -99,7 +97,7 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
     events,
     /** Attendre que les sauvegardes soient faites, les événements publiés et leurs abonnés servis. */
     settle: async () => {
-      for (const runtime of runtimes) await runtime.idle();
+      for (const workflow of workflows) await workflow.idle();
       await bus.idle();
     },
   };

@@ -1,7 +1,5 @@
 import { InMemoryEventBusCluster } from '@org/event-bus/testing';
-import type { ConversationMachine } from '@org/ai-assistant';
-import type { WorkflowRuntime } from '@org/workflow-runtime';
-import { ASSISTANT_RUNTIME } from '../src/assistant/assistant.module';
+import { SendMessageToAIWorkflow } from '@org/ai-assistant';
 import { workflowStateResponseSchema } from '../src/assistant/assistant.schemas';
 import { eventBusLogger } from '../src/events/event-bus.logger';
 import type { EventStream } from './support/event-stream';
@@ -34,8 +32,7 @@ describe("L'assistant sur plusieurs instances (e2e)", () => {
     await second.close();
   });
 
-  const runtimeOf = (instance: TestApp) =>
-    instance.app.get<WorkflowRuntime<ConversationMachine>>(ASSISTANT_RUNTIME);
+  const workflowOf = (instance: TestApp) => instance.app.get(SendMessageToAIWorkflow);
 
   it("suit depuis une instance le tour joué sur l'autre, qui ne le compte qu'une fois", async () => {
     // Le journal est partagé : chaque instance qui réagirait au tour y écrirait.
@@ -82,7 +79,7 @@ describe("L'assistant sur plusieurs instances (e2e)", () => {
     expect(recorded).toHaveBeenCalledTimes(1);
     expect(recorded).toHaveBeenCalledWith(reply?.id, expect.objectContaining({ ownerId: alice.id }));
     // Le workflow n'a vécu que sur la première instance.
-    expect(runtimeOf(first).activeCount).toBe(1);
-    expect(runtimeOf(second).activeCount).toBe(0);
+    expect(workflowOf(first).activeInstanceCount).toBe(1);
+    expect(workflowOf(second).activeInstanceCount).toBe(0);
   });
 });

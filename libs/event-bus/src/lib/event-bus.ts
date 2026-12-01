@@ -57,6 +57,12 @@ export abstract class EventBus {
   abstract close(): Promise<void>;
 }
 
+/**
+ * Le bus, vu de qui ne fait qu'y publier (un workflow) : il remet ses événements sans savoir comment ils
+ * sont transportés ni qui les écoute, et ne peut ni s'y abonner ni le fermer.
+ */
+export type EventPublisher = Pick<EventBus, 'publish'>;
+
 /** Ce que rejette `publish` sur un bus fermé. */
 export class EventBusClosedError extends Error {
   constructor() {

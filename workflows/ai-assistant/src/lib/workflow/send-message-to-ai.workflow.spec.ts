@@ -1,4 +1,5 @@
 import { AIInteractionResponse, AIProviderError } from '@org/ai';
+import { EventBusClosedError } from '@org/event-bus';
 import { createWorkflowHarness, silentLogger, waitForStatus } from '../testing/workflow.harness';
 import {
   AI_SENDER_ID,
@@ -80,7 +81,7 @@ describe('SendMessageToAIWorkflow', () => {
         },
       });
       expect(workflowStates.saves).toBe(0);
-      expect(workflow.activeWorkflowCount).toBe(0);
+      expect(workflow.activeInstanceCount).toBe(0);
     });
   });
 
@@ -601,6 +602,47 @@ describe('SendMessageToAIWorkflow', () => {
       ]);
     });
 
+    it("donne à l'événement son enveloppe : son nom, sa source, l'objectif, la personne du tour, sa date", async () => {
+      const harness = createWorkflowHarness();
+      let ids = 0;
+      harness.deps.newEventId = () => `event-${++ids}`;
+      harness.deps.now = () => new Date('2026-12-01T10:00:00.000Z');
+      const workflow = harness.restart();
+      harness.ai.willRespond(harness.ai.text('Bonjour Mallory.'));
+
+      await workflow.sendMessage('m1', 'mallory', 'Salut');
+      const done = await waitForStatus(workflow, 'ready', 'm1', 'mallory');
+      await harness.settle();
+
+      expect(harness.events).toEqual([
+        {
+          id: 'event-1',
+          type: 'ai-assistant.turn.succeeded',
+          source: 'ai-assistant',
+          key: 'm1',
+          ownerId: 'mallory',
+          audience: 'public',
+          occurredAt: '2026-12-01T10:00:00.000Z',
+          payload: { replyMessageId: done.lastRegisteredMessage?.id },
+        },
+      ]);
+    });
+
+    it('ne laisse pas une panne du bus atteindre le tour : elle est journalisée, la réponse reste écrite', async () => {
+      const harness = createWorkflowHarness();
+      const { workflow, ai, bus } = harness;
+      await bus.close();
+      ai.willRespond(ai.text('Bonjour !'));
+
+      await workflow.sendMessage('o1', 'alice', 'Salut');
+      const done = await waitForStatus(workflow, 'ready');
+      await harness.settle();
+
+      expect(done).toMatchObject({ lastError: null, lastRegisteredMessage: { content: 'Bonjour !' } });
+      expect(harness.events).toEqual([]);
+      expect(silentLogger.errors).toEqual([expect.any(EventBusClosedError)]);
+    });
+
     it("n'annonce rien tant que le tour attend un accord, puis une seule réussite", async () => {
       const harness = createWorkflowHarness();
       const { workflow, ai } = harness;
@@ -730,10 +772,10 @@ describe('SendMessageToAIWorkflow', () => {
       ai.willRespond(ai.text('Salut Alice.'));
       await workflow.sendMessage('o1', 'alice', 'Salut');
       await waitForStatus(workflow, 'ready');
-      expect(workflow.activeWorkflowCount).toBe(1);
+      expect(workflow.activeInstanceCount).toBe(1);
 
       // La conversation n'est plus la sienne (ici, elle a disparu) : le workflow resté en mémoire ne
-      // répond plus. Le runtime ne sait pas à qui il est, c'est la façade qui le vérifie.
+      // répond plus. Le runtime ne sait pas à qui il est, c'est le workflow qui le vérifie.
       chat.db.deleteConversation('o1');
 
       for (const attempt of [
@@ -919,14 +961,14 @@ describe('SendMessageToAIWorkflow', () => {
 
       await expect(workflow.evictIdle(Date.now())).resolves.toEqual([]);
       await expect(workflow.evictIdle(Date.now() + 5000)).resolves.toEqual(['o1']);
-      expect(workflow.activeWorkflowCount).toBe(0);
+      expect(workflow.activeInstanceCount).toBe(0);
 
       const restored = await workflow.getState('o1', 'alice');
       expect(restored).toMatchObject({
         success: true,
         data: { lastRegisteredMessage: { content: 'Avant la pause.' } },
       });
-      expect(workflow.activeWorkflowCount).toBe(1);
+      expect(workflow.activeInstanceCount).toBe(1);
     });
   });
 
@@ -941,7 +983,7 @@ describe('SendMessageToAIWorkflow', () => {
       chat.db.deleteConversation('o1');
       await workflow.forget('o1');
 
-      expect(workflow.activeWorkflowCount).toBe(0);
+      expect(workflow.activeInstanceCount).toBe(0);
       await expect(workflowStates.findById('o1')).resolves.toBeNull();
       await expect(workflow.getState('o1', 'alice')).resolves.toMatchObject({
         success: false,
@@ -1006,7 +1048,7 @@ describe('SendMessageToAIWorkflow', () => {
 
       await workflow.forget('o1');
 
-      expect(workflow.activeWorkflowCount).toBe(1);
+      expect(workflow.activeInstanceCount).toBe(1);
       await expect(workflowStates.findById('m1')).resolves.not.toBeNull();
     });
 

@@ -72,6 +72,9 @@ function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
  * définition), après avoir sauvegardé l'état qui les a produits. Il n'en fait rien d'autre : en faire les
  * événements de l'application et les publier, c'est l'affaire du workflow. Une erreur du workflow ne
  * remonte jamais dans la machine.
+ *
+ * C'est le workflow qui bâtit son runtime (`ApplicationWorkflow.buildRuntime`) : l'application qui héberge
+ * le workflow n'en construit pas.
  */
 export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   private readonly instances = new Map<string, Tracked<TMachine>>();

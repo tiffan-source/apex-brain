@@ -2,10 +2,9 @@ import type { OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { Inject, Logger, Module } from '@nestjs/common';
 import { InteractiveAIProvider } from '@org/ai';
 import { AkariAccess, AkariRuleSource, AkariUsageJournal, Clock } from '@org/akari-access';
-import type { ConversationMachine, WorkflowContext } from '@org/ai-assistant';
+import type { WorkflowContext } from '@org/ai-assistant';
 import {
   AIService,
-  aiAssistantWorkflow,
   AkariSystemContextProvider,
   ChatService,
   CreateSubObjectiveTool,
@@ -22,7 +21,7 @@ import { IdGenerator } from '@org/chore';
 import { EventBus } from '@org/event-bus';
 import { ObjectiveInternalService, ObjectiveRepository } from '@org/objective';
 import type { WorkflowLogger } from '@org/workflow-runtime';
-import { WorkflowRuntime, WorkflowStateStore } from '@org/workflow-runtime';
+import { WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
 import { APP_ENVIRONMENT } from '../config/environment';
 import { AkariQuotaGuard } from './akari-quota.guard';
@@ -33,12 +32,9 @@ import { AssistantSubscribers } from './assistant.subscribers';
 /** Toutes les minutes, les workflows au repos depuis trop longtemps quittent la mémoire. */
 const EVICTION_INTERVAL_MS = 60_000;
 
-/** Le runtime qui héberge les instances de la machine de l'assistant, une par objectif. */
-export const ASSISTANT_RUNTIME = Symbol('ASSISTANT_RUNTIME');
-
 const nestLogger = new Logger('Assistant');
 
-/** Les journaux du runtime, dans ceux de Nest. */
+/** Les journaux du workflow, dans ceux de Nest. */
 const assistantLogger: WorkflowLogger = {
   error: (message, error) =>
     error === undefined
@@ -47,7 +43,10 @@ const assistantLogger: WorkflowLogger = {
   warn: (message) => nestLogger.warn(message),
 };
 
-/** L'assistant : l'orchestrateur XState et ses acteurs, assemblés sur les ports. */
+/**
+ * L'assistant : son workflow, construit avec ses dépendances. La machine, sa définition et son runtime, le
+ * workflow les bâtit lui-même (`SendMessageToAIWorkflow`) : rien de cela ne se câble ici.
+ */
 @Module({
   controllers: [AssistantController],
   providers: [
@@ -84,8 +83,9 @@ const assistantLogger: WorkflowLogger = {
       inject: [GetConversationsQuery, AddMessageCommand],
     },
     {
-      // La machine de l'assistant, munie de ses ports, confiée au runtime (docs/adr/0010).
-      provide: ASSISTANT_RUNTIME,
+      // Le workflow ne connaît ni rôles, ni quotas, ni ceux qui réagissent à ses tours (ADR 0004, 0008,
+      // 0010) : il publie ses événements, l'API s'y abonne (`AssistantSubscribers`).
+      provide: SendMessageToAIWorkflow,
       useFactory: (
         environment: Environment,
         chat: ChatService,
@@ -95,29 +95,22 @@ const assistantLogger: WorkflowLogger = {
         ids: IdGenerator,
         states: WorkflowStateStore<WorkflowContext>,
         bus: EventBus,
-      ): WorkflowRuntime<ConversationMachine> =>
-        new WorkflowRuntime(
-          // La machine ne connaît que ses ports : ni rôles, ni quotas, ni ceux qui réagissent à ses tours
-          // (ADR 0004, 0008, 0010). Elle annonce ses faits ; le workflow en fait ses événements et les
-          // publie dans le bus. Le runtime, lui, ne connaît pas le bus.
-          aiAssistantWorkflow(
-            {
-              chatService: chat,
-              aiService: new AIService(ai),
-              toolExecutor: new ToolExecutor(registry),
-              toolPolicy: new ToolPolicy(registry),
-              toolRegistry: registry,
-              systemContextProvider: systemContext,
-              idGenerator: ids,
-            },
-            { bus },
-          ),
-          states,
-          {
+      ) =>
+        new SendMessageToAIWorkflow({
+          chatService: chat,
+          aiService: new AIService(ai),
+          toolRegistry: registry,
+          toolExecutor: new ToolExecutor(registry),
+          toolPolicy: new ToolPolicy(registry),
+          systemContextProvider: systemContext,
+          idGenerator: ids,
+          workflowStates: states,
+          eventPublisher: bus,
+          runtimeOptions: {
             idleTimeoutMs: environment.ASSISTANT_IDLE_TIMEOUT_MINUTES * 60_000,
             logger: assistantLogger,
           },
-        ),
+        }),
       inject: [
         APP_ENVIRONMENT,
         ChatService,
@@ -129,15 +122,8 @@ const assistantLogger: WorkflowLogger = {
         EventBus,
       ],
     },
-    {
-      // Les règles d'une requête (à qui la conversation, un tour en cours…), par-dessus le runtime.
-      provide: SendMessageToAIWorkflow,
-      useFactory: (runtime: WorkflowRuntime<ConversationMachine>, chat: ChatService) =>
-        new SendMessageToAIWorkflow({ runtime, chatService: chat }),
-      inject: [ASSISTANT_RUNTIME, ChatService],
-    },
   ],
-  exports: [SendMessageToAIWorkflow, ASSISTANT_RUNTIME],
+  exports: [SendMessageToAIWorkflow],
 })
 export class AssistantModule implements OnModuleInit, OnApplicationShutdown {
   private evictionTimer?: NodeJS.Timeout;
