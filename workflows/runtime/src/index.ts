@@ -1,3 +1,4 @@
+export * from './lib/application-workflow';
 export * from './lib/workflow-runtime';
 export * from './lib/workflow-definition';
 export * from './lib/protocols/workflow-state-store';
