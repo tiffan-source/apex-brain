@@ -227,14 +227,17 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
 - **Runtime des workflows et bus d'événements** ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) :
   le runtime générique (`workflows/runtime`) héberge les instances de l'assistant (création,
   restauration, sauvegarde ordonnée, éviction, oubli), sans savoir à qui elles appartiennent ni ce
-  que deviennent leurs faits : il remet au workflow ceux que la machine annonce (`turn.succeeded`,
-  `turn.failed`), après la sauvegarde ; le workflow en fait ses événements et les publie dans le
-  bus (`libs/event-bus`) ; le comptage d'usage d'Akari et la journalisation des pannes en sont des
-  abonnés (plus de rappel dans la machine) ; le flux SSE porte à la propriétaire d'un objectif ses
-  événements publics ; le bus Redis (`libs/redis`, `EVENT_BUS=redis`) relie plusieurs instances,
-  les réactions restant sur l'instance du tour. Restent : **une conversation sur une seule
-  instance** (lire son état ailleurs la restaure et relance l'étape en cours, voir l'ADR) avant de
-  lancer plusieurs instances ; une boîte d'envoi si un abonné ne doit jamais perdre un événement.
+  que deviennent leurs faits. Un workflow est une classe (`ApplicationWorkflow`) qui bâtit elle-même
+  son runtime : l'API construit `SendMessageToAIWorkflow` avec ses dépendances, sans câbler machine,
+  définition ni runtime. Le runtime remet au workflow les faits que la machine annonce
+  (`turn.succeeded`, `turn.failed`), après la sauvegarde ; le workflow en fait ses événements et les
+  publie dans le bus (`libs/event-bus`) ; le comptage d'usage d'Akari et la journalisation des
+  pannes en sont des abonnés (plus de rappel dans la machine) ; le flux SSE porte à la propriétaire
+  d'un objectif ses événements publics ; le bus Redis (`libs/redis`, `EVENT_BUS=redis`) relie
+  plusieurs instances, les réactions restant sur l'instance du tour. Restent : **une conversation
+  sur une seule instance** (lire son état ailleurs la restaure et relance l'étape en cours, voir
+  l'ADR) avant de lancer plusieurs instances ; une boîte d'envoi si un abonné ne doit jamais perdre
+  un événement.
 - **Rôles** ([ADR 0008](./adr/0008-roles.md)) : `standard`, `premium` et `admin`, lus dans
   `app_metadata.roles`, rendus par `/v2/auth/me`, vérifiés par `@Roles` et `RolesGuard`. Tout
   nouveau compte reçoit `standard` (trigger SQL), les comptes existants l'ont reçu par migration ;

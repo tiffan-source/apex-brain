@@ -88,18 +88,22 @@ domaine, rien hors du dossier `bff/` ne les lit.
 - **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`, `libs/redis` (le bus entre
   plusieurs instances).
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
-  [PRD](./features/send-message-to-ai-prd.md)) : la machine, ses ports, et les règles d'une requête
-  (`SendMessageToAIWorkflow`), dont l'appartenance : à chaque requête, la conversation de l'objectif
-  doit être celle de la personne. `aiAssistantWorkflow(…)` confie la machine au runtime, et fait des
-  faits qu'elle annonce les événements de l'assistant, qu'il publie lui-même dans le bus
-  (`AssistantEventPublisher`, `events/assistant-events.ts`).
+  [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
+  (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner
+  se lit dans cette classe : ses dépendances, reçues à la construction (les acteurs de sa machine,
+  où garder l'état, où publier) ; sa machine et son runtime, qu'il bâtit lui-même (`buildRuntime`) ;
+  ses gestes et leurs règles, dont l'appartenance : à chaque requête, la conversation de l'objectif
+  doit être celle de la personne ; ses événements : il fait des faits que sa machine annonce les
+  événements de l'assistant, et les publie lui-même dans le bus (leur catalogue :
+  `events/assistant-events.ts`).
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,
   `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il ne sait ni à qui appartient
   une instance, ni ce que deviennent les faits que la machine annonce (`emit`) : seul à écouter les
   acteurs, il les remet au workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui
-  les a produits. Il ne connaît pas le bus.
+  les a produits. Il ne connaît pas le bus. La lib porte aussi `ApplicationWorkflow`, la classe mère
+  des workflows : chacun y bâtit son runtime (`buildRuntime`), l'API n'en construit jamais.
 - **Bus d'événements** : `libs/event-bus`, le port `EventBus` et sa version en mémoire (une seule
   instance de l'API) ; `libs/redis`, sa version Redis (plusieurs instances, `EVENT_BUS=redis`). Les
   workflows y publient leurs événements. Un événement porte son type
@@ -118,7 +122,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
   workflow publie), puis le bus se ferme en dernier (module global des adaptateurs), une fois ses
   abonnés servis.
 - **Racine de composition** : `apps/api/src/adapters/production-adapters.module.ts` (ports →
-  adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports).
+  adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports ; pour un
+  workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`).
 - **Contrat HTTP** : `apps/api/src/<contexte>/*.schemas.ts` (zod) ; les mêmes schémas valident
   les requêtes, documentent l'API (OpenAPI) et vérifient les réponses dans les tests e2e.
 
@@ -142,6 +147,40 @@ domaine, rien hors du dossier `bff/` ne les lit.
    `apps/api/src/http/api-error.ts`.
 6. **Test e2e** : `apps/api/test/<contexte>.e2e.spec.ts`, y compris l'isolation entre deux personnes.
 7. **Contrat** : mettre à jour [`api.md`](./api.md).
+
+## Écrire un workflow, de bout en bout
+
+Un workflow est une classe qui étend `ApplicationWorkflow` (`@org/workflow-runtime`,
+[ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)). Tout ce qui le fait
+fonctionner se lit dans cette classe ; l'API ne fait que la construire.
+
+1. **Machine** : la machine XState dans `workflows/<nom>/src/lib/workflow/machine.ts` (lib taguée
+   `type:workflow`), munie de ses ports, des classes abstraites (`actors.protocols.ts`). Elle
+   annonce ses faits avec `emit`, sans savoir qui écoute.
+2. **Workflow** : une classe `…Workflow extends ApplicationWorkflow<SaMachine>`.
+   - Son constructeur reçoit toutes ses dépendances dans un objet (`…WorkflowDependencies`) : les
+     ports de sa machine, où garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`),
+     les options de son runtime. Il y bâtit sa machine.
+   - `buildRuntime()`, imposée par la classe mère, rend son `WorkflowRuntime` : sa définition (son
+     nom, sa machine, `isResting`, `recover`, `onAnnouncement`), son stockage, ses options. La
+     classe mère l'appelle une seule fois, au premier besoin.
+   - Ses gestes (`sendMessage`…) demandent leur instance à `this.runtime`
+     (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`. Ils vérifient
+     d'abord à qui est l'instance : le runtime ne le sait pas.
+   - Ses événements : `onAnnouncement` reçoit les faits de la machine ; le workflow en fait des
+     `BusEvent` (son nom, sa clé, la personne, l'audience) et les publie. Leur catalogue va dans
+     `events/`.
+3. **Tests** : à côté du workflow, avec `InMemoryWorkflowStateStore`, `InMemoryEventBus` et les
+   doublures des domaines (voir `workflow.harness.ts`).
+4. **Composition** : un seul provider dans le module du contexte (`useFactory` →
+   `new …Workflow({ … })`), qui lui doit son cycle de vie : `evictIdle()` régulièrement,
+   `shutdown()` à l'arrêt (voir `AssistantModule`). Ni machine, ni définition, ni runtime ne se
+   câblent dans l'API.
+5. **Réactions** : ce que l'API fait des événements du workflow, en abonnée du bus
+   (`assistant.subscribers.ts`), jamais par un rappel dans la machine.
+
+Deux exemples : `CounterWorkflow`, le plus petit possible
+(`workflows/runtime/src/lib/application-workflow.spec.ts`), et `SendMessageToAIWorkflow`.
 
 ## Les tests
 
