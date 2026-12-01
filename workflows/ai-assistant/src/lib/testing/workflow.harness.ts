@@ -61,7 +61,7 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
   ]);
   const workflowStates = new InMemoryWorkflowStateStore<WorkflowContext, WorkflowStateValue>();
   const bus = new InMemoryEventBus(silentLogger);
-  /** Tout ce que les workflows ont publié, dans l'ordre. */
+  /** Tout ce que l'assistant a publié dans le bus, dans l'ordre. */
   const events: BusEvent[] = [];
   bus.subscribe('*', (event) => void events.push(event));
   const runtimes: Array<WorkflowRuntime<ConversationMachine>> = [];
@@ -77,9 +77,8 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
   };
 
   const build = (overrides: WorkflowRuntimeOptions = {}) => {
-    const runtime = new WorkflowRuntime(aiAssistantWorkflow(deps), workflowStates, {
+    const runtime = new WorkflowRuntime(aiAssistantWorkflow(deps, { bus }), workflowStates, {
       logger: silentLogger,
-      bus,
       ...options,
       ...overrides,
     });
@@ -98,7 +97,7 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
     workflowStates,
     bus,
     events,
-    /** Attendre que les sauvegardes, les publications et leurs abonnés aient fini. */
+    /** Attendre que les sauvegardes soient faites, les événements publiés et leurs abonnés servis. */
     settle: async () => {
       for (const runtime of runtimes) await runtime.idle();
       await bus.idle();

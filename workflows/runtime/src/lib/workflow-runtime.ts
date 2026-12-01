@@ -4,6 +4,8 @@ import type {
   AnyMachineSnapshot,
   AnyStateMachine,
   ContextFrom,
+  EmittedFrom,
+  EventObject,
   InspectionEvent,
   Observer,
   Snapshot,
@@ -11,7 +13,6 @@ import type {
   Subscription,
 } from 'xstate';
 import { createActor } from 'xstate';
-import type { BusEvent, EventBus } from '@org/event-bus';
 import { WorkflowOwnerMismatchError } from './errors/workflow-owner-mismatch.error';
 import { StoredWorkflowState, WorkflowStateStore } from './protocols/workflow-state-store';
 import { WorkflowDefinition } from './workflow-definition';
@@ -22,20 +23,11 @@ export interface WorkflowLogger {
 }
 
 export type WorkflowRuntimeOptions = {
-  /**
-   * Où publier les faits que la machine annonce (`emit`), une fois sauvegardé l'état qui les a produits.
-   * Sans bus, ils ne sortent pas du runtime.
-   */
-  bus?: EventBus;
   /** Après ce délai sans activité, une instance au repos quitte la mémoire (elle reste stockée). Défaut : 30 min. */
   idleTimeoutMs?: number;
   /** Observateur d'inspection XState (désactivé par défaut). */
   inspect?: Observer<InspectionEvent> | ((event: InspectionEvent) => void);
   logger?: WorkflowLogger;
-  /** L'id d'un événement publié. Défaut : un UUID. */
-  newEventId?: () => string;
-  /** L'horloge des événements publiés, remplaçable dans les tests. */
-  now?: () => Date;
 };
 
 /** Une instance en mémoire : sa clé, la personne à qui elle appartient, son acteur. */
@@ -53,8 +45,8 @@ type Tracked<TMachine extends AnyStateMachine> = {
   /** Les sauvegardes partent l'une après l'autre : une ancienne n'écrase jamais une plus récente. */
   persisting: Promise<void>;
   subscription?: Subscription;
-  /** Les faits annoncés pendant la transition en cours, publiés après la sauvegarde de son état. */
-  outbox: BusEvent[];
+  /** Les faits annoncés pendant la transition en cours, remis au workflow après la sauvegarde de son état. */
+  announced: Array<EmittedFrom<TMachine>>;
 };
 
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -77,17 +69,17 @@ function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
  * repos quittent la mémoire après un délai d'inactivité ; à l'arrêt, les sauvegardes en cours se
  * terminent. Il ne sait rien du workflow au-delà de sa définition (`WorkflowDefinition`).
  *
- * Il est le seul à écouter les faits que la machine annonce (`emit`) : il les met dans leur enveloppe et
- * les publie dans le bus, après avoir sauvegardé l'état qui les a produits. Une erreur du bus ne remonte
- * jamais dans la machine.
+ * Il est le seul à écouter les acteurs : lui seul sait quand il en crée, en restaure ou en libère un. Les
+ * faits que la machine annonce (`emit`), il les remet tels quels au workflow (`onAnnouncement` de la
+ * définition), après avoir sauvegardé l'état qui les a produits. Il n'en fait rien d'autre : en faire les
+ * événements de l'application et les publier, c'est l'affaire du workflow. Une erreur du workflow ne
+ * remonte jamais dans la machine.
  */
 export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   private readonly instances = new Map<string, Tracked<TMachine>>();
   private readonly locks = new Map<string, Promise<void>>();
   private readonly logger: WorkflowLogger;
   private readonly idleTimeoutMs: number;
-  private readonly newEventId: () => string;
-  private readonly now: () => Date;
 
   constructor(
     private readonly definition: WorkflowDefinition<TMachine>,
@@ -96,8 +88,6 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   ) {
     this.logger = options.logger ?? consoleLogger;
     this.idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
-    this.newEventId = options.newEventId ?? (() => crypto.randomUUID());
-    this.now = options.now ?? (() => new Date());
   }
 
   /** Le nom du workflow hébergé. */
@@ -205,7 +195,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     }
   }
 
-  /** Attendre que les sauvegardes et les publications parties soient faites (tests). */
+  /** Attendre que les sauvegardes parties soient faites, et leurs faits remis au workflow (tests). */
   async idle(): Promise<void> {
     for (;;) {
       const chains = [...this.instances.values()].map((tracked) => tracked.persisting);
@@ -241,18 +231,14 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       actor,
       lastActivity: Date.now(),
       persisting: Promise.resolve(),
-      outbox: [],
+      announced: [],
     };
 
     // XState remet les faits d'une transition avant de notifier ses observateurs : ils attendent ici la
-    // sauvegarde de l'état qu'ils accompagnent. Ce rappel ne doit jamais lancer, XState le relancerait.
-    actor.on('*', (emitted) => {
-      try {
-        tracked.outbox.push(this.toBusEvent(tracked, emitted as { type: string }));
-      } catch (error) {
-        this.logger.error(`Workflow ${key}: an announced event could not be prepared`, error);
-      }
-    });
+    // sauvegarde de l'état qu'ils accompagnent.
+    if (this.definition.onAnnouncement) {
+      actor.on('*', (fact) => void tracked.announced.push(fact as EmittedFrom<TMachine>));
+    }
 
     tracked.subscription = actor.subscribe({
       next: (snapshot) => {
@@ -269,10 +255,10 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
 
   private schedulePersist(tracked: Tracked<TMachine>, snapshot: SnapshotFrom<TMachine>): void {
     const machineSnapshot = snapshot as AnyMachineSnapshot;
-    const events = tracked.outbox.splice(0);
+    const facts = tracked.announced.splice(0);
 
     if (machineSnapshot.status !== 'active') {
-      tracked.persisting = tracked.persisting.then(() => this.publish(tracked.key, events));
+      tracked.persisting = tracked.persisting.then(() => this.announce(tracked.key, facts, snapshot));
       return;
     }
 
@@ -287,55 +273,31 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       }),
     ) as StoredWorkflowState<ContextFrom<TMachine>>;
 
-    // Sauvegarder, puis publier : qui relit l'état après un événement ne le trouve pas en retard sur lui.
+    // Sauvegarder, puis remettre les faits : qui relit l'état après un fait ne le trouve pas en retard sur lui.
     tracked.persisting = tracked.persisting
       .then(() => this.store.save(state))
       .catch((error) => this.logger.error(`Failed to persist workflow ${tracked.key}`, error))
-      .then(() => this.publish(tracked.key, events));
+      .then(() => this.announce(tracked.key, facts, snapshot));
   }
 
-  /** Un fait annoncé par la machine, dans son enveloppe. */
-  private toBusEvent(tracked: Tracked<TMachine>, emitted: { type: string }): BusEvent {
-    const { type, ...payload } = emitted;
-    return this.envelope(
-      tracked,
-      type,
-      this.definition.publicEvents?.includes(type) ? 'public' : 'internal',
-      payload,
-    );
-  }
+  /**
+   * Remettre au workflow, dans l'ordre, les faits que sa machine a annoncés pendant une transition. Une
+   * erreur du workflow est journalisée ; la machine n'en sait rien, et les faits suivants sont remis.
+   */
+  private async announce(
+    key: string,
+    facts: Array<EmittedFrom<TMachine>>,
+    snapshot: SnapshotFrom<TMachine>,
+  ): Promise<void> {
+    const onAnnouncement = this.definition.onAnnouncement;
+    if (!onAnnouncement) return;
 
-  /** L'enveloppe d'un événement : des données JSON, quel que soit le bus qui le transporte. */
-  private envelope(
-    tracked: Tracked<TMachine>,
-    type: string,
-    audience: BusEvent['audience'],
-    payload: unknown,
-  ): BusEvent {
-    return JSON.parse(
-      JSON.stringify({
-        id: this.newEventId(),
-        type: `${this.definition.name}.${type}`,
-        source: this.definition.name,
-        key: tracked.key,
-        ownerId: tracked.ownerId,
-        audience,
-        occurredAt: this.now().toISOString(),
-        payload,
-      }),
-    ) as BusEvent;
-  }
-
-  /** Publier dans l'ordre ; une panne du bus est journalisée, la machine n'en sait rien. */
-  private async publish(key: string, events: BusEvent[]): Promise<void> {
-    if (!this.options.bus) return;
-
-    for (const event of events) {
+    for (const fact of facts) {
       try {
-        await this.options.bus.publish(event);
+        await onAnnouncement({ key, fact, snapshot });
       } catch (error) {
         this.logger.error(
-          `Workflow ${key}: the event ${event.type} (${event.id}) could not be published`,
+          `Workflow ${key}: the announcement ${(fact as EventObject).type} could not be handled`,
           error,
         );
       }

@@ -1,43 +1,32 @@
 import type { WorkflowDefinition } from '@org/workflow-runtime';
-import { WORKFLOW_READY_FOR_NEW_MESSAGE, WorkflowContext, WorkflowStateValue } from '../model/workflow.model';
 import {
-  AssistantAnnouncement,
-  ConversationMachine,
-  getMachine,
-  initialWorkflowContext,
-  MachineDependencies,
-} from './machine';
+  AI_ASSISTANT_WORKFLOW,
+  AssistantEventPublisher,
+  AssistantEventsDependencies,
+} from '../events/assistant-events';
+import { WORKFLOW_READY_FOR_NEW_MESSAGE, WorkflowContext, WorkflowStateValue } from '../model/workflow.model';
+import { ConversationMachine, getMachine, initialWorkflowContext, MachineDependencies } from './machine';
 import { isRestingValue } from './workflow-state.view';
-
-/** Le nom du workflow de l'assistant, pour le runtime. */
-export const AI_ASSISTANT_WORKFLOW = 'ai-assistant';
-
-/** Ce que l'assistant publie dans le bus (`AssistantAnnouncement`, préfixé par le nom du workflow). */
-export const AI_ASSISTANT_EVENTS = {
-  /** Akari a répondu, sa réponse est écrite. Public : `{ replyMessageId }`. */
-  turnSucceeded: `${AI_ASSISTANT_WORKFLOW}.turn.succeeded`,
-  /** Une panne a arrêté le tour. Interne : il porte le message technique, `{ code, step, message, at }`. */
-  turnFailed: `${AI_ASSISTANT_WORKFLOW}.turn.failed`,
-} as const;
-
-/** La charge d'un événement de l'assistant, d'après son annonce. */
-export type AssistantEventPayload<TType extends AssistantAnnouncement['type']> = Omit<
-  Extract<AssistantAnnouncement, { type: TType }>,
-  'type'
->;
 
 /**
  * Le workflow de l'assistant, tel que le runtime l'héberge : la machine munie de ses ports, et ce que le
  * runtime ne sait pas seul (à qui appartient un état stocké, comment relire un document d'Apex, quand une
- * instance est au repos, ce qui peut aller au client de la personne).
+ * instance est au repos, que faire des faits que la machine annonce).
+ *
+ * `events` : où le workflow publie ses événements. La machine, elle, ne reçoit que `deps`.
  */
-export function aiAssistantWorkflow(deps: MachineDependencies): WorkflowDefinition<ConversationMachine> {
+export function aiAssistantWorkflow(
+  deps: MachineDependencies,
+  events: AssistantEventsDependencies,
+): WorkflowDefinition<ConversationMachine> {
   const machine = getMachine(deps);
+  const publisher = new AssistantEventPublisher(events);
 
   return {
     name: AI_ASSISTANT_WORKFLOW,
     machine,
-    publicEvents: ['turn.succeeded'],
+    // Les faits de la machine deviennent les événements de l'assistant : le workflow les publie lui-même.
+    onAnnouncement: (announcement) => publisher.publish(announcement),
     ownerOf: (state) => state.context?.userId || undefined,
     isResting: (snapshot) => isRestingValue(snapshot.value as WorkflowStateValue),
     // Document d'Apex (valeur + contexte), ou snapshot inutilisable. Un état au repos se reprend tel quel ;

@@ -98,19 +98,22 @@ const assistantLogger: WorkflowLogger = {
       ): WorkflowRuntime<ConversationMachine> =>
         new WorkflowRuntime(
           // La machine ne connaît que ses ports : ni rôles, ni quotas, ni ceux qui réagissent à ses tours
-          // (ADR 0004, 0008, 0010). Elle annonce ses faits, le runtime les publie dans le bus.
-          aiAssistantWorkflow({
-            chatService: chat,
-            aiService: new AIService(ai),
-            toolExecutor: new ToolExecutor(registry),
-            toolPolicy: new ToolPolicy(registry),
-            toolRegistry: registry,
-            systemContextProvider: systemContext,
-            idGenerator: ids,
-          }),
+          // (ADR 0004, 0008, 0010). Elle annonce ses faits ; le workflow en fait ses événements et les
+          // publie dans le bus. Le runtime, lui, ne connaît pas le bus.
+          aiAssistantWorkflow(
+            {
+              chatService: chat,
+              aiService: new AIService(ai),
+              toolExecutor: new ToolExecutor(registry),
+              toolPolicy: new ToolPolicy(registry),
+              toolRegistry: registry,
+              systemContextProvider: systemContext,
+              idGenerator: ids,
+            },
+            { bus },
+          ),
           states,
           {
-            bus,
             idleTimeoutMs: environment.ASSISTANT_IDLE_TIMEOUT_MINUTES * 60_000,
             logger: assistantLogger,
           },

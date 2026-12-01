@@ -1,5 +1,18 @@
-import type { AnyStateMachine, ContextFrom, SnapshotFrom } from 'xstate';
+import type { AnyStateMachine, ContextFrom, EmittedFrom, SnapshotFrom } from 'xstate';
 import type { StoredWorkflowState } from './protocols/workflow-state-store';
+
+/**
+ * Un fait que la machine d'une instance a annoncé (`emit`), tel que le runtime le remet au workflow : il
+ * n'y ajoute rien et n'en traduit rien.
+ */
+export type WorkflowAnnouncement<TMachine extends AnyStateMachine> = {
+  /** La clé de l'instance qui l'annonce. */
+  key: string;
+  /** Le fait, tel que la machine l'a annoncé. */
+  fact: EmittedFrom<TMachine>;
+  /** L'état que la transition a produit : celui que le runtime vient de sauvegarder. */
+  snapshot: SnapshotFrom<TMachine>;
+};
 
 /**
  * Ce qu'un workflow confie au runtime : son nom, sa machine (déjà munie de ses ports), et ce que le
@@ -22,8 +35,12 @@ export type WorkflowDefinition<TMachine extends AnyStateMachine> = {
    */
   isResting?: (snapshot: SnapshotFrom<TMachine>) => boolean;
   /**
-   * Les faits annoncés (`emit`) qui peuvent aller au client de la personne. Les autres restent sur le
-   * serveur (`audience: 'internal'`).
+   * Ce que le workflow fait des faits que sa machine annonce (`emit`) : c'est à lui, pas au runtime, d'en
+   * faire les événements de l'application. Le runtime, seul à écouter les acteurs, les lui remet tels
+   * quels : un par un, dans l'ordre, après avoir sauvegardé l'état qui les a produits (une panne du
+   * stockage est journalisée, le fait est remis quand même). Une erreur d'`onAnnouncement` est
+   * journalisée, elle n'atteint jamais la machine. Au plus une fois : un fait se perd si le serveur tombe
+   * entre la sauvegarde et la remise.
    */
-  publicEvents?: readonly string[];
+  onAnnouncement?: (announcement: WorkflowAnnouncement<TMachine>) => void | Promise<void>;
 };

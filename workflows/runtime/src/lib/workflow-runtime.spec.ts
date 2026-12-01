@@ -1,8 +1,7 @@
-import { BusEvent, InMemoryEventBus } from '@org/event-bus';
 import { assign, emit, fromPromise, setup } from 'xstate';
 import { WorkflowOwnerMismatchError } from './errors/workflow-owner-mismatch.error';
 import { InMemoryWorkflowStateStore } from './memory/in-memory-workflow-state-store';
-import { WorkflowDefinition } from './workflow-definition';
+import { WorkflowAnnouncement, WorkflowDefinition } from './workflow-definition';
 import { WorkflowLogger, WorkflowRuntime, WorkflowRuntimeOptions } from './workflow-runtime';
 
 type Context = { owner: string; done: number };
@@ -73,30 +72,22 @@ function createRuntime(definition: Partial<WorkflowDefinition<CounterMachine>> =
   const step = slowStep();
   const machine = counterMachine(step);
   const store = new InMemoryWorkflowStateStore<Context>();
-  const bus = new InMemoryEventBus(logger);
-  const published: BusEvent[] = [];
-  bus.subscribe('*', (event) => void published.push(event));
-  let ids = 0;
+  /** Ce que le runtime a remis au workflow, dans l'ordre. */
+  const announced: Array<WorkflowAnnouncement<CounterMachine>> = [];
   const build = (options: WorkflowRuntimeOptions = {}) =>
     new WorkflowRuntime<CounterMachine>(
       {
         name: 'counter',
         machine,
         ownerOf: (state) => state.context.owner || undefined,
-        publicEvents: ['counted'],
+        onAnnouncement: (announcement) => void announced.push(announcement),
         ...definition,
       },
       store,
-      {
-        logger,
-        bus,
-        newEventId: () => `event-${++ids}`,
-        now: () => new Date('2026-11-23T10:00:00.000Z'),
-        ...options,
-      },
+      { logger, ...options },
     );
 
-  return { runtime: build(), restart: build, store, step, machine, bus, published };
+  return { runtime: build(), restart: build, store, step, machine, announced };
 }
 
 describe('WorkflowRuntime', () => {
@@ -191,62 +182,84 @@ describe('WorkflowRuntime', () => {
     await expect(store.findById('k')).resolves.toBeNull();
   });
 
-  it('publie les faits annoncés dans leur enveloppe, publics ou internes selon la définition', async () => {
-    const { runtime, step, bus, published } = createRuntime();
+  it('remet au workflow les faits que la machine annonce, tels quels, avec leur état', async () => {
+    const { runtime, step, announced } = createRuntime();
     const instance = await runtime.obtain('k', 'alice', { create: true });
 
     instance?.actor.send({ type: 'start', owner: 'alice' });
     step.finishAll();
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.idle();
-    await bus.idle();
 
-    expect(published).toEqual([
-      {
-        id: 'event-1',
-        type: 'counter.counted',
-        source: 'counter',
-        key: 'k',
-        ownerId: 'alice',
-        audience: 'public',
-        occurredAt: '2026-11-23T10:00:00.000Z',
-        payload: { done: 1 },
-      },
-      expect.objectContaining({
-        type: 'counter.audited',
-        audience: 'internal',
-        payload: { secret: 'détail technique' },
-      }),
+    // Ni enveloppe, ni nom de workflow, ni audience : en faire des événements est l'affaire du workflow.
+    expect(announced.map(({ key, fact }) => ({ key, fact }))).toEqual([
+      { key: 'k', fact: { type: 'counted', done: 1 } },
+      { key: 'k', fact: { type: 'audited', secret: 'détail technique' } },
+    ]);
+    // L'état qui les accompagne est celui que leur transition a produit.
+    expect(announced.map(({ snapshot }) => [snapshot.value, snapshot.context])).toEqual([
+      ['idle', { owner: 'alice', done: 1 }],
+      ['idle', { owner: 'alice', done: 1 }],
     ]);
   });
 
-  it("ne publie un fait qu'après avoir sauvegardé l'état qui l'a produit", async () => {
-    const { runtime, step, store, bus } = createRuntime();
+  it("ne remet un fait qu'après avoir sauvegardé l'état qui l'a produit", async () => {
     const order: string[] = [];
+    const { runtime, step, store } = createRuntime({
+      onAnnouncement: ({ fact }) => void order.push(`remise ${fact.type}`),
+    });
     const save = store.save.bind(store);
     vi.spyOn(store, 'save').mockImplementation(async (state) => {
       await new Promise((resolve) => setTimeout(resolve, 5));
       await save(state);
       order.push(`sauvegarde ${String(state.value)} ${state.context.done}`);
     });
-    bus.subscribe('counter.counted', () => void order.push('publication'));
 
     const instance = await runtime.obtain('k', 'alice', { create: true });
     instance?.actor.send({ type: 'start', owner: 'alice' });
     step.finishAll();
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.idle();
-    await bus.idle();
 
-    expect(order).toEqual(['sauvegarde idle 0', 'sauvegarde working 0', 'sauvegarde idle 1', 'publication']);
+    expect(order).toEqual([
+      'sauvegarde idle 0',
+      'sauvegarde working 0',
+      'sauvegarde idle 1',
+      'remise counted',
+      'remise audited',
+    ]);
   });
 
-  it('publie quand même si la sauvegarde échoue, et ne laisse jamais une panne du bus atteindre la machine', async () => {
-    const { runtime, step, store, bus } = createRuntime();
+  it("attend que le workflow ait traité un fait avant de lui remettre le suivant, et avant de s'arrêter", async () => {
+    const order: string[] = [];
+    const { runtime, step } = createRuntime({
+      onAnnouncement: async ({ fact }) => {
+        order.push(`début ${fact.type}`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        order.push(`fin ${fact.type}`);
+      },
+    });
+
+    const instance = await runtime.obtain('k', 'alice', { create: true });
+    instance?.actor.send({ type: 'start', owner: 'alice' });
+    step.finishAll();
+    await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
+    await runtime.shutdown();
+
+    expect(order).toEqual(['début counted', 'fin counted', 'début audited', 'fin audited']);
+  });
+
+  it('remet quand même les faits si la sauvegarde échoue, et ne laisse jamais une erreur du workflow atteindre la machine', async () => {
+    const handled: string[] = [];
+    const workflowFailure = new Error('bus injoignable');
+    const { runtime, step, store } = createRuntime({
+      onAnnouncement: async ({ fact }) => {
+        handled.push(fact.type);
+        throw workflowFailure;
+      },
+    });
     const saveFailure = new Error('stockage injoignable');
-    const busFailure = new Error('bus injoignable');
     vi.spyOn(store, 'save').mockRejectedValue(saveFailure);
-    vi.spyOn(bus, 'publish').mockRejectedValue(busFailure);
 
     const instance = await runtime.obtain('k', 'alice', { create: true });
     instance?.actor.send({ type: 'start', owner: 'alice' });
@@ -254,8 +267,22 @@ describe('WorkflowRuntime', () => {
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.idle();
 
-    expect(bus.publish).toHaveBeenCalledTimes(2);
+    // Un fait dont la remise échoue n'empêche pas le suivant.
+    expect(handled).toEqual(['counted', 'audited']);
     expect(instance?.actor.getSnapshot().status).toBe('active');
-    expect(logger.errors).toEqual([saveFailure, saveFailure, saveFailure, busFailure, busFailure]);
+    expect(logger.errors).toEqual([saveFailure, saveFailure, saveFailure, workflowFailure, workflowFailure]);
+  });
+
+  it("laisse sans suite les faits d'un workflow qui n'en fait rien", async () => {
+    const { runtime, step, store } = createRuntime({ onAnnouncement: undefined });
+    const instance = await runtime.obtain('k', 'alice', { create: true });
+
+    instance?.actor.send({ type: 'start', owner: 'alice' });
+    step.finishAll();
+    await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
+    await runtime.shutdown();
+
+    await expect(store.findById('k')).resolves.toMatchObject({ value: 'idle', context: { done: 1 } });
+    expect(logger.errors).toEqual([]);
   });
 });
