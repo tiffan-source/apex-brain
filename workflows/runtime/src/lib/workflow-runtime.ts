@@ -73,8 +73,8 @@ function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
  * événements de l'application et les publier, c'est l'affaire du workflow. Une erreur du workflow ne
  * remonte jamais dans la machine.
  *
- * C'est le workflow qui bâtit son runtime (`ApplicationWorkflow.buildRuntime`) : l'application qui héberge
- * le workflow n'en construit pas.
+ * C'est le workflow qui bâtit son runtime, dès sa construction (`ApplicationWorkflow.buildRuntime`) :
+ * l'application qui héberge le workflow n'en construit pas.
  */
 export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   private readonly instances = new Map<string, Tracked<TMachine>>();
@@ -87,6 +87,17 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     private readonly store: WorkflowStateStore<ContextFrom<TMachine>>,
     private readonly options: WorkflowRuntimeOptions = {},
   ) {
+    // Un workflow bâtit son runtime dans le constructeur de sa classe mère, avant que ses propres champs
+    // n'existent : une machine ou un stockage lus dans l'un d'eux arrivent ici `undefined`. Sans ce refus,
+    // la panne n'apparaîtrait qu'à la première instance demandée, loin de sa cause.
+    if (!definition?.machine || !store) {
+      throw new Error(
+        `Workflow ${definition?.name ?? '(unnamed)'}: its runtime was built without a machine or a state store. ` +
+          'buildRuntime() runs in the base constructor, before the fields of the workflow class exist: ' +
+          'build the machine there and read everything else from this.deps.',
+      );
+    }
+
     this.logger = options.logger ?? consoleLogger;
     this.idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
   }

@@ -68,10 +68,12 @@ type AssistantInstance = WorkflowInstance<ConversationMachine>;
 /**
  * Le workflow « envoyer un message à l'IA ». Tout ce qui le fait fonctionner se lit dans cette classe :
  *
- * - ce dont il a besoin : ses dépendances, reçues à la construction ;
- * - comment il est hébergé : `buildRuntime` confie sa machine et sa définition à un runtime, une instance
- *   par objectif. Le runtime garde l'état de chaque instance et la restaure au besoin (restaurer un
- *   snapshot relance l'étape qui était en cours) ;
+ * - ce dont il a besoin : ses dépendances (`SendMessageToAIWorkflowDependencies`), reçues à la
+ *   construction et gardées dans `this.deps` ;
+ * - comment il est hébergé : `buildRuntime` bâtit sa machine et la confie, avec sa définition, à un
+ *   runtime, une instance par objectif. Le constructeur l'appelle : le runtime existe dès que le workflow
+ *   est construit. Il garde l'état de chaque instance et la restaure au besoin (restaurer un snapshot
+ *   relance l'étape qui était en cours) ;
  * - ses gestes : lire l'état, envoyer un message, répondre à une demande d'accord, oublier un objectif
  *   supprimé ;
  * - ses événements : les faits que sa machine annonce, qu'il publie lui-même (`publish`).
@@ -80,13 +82,21 @@ type AssistantInstance = WorkflowInstance<ConversationMachine>;
  * l'objectif est celle de la personne, puis demande au runtime l'instance de l'objectif. Le runtime, lui,
  * ne sait pas à qui est une instance.
  */
-export class SendMessageToAIWorkflow extends ApplicationWorkflow<ConversationMachine> {
-  private readonly machine: ConversationMachine;
+export class SendMessageToAIWorkflow extends ApplicationWorkflow<
+  ConversationMachine,
+  SendMessageToAIWorkflowDependencies
+> {
+  /**
+   * Le runtime de l'assistant : sa machine et sa définition, une instance par objectif.
+   *
+   * Appelée par le constructeur de la classe mère : elle ne lit que `this.deps`, et la machine qu'elle bâtit
+   * reste ici, à portée des fonctions de la définition (voir `ApplicationWorkflow.buildRuntime`).
+   */
+  protected buildRuntime(): WorkflowRuntime<ConversationMachine> {
+    const { deps } = this;
 
-  constructor(private readonly deps: SendMessageToAIWorkflowDependencies) {
-    super();
     // La machine ne reçoit que ses acteurs : elle ne connaît ni le runtime, ni le stockage, ni le bus.
-    this.machine = getMachine({
+    const machine = getMachine({
       chatService: deps.chatService,
       aiService: deps.aiService,
       toolRegistry: deps.toolRegistry,
@@ -96,23 +106,20 @@ export class SendMessageToAIWorkflow extends ApplicationWorkflow<ConversationMac
       idGenerator: deps.idGenerator,
       now: deps.now,
     });
-  }
 
-  /** Le runtime de l'assistant : sa machine et sa définition, une instance par objectif. */
-  protected buildRuntime(): WorkflowRuntime<ConversationMachine> {
     return new WorkflowRuntime(
       {
         name: AI_ASSISTANT_WORKFLOW,
-        machine: this.machine,
+        machine,
         // Au repos (prêt pour un message, ou en attente d'un accord), une instance peut quitter la mémoire.
         isResting: (snapshot) => isRestingValue(snapshot.value as WorkflowStateValue),
         // Un état stocké sans snapshot XState restaurable.
-        recover: (state) => this.recover(state),
+        recover: (state) => this.recover(machine, state),
         // Les faits que la machine annonce deviennent les événements de l'assistant.
         onAnnouncement: (announcement) => this.publish(announcement),
       },
-      this.deps.workflowStates,
-      this.deps.runtimeOptions,
+      deps.workflowStates,
+      deps.runtimeOptions,
     );
   }
 
@@ -256,12 +263,15 @@ export class SendMessageToAIWorkflow extends ApplicationWorkflow<ConversationMac
    * et contexte, sans snapshot XState), ou un snapshot qui ne se relit plus. Un état au repos se reprend
    * tel quel ; un tour qui était en cours ne peut pas être relancé : on revient au repos et on le dit.
    */
-  private recover(state: StoredWorkflowState<WorkflowContext>): SnapshotFrom<ConversationMachine> {
+  private recover(
+    machine: ConversationMachine,
+    state: StoredWorkflowState<WorkflowContext>,
+  ): SnapshotFrom<ConversationMachine> {
     const value = state.value as WorkflowStateValue;
     const resting = isRestingValue(value);
     const context: WorkflowContext = { ...initialWorkflowContext(), ...state.context };
 
-    return this.machine.resolveState({
+    return machine.resolveState({
       value: resting ? value : WORKFLOW_READY_FOR_NEW_MESSAGE,
       context: resting
         ? context
