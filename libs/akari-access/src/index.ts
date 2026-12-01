@@ -1,7 +1,3 @@
-export * from './lib/models/akari-rule';
-export * from './lib/models/akari-usage';
-export * from './lib/models/akari-window';
-export * from './lib/models/akari-access-decision';
 export * from './lib/protocols/akari-rule-source';
 export * from './lib/protocols/akari-usage-journal';
 export * from './lib/protocols/clock';

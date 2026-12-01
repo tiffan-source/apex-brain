@@ -252,6 +252,18 @@ describe("Quota d'Akari (e2e)", () => {
     logged.mockRestore();
   });
 
+  it('laisse écrire une personne dont un rôle est illimité sans consulter le journal, même en panne', async () => {
+    const counted = vi
+      .spyOn(t.akariJournal, 'countSince')
+      .mockRejectedValue(new Error('journal unreachable'));
+    const both = person(['standard', 'premium']);
+    const objectiveId = await createObjective(both);
+
+    await succeededTurn(both, objectiveId);
+
+    expect(counted).not.toHaveBeenCalled();
+  });
+
   it("enregistre chaque tour réussi sous l'id de la réponse d'Akari", async () => {
     const alice = person();
     const objectiveId = await createObjective(alice);

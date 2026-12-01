@@ -1,6 +1,12 @@
 import { Role } from '@org/user';
-import { AkariRule, AkariRules, STARTING_AKARI_RULES } from '../models/akari-rule';
-import { AkariRuleSource } from '../protocols/akari-rule-source';
+import { AkariRule, AkariRules, AkariRuleSource } from '../protocols/akari-rule-source';
+
+/** Les règles de départ : un essai de 3 messages au total pour `standard`, illimité sinon. */
+export const STARTING_AKARI_RULES: Readonly<Record<Role, AkariRule>> = {
+  standard: { messageLimit: 3, window: 'total' },
+  premium: { messageLimit: null, window: 'total' },
+  admin: { messageLimit: null, window: 'total' },
+};
 
 /**
  * Les règles en mémoire, préremplies avec les règles de départ : pour le développement local, les

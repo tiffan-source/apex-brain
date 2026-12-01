@@ -1,5 +1,4 @@
-import { AkariUsage } from '../models/akari-usage';
-import { AkariUsageJournal } from '../protocols/akari-usage-journal';
+import { AkariUsage, AkariUsageJournal } from '../protocols/akari-usage-journal';
 
 /**
  * Le journal d'usage en mémoire (perdu au redémarrage) : pour le développement local, les tests, et
