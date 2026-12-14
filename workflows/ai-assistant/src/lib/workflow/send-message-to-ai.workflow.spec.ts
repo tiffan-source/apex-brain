@@ -1,5 +1,4 @@
 import { AIInteractionResponse, AIProviderError } from '@org/ai';
-import { EventBusClosedError } from '@org/event-bus';
 import { createWorkflowHarness, silentLogger, waitForStatus } from '../testing/workflow.harness';
 import {
   AI_SENDER_ID,
@@ -543,22 +542,18 @@ describe('SendMessageToAIWorkflow', () => {
   });
 
   describe('les annonces', () => {
-    /** Ce que l'assistant a publié dans le bus, sans ce qui change d'un événement à l'autre (id, date). */
+    /** Ce que l'assistant a publié, sans l'id, qui change d'un événement à l'autre. */
     const announced = (harness: ReturnType<typeof createWorkflowHarness>) =>
-      harness.events.map(({ type, key, ownerId, audience, payload }) => ({
-        type,
-        key,
-        ownerId,
-        audience,
-        payload,
-      }));
+      harness.events.map(({ type, payload }) => ({ type, payload }));
 
     it("annonce un tour réussi sous l'id de la réponse, une fois son état sauvegardé", async () => {
       const harness = createWorkflowHarness();
-      const { workflow, ai, bus, workflowStates } = harness;
+      const { workflow, ai, eventPublisher, workflowStates } = harness;
       const storedWhenPublished: unknown[] = [];
-      bus.subscribe('ai-assistant.turn.succeeded', async () => {
+      const publish = eventPublisher.publish.bind(eventPublisher);
+      vi.spyOn(eventPublisher, 'publish').mockImplementation(async (event) => {
         storedWhenPublished.push((await workflowStates.findById('o1'))?.value);
+        return publish(event);
       });
       ai.willRespond(ai.text('Bonjour !'));
 
@@ -569,16 +564,13 @@ describe('SendMessageToAIWorkflow', () => {
       expect(announced(harness)).toEqual([
         {
           type: 'ai-assistant.turn.succeeded',
-          key: 'o1',
-          ownerId: 'alice',
-          audience: 'public',
-          payload: { replyMessageId: done.lastRegisteredMessage?.id },
+          payload: { userId: 'alice', objectiveId: 'o1', replyMessageId: done.lastRegisteredMessage?.id },
         },
       ]);
       expect(storedWhenPublished).toEqual([WORKFLOW_READY_FOR_NEW_MESSAGE]);
     });
 
-    it('annonce une panne en interne, avec son code, son étape et son message technique', async () => {
+    it('annonce une panne, avec son code, son étape, son message technique et sa date', async () => {
       const harness = createWorkflowHarness();
       harness.ai.willRespond(new AIProviderError('quota exceeded'));
 
@@ -589,10 +581,9 @@ describe('SendMessageToAIWorkflow', () => {
       expect(announced(harness)).toEqual([
         {
           type: 'ai-assistant.turn.failed',
-          key: 'o1',
-          ownerId: 'alice',
-          audience: 'internal',
           payload: {
+            userId: 'alice',
+            objectiveId: 'o1',
             code: 'AI_PROVIDER_FAILURE',
             step: 'SendingPromptToAI',
             message: expect.stringContaining('quota exceeded'),
@@ -602,11 +593,10 @@ describe('SendMessageToAIWorkflow', () => {
       ]);
     });
 
-    it("donne à l'événement son enveloppe : son nom, sa source, l'objectif, la personne du tour, sa date", async () => {
+    it("donne à l'événement trois champs : son id, son nom, et sa charge, qui dit la personne du tour et l'objectif", async () => {
       const harness = createWorkflowHarness();
       let ids = 0;
       harness.deps.newEventId = () => `event-${++ids}`;
-      harness.deps.now = () => new Date('2026-12-01T10:00:00.000Z');
       const workflow = harness.restart();
       harness.ai.willRespond(harness.ai.text('Bonjour Mallory.'));
 
@@ -614,24 +604,21 @@ describe('SendMessageToAIWorkflow', () => {
       const done = await waitForStatus(workflow, 'ready', 'm1', 'mallory');
       await harness.settle();
 
-      expect(harness.events).toEqual([
+      // Rien d'autre dans l'enveloppe : ni source, ni clé, ni propriétaire, ni audience, ni date.
+      expect(harness.events).toStrictEqual([
         {
           id: 'event-1',
           type: 'ai-assistant.turn.succeeded',
-          source: 'ai-assistant',
-          key: 'm1',
-          ownerId: 'mallory',
-          audience: 'public',
-          occurredAt: '2026-12-01T10:00:00.000Z',
-          payload: { replyMessageId: done.lastRegisteredMessage?.id },
+          payload: { userId: 'mallory', objectiveId: 'm1', replyMessageId: done.lastRegisteredMessage?.id },
         },
       ]);
     });
 
-    it('ne laisse pas une panne du bus atteindre le tour : elle est journalisée, la réponse reste écrite', async () => {
+    it('ne laisse pas une panne de la publication atteindre le tour : elle est journalisée, la réponse reste écrite', async () => {
       const harness = createWorkflowHarness();
-      const { workflow, ai, bus } = harness;
-      await bus.close();
+      const { workflow, ai, eventPublisher } = harness;
+      const failure = new Error('transport injoignable');
+      vi.spyOn(eventPublisher, 'publish').mockRejectedValue(failure);
       ai.willRespond(ai.text('Bonjour !'));
 
       await workflow.sendMessage('o1', 'alice', 'Salut');
@@ -640,7 +627,7 @@ describe('SendMessageToAIWorkflow', () => {
 
       expect(done).toMatchObject({ lastError: null, lastRegisteredMessage: { content: 'Bonjour !' } });
       expect(harness.events).toEqual([]);
-      expect(silentLogger.errors).toEqual([expect.any(EventBusClosedError)]);
+      expect(silentLogger.errors).toEqual([failure]);
     });
 
     it("n'annonce rien tant que le tour attend un accord, puis une seule réussite", async () => {
@@ -695,10 +682,10 @@ describe('SendMessageToAIWorkflow', () => {
 
       const reply = [...chat.db.messages.values()].find(({ sender }) => sender === AI_SENDER_ID);
       expect(announced(harness)).toEqual([
-        expect.objectContaining({
+        {
           type: 'ai-assistant.turn.succeeded',
-          payload: { replyMessageId: reply?.id },
-        }),
+          payload: { userId: 'alice', objectiveId: 'o1', replyMessageId: reply?.id },
+        },
       ]);
       expect(done.lastRegisteredMessage?.id).toBe(reply?.id);
     });

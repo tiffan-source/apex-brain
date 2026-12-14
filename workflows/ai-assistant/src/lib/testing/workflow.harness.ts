@@ -2,7 +2,7 @@ import { ScriptedAIProvider } from '@org/ai/testing';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { SequentialIdGenerator } from '@org/chore/testing';
 import { ObjectiveInternalService } from '@org/objective';
-import { BusEvent, InMemoryEventBus } from '@org/event-bus';
+import { BusEvent, EventPublisher } from '@org/event-bus';
 import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objective/testing';
 import { InMemoryWorkflowStateStore, WorkflowLogger, WorkflowRuntimeOptions } from '@org/workflow-runtime';
 import { AIService } from '../ai/ai.service';
@@ -56,10 +56,10 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
     new CreateTaskTool(objectiveService),
   ]);
   const workflowStates = new InMemoryWorkflowStateStore<WorkflowContext, WorkflowStateValue>();
-  const bus = new InMemoryEventBus(silentLogger);
-  /** Tout ce que l'assistant a publié dans le bus, dans l'ordre. */
+  /** Tout ce que l'assistant a publié, dans l'ordre. */
   const events: BusEvent[] = [];
-  bus.subscribe('*', (event) => void events.push(event));
+  /** Où l'assistant publie : une doublure qui garde ce qu'elle reçoit (un test peut l'espionner). */
+  const eventPublisher: EventPublisher = { publish: async (event) => void events.push(event) };
   const workflows: SendMessageToAIWorkflow[] = [];
 
   /** Les dépendances du workflow. Un test peut en changer une (l'horloge…) avant `restart`. */
@@ -72,7 +72,7 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
     systemContextProvider: new AkariSystemContextProvider(),
     idGenerator: new SequentialIdGenerator('message'),
     workflowStates,
-    eventPublisher: bus,
+    eventPublisher,
   };
 
   const build = (overrides: WorkflowRuntimeOptions = {}) => {
@@ -93,12 +93,11 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
     chat,
     objectives,
     workflowStates,
-    bus,
+    eventPublisher,
     events,
-    /** Attendre que les sauvegardes soient faites, les événements publiés et leurs abonnés servis. */
+    /** Attendre que les sauvegardes soient faites et leurs événements publiés. */
     settle: async () => {
       for (const workflow of workflows) await workflow.idle();
-      await bus.idle();
     },
   };
 }

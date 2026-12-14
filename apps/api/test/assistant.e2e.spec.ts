@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AIProviderError } from '@org/ai';
 import type { BusEvent } from '@org/event-bus';
 import { conversationResponseSchema } from '../src/conversation/conversation.schemas';
@@ -172,10 +173,11 @@ describe('Conversation et assistant (e2e)', () => {
       step: 'SendingPromptToAI',
       at: expect.any(String),
     });
-    // Journalisée par l'abonné des pannes, en une seule entrée, avec son détail.
-    await t.settle();
-    expect(logged).toHaveBeenCalledWith(
-      `Workflow ${objectiveId}: AI_PROVIDER_FAILURE during SendingPromptToAI: quota`,
+    // Journalisée par le handler des pannes, en une seule entrée, avec son détail.
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith(
+        `Workflow ${objectiveId}: AI_PROVIDER_FAILURE during SendingPromptToAI: quota`,
+      ),
     );
     logged.mockRestore();
 
@@ -184,46 +186,40 @@ describe('Conversation et assistant (e2e)', () => {
     expect(recovered.lastError).toBeNull();
   });
 
-  describe("les événements de l'assistant, dans le bus", () => {
-    it('publie une panne en interne, puis un tour réussi en public, sous l’id de la réponse', async () => {
+  describe("les événements de l'assistant", () => {
+    it('publie une panne, puis un tour réussi : trois champs, la personne et l’objectif dans la charge', async () => {
+      // Tout ce que l'émetteur d'événements de NestJS reçoit, quel qu'en soit le type.
       const published: BusEvent[] = [];
-      t.bus.subscribe('*', (event) => void published.push(event));
+      t.app.get(EventEmitter2).onAny((_type, event: BusEvent) => void published.push(event));
       const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       t.ai.willRespond(new AIProviderError('quota'), t.ai.text('Me revoilà.'));
 
       await send('Bonjour');
-      await waitFor('ready');
+      const failed = await waitFor('ready');
       await send('Tu es là ?');
       const done = await waitFor('ready');
       await t.settle();
       logged.mockRestore();
 
-      const turns = published.filter(({ type }) => type.startsWith('ai-assistant.turn.'));
-      expect(
-        turns.map(({ type, source, key, ownerId, audience }) => ({
-          type,
-          source,
-          key,
-          ownerId,
-          audience,
-        })),
-      ).toEqual([
+      expect(published).toStrictEqual([
         {
+          id: expect.any(String),
           type: 'ai-assistant.turn.failed',
-          source: 'ai-assistant',
-          key: objectiveId,
-          ownerId: alice.id,
-          audience: 'internal',
+          payload: {
+            userId: alice.id,
+            objectiveId,
+            code: 'AI_PROVIDER_FAILURE',
+            step: 'SendingPromptToAI',
+            message: 'quota',
+            at: failed.lastError?.at,
+          },
         },
         {
+          id: expect.any(String),
           type: 'ai-assistant.turn.succeeded',
-          source: 'ai-assistant',
-          key: objectiveId,
-          ownerId: alice.id,
-          audience: 'public',
+          payload: { userId: alice.id, objectiveId, replyMessageId: done.lastRegisteredMessage?.id },
         },
       ]);
-      expect(turns[1].payload).toEqual({ replyMessageId: done.lastRegisteredMessage?.id });
       expect(new Set(published.map(({ id }) => id)).size).toBe(published.length);
     });
   });

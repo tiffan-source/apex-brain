@@ -10,6 +10,7 @@ import { ConfigurationModule } from './config/configuration.module';
 import type { Environment } from './config/environment';
 import { APP_ENVIRONMENT } from './config/environment';
 import { ConversationModule } from './conversation/conversation.module';
+import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { ApiExceptionFilter } from './http/api-exception.filter';
 import { createValidationPipe } from './http/validation.pipe';
@@ -33,6 +34,7 @@ export class AppModule {
       imports: [
         ConfigurationModule.register(options.environment),
         options.adapters,
+        EventsModule,
         ThrottlerModule.forRootAsync({
           inject: [APP_ENVIRONMENT],
           useFactory: (environment: Environment) => throttlerOptions(environment),

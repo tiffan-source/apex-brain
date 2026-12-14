@@ -1,5 +1,8 @@
 import { Logger } from '@nestjs/common';
 import { AIProviderError } from '@org/ai';
+import { SendMessageToAIWorkflow } from '@org/ai-assistant';
+import { EventPublisher } from '@org/event-bus';
+import { AssistantEventStream } from '../src/assistant/assistant-event-stream';
 import { workflowStateResponseSchema } from '../src/assistant/assistant.schemas';
 import type { EventStream } from './support/event-stream';
 import { openEventStream } from './support/event-stream';
@@ -50,7 +53,7 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     return stream;
   };
 
-  /** Le flux est ouvert et abonné au bus : son premier commentaire est arrivé. */
+  /** Le flux est ouvert et reçoit ses notifications : son premier commentaire est arrivé. */
   const opened = (stream: EventStream) => vi.waitFor(() => expect(stream.comments).toContain('open'));
 
   const send = (message: string, who = alice, id = objectiveId) =>
@@ -102,7 +105,7 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     expect(stream.messages).toEqual([succeeded]);
   });
 
-  it('ne montre à chacun que les événements publics de son objectif, jamais une panne', async () => {
+  it('ne montre à chacun que les réponses données sur son objectif, jamais une panne', async () => {
     const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const malloryObjective = await createObjective(mallory, 'Objectif de Mallory');
     const otherObjective = await createObjective(alice, 'Un autre objectif');
@@ -136,7 +139,7 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     await t.settle();
     logged.mockRestore();
 
-    // Alice n'a reçu que la réponse à son objectif : ni les tours des autres, ni sa panne (interne).
+    // Alice n'a reçu que la réponse à son objectif : ni les tours des autres, ni sa panne.
     expect(aliceStream.messages).toEqual([forAlice]);
     expect(forAlice.data).toEqual({ replyMessageId: aliceState.lastRegisteredMessage?.id });
     expect(JSON.stringify(aliceStream.messages)).not.toContain('clé secrète refusée');
@@ -158,15 +161,54 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     expect(intruder.body).toMatchObject({ error: { code: 'CONVERSATION_NOT_FOUND' } });
   });
 
-  it("se désabonne du bus quand le client s'en va", async () => {
-    const before = t.bus.subscriberCount;
+  it("ne transmet pas aveuglément les événements de l'application : seulement ce qu'un handler choisit d'en montrer", async () => {
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const stream = await open(alice);
     await opened(stream);
-    expect(t.bus.subscriberCount).toBe(before + 1);
+    const publisher = t.app.get(EventPublisher);
+
+    // Deux événements qui nomment pourtant Alice et son objectif : une panne, avec son message technique,
+    // et un événement qu'aucun handler ne destine aux clients.
+    await publisher.publish({
+      id: 'event-panne',
+      type: 'ai-assistant.turn.failed',
+      payload: {
+        userId: alice.id,
+        objectiveId,
+        code: 'AI_PROVIDER_FAILURE',
+        step: 'SendingPromptToAI',
+        message: 'clé secrète refusée',
+        at: '2026-12-14T10:00:00.000Z',
+      },
+    });
+    await publisher.publish({
+      id: 'event-interne',
+      type: 'billing.invoice.paid',
+      payload: { userId: alice.id, objectiveId, amount: 42 },
+    });
+
+    // … puis un tour réussi : tout ce qui devait arriver avant lui est arrivé.
+    t.ai.willRespond(t.ai.text('Bonjour !'));
+    await send('Salut');
+    const succeeded = await stream.waitFor(({ event }) => event === 'turn.succeeded');
+    logged.mockRestore();
+
+    expect(stream.messages).toEqual([succeeded]);
+    // De la charge de l'événement, le client ne reçoit que l'id de la réponse.
+    expect(Object.keys(succeeded.data as object)).toEqual(['replyMessageId']);
+  });
+
+  it("ne garde rien d'un flux quand le client s'en va", async () => {
+    const assistantStream = t.app.get(AssistantEventStream);
+    expect(assistantStream.hasOpenStreams).toBe(false);
+
+    const stream = await open(alice);
+    await opened(stream);
+    expect(assistantStream.hasOpenStreams).toBe(true);
 
     await stream.close();
 
-    await vi.waitFor(() => expect(t.bus.subscriberCount).toBe(before));
+    await vi.waitFor(() => expect(assistantStream.hasOpenStreams).toBe(false));
   });
 
   it("se termine à l'arrêt du serveur, qui n'attend pas que le client s'en aille", async () => {
@@ -178,6 +220,34 @@ describe("Flux SSE de l'assistant (e2e)", () => {
     await Promise.all([t.close(), stream.ended]);
 
     expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("traite encore, à l'arrêt du serveur, l'événement d'un tour qui s'achève : il est compté", async () => {
+    // Le stockage ne répond plus : Akari répond, mais ni l'état du tour ni son événement ne sont encore
+    // partis.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const save = t.workflowStates.save.bind(t.workflowStates);
+    vi.spyOn(t.workflowStates, 'save').mockImplementation(async (state) => {
+      await gate;
+      return save(state);
+    });
+    t.ai.willRespond(t.ai.text('Bonjour !'));
+    expect((await send('Salut')).status).toBe(202);
+    await vi.waitFor(() => expect(t.chat.db.messages.size).toBe(2));
+    expect(t.akariJournal.usages.size).toBe(0);
+
+    // L'arrêt en est au workflow, qui attend ses sauvegardes : le stockage répond de nouveau.
+    const shutdown = vi.spyOn(t.app.get(SendMessageToAIWorkflow), 'shutdown');
+    closed = true;
+    const closing = t.close();
+    await vi.waitFor(() => expect(shutdown).toHaveBeenCalled());
+    release();
+    await closing;
+
+    // L'événement a été publié pendant l'arrêt : ses handlers étaient encore là pour le recevoir.
+    const reply = [...t.chat.db.messages.values()].find(({ sender }) => sender === 'AI');
+    expect([...t.akariJournal.usages.keys()]).toEqual([reply?.id]);
   });
 
   it('est décrit dans le document OpenAPI', async () => {

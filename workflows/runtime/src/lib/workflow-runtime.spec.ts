@@ -176,7 +176,7 @@ describe('WorkflowRuntime', () => {
     await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
     await runtime.idle();
 
-    // Ni enveloppe, ni nom de workflow, ni audience : en faire des événements est l'affaire du workflow.
+    // Ni enveloppe, ni nom de workflow : en faire des événements est l'affaire du workflow.
     expect(announced.map(({ key, fact }) => ({ key, fact }))).toEqual([
       { key: 'k', fact: { type: 'counted', done: 1 } },
       { key: 'k', fact: { type: 'audited', secret: 'détail technique' } },

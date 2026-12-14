@@ -54,9 +54,9 @@ export class AssistantController {
   }
 
   /**
-   * Les événements de l'assistant en direct (SSE) : ceux, publics, de l'objectif ; aujourd'hui
-   * `turn.succeeded`, quand Akari a répondu. Le flux ne porte pas l'état : il se lit, et se suit pendant
-   * un tour, par `GET …/assistant`.
+   * Ce que l'API annonce en direct au client, pour cet objectif (SSE) : aujourd'hui `turn.succeeded`,
+   * quand Akari a répondu. Le flux ne porte pas l'état : il se lit, et se suit pendant un tour, par
+   * `GET …/assistant`.
    */
   @Sse('events')
   @ApiProduces('text/event-stream')

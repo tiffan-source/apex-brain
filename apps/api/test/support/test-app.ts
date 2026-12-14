@@ -1,5 +1,5 @@
-import type { DynamicModule, INestApplication, OnApplicationShutdown, Type } from '@nestjs/common';
-import { Inject, Module } from '@nestjs/common';
+import type { DynamicModule, INestApplication, Type } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { InteractiveAIProvider } from '@org/ai';
 import { ScriptedAIProvider } from '@org/ai/testing';
@@ -15,7 +15,6 @@ import { InMemoryAuthProvider } from '@org/auth/testing';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
-import { EventBus, InMemoryEventBus } from '@org/event-bus';
 import { SequentialIdGenerator } from '@org/chore/testing';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
@@ -28,7 +27,6 @@ import { AppModule } from '../../src/app.module';
 import type { Environment } from '../../src/config/environment';
 import { loadEnvironment } from '../../src/config/environment';
 import { configureApp } from '../../src/configure-app';
-import { eventBusLogger } from '../../src/events/event-bus.logger';
 
 export const TEST_ENVIRONMENT = {
   NODE_ENV: 'test',
@@ -44,21 +42,18 @@ export const TEST_ENVIRONMENT = {
   THROTTLE_ASSISTANT_MESSAGE_LIMIT: '10000',
 };
 
-/** Comme en production, le bus se ferme en dernier, une fois les derniers événements remis. */
 @Module({})
-class InMemoryAdaptersModule implements OnApplicationShutdown {
-  constructor(@Inject(EventBus) private readonly bus: EventBus) {}
-
-  async onApplicationShutdown(): Promise<void> {
-    await this.bus.close();
-  }
-}
+class InMemoryAdaptersModule {}
 
 /**
- * Les doublures de Supabase, Gemini et Firestore (et de l'horloge, des ids) : à une instance de l'API, ou
- * partagées par plusieurs, comme elles partagent les vrais services.
+ * L'application complète (modules, gardes, validation, filtre d'erreurs, configuration HTTP, événements),
+ * branchée sur des doublures en mémoire à la place de Supabase, Gemini et Firestore. `modules`
+ * ajoute des modules propres à un test (des routes qui n'existent que pour lui).
  */
-export function createTestInfrastructure() {
+export async function createTestApp(
+  environmentOverrides: Record<string, string> = {},
+  options: { modules?: Type[] } = {},
+) {
   const objectives = createInMemoryObjectiveInfrastructure();
   const chat = createInMemoryChatInfrastructure();
   const auth = new InMemoryAuthProvider();
@@ -67,7 +62,6 @@ export function createTestInfrastructure() {
   const akariRules = new InMemoryAkariRuleSource();
   const akariJournal = new InMemoryAkariUsageJournal();
   const clock = new ControllableClock();
-  const ids = new SequentialIdGenerator('id');
 
   // Comme le trigger de la base : chaque objectif principal reçoit sa conversation.
   objectives.db.onObjectiveCreated((row) => {
@@ -76,33 +70,11 @@ export function createTestInfrastructure() {
   // Comme la cascade de la base : la conversation disparaît avec son objectif.
   objectives.db.onObjectiveDeleted((row) => chat.db.deleteConversation(row.id));
 
-  return { objectives, chat, auth, ai, workflowStates, akariRules, akariJournal, clock, ids };
-}
-
-export type TestInfrastructure = ReturnType<typeof createTestInfrastructure>;
-
-/** Le bus d'une instance de test : en mémoire, ou relié à d'autres (`InMemoryEventBusCluster`). */
-export type TestEventBus = EventBus & { idle(): Promise<void>; readonly subscriberCount: number };
-
-/**
- * L'application complète (modules, gardes, validation, filtre d'erreurs, configuration HTTP),
- * branchée sur des doublures en mémoire à la place de Supabase, Gemini, Firestore et Redis. `modules`
- * ajoute des modules propres à un test (des routes qui n'existent que pour lui) ; `infrastructure` et
- * `bus` font d'elle une instance parmi d'autres.
- */
-export async function createTestApp(
-  environmentOverrides: Record<string, string> = {},
-  options: { modules?: Type[]; infrastructure?: TestInfrastructure; bus?: TestEventBus } = {},
-) {
-  const infrastructure = options.infrastructure ?? createTestInfrastructure();
-  const { objectives, chat, auth, ai, workflowStates, akariRules, akariJournal, clock, ids } = infrastructure;
-  const bus = options.bus ?? new InMemoryEventBus(eventBusLogger);
-
   const adapters: DynamicModule = {
     module: InMemoryAdaptersModule,
     global: true,
     providers: [
-      { provide: IdGenerator, useValue: ids },
+      { provide: IdGenerator, useValue: new SequentialIdGenerator('id') },
       { provide: ObjectiveRepository, useValue: objectives.objectiveRepository },
       { provide: TaskRepository, useValue: objectives.taskRepository },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
@@ -114,7 +86,6 @@ export async function createTestApp(
       { provide: AkariRuleSource, useValue: akariRules },
       { provide: AkariUsageJournal, useValue: akariJournal },
       { provide: Clock, useValue: clock },
-      { provide: EventBus, useValue: bus },
     ],
     exports: [...PORTS],
   };
@@ -131,13 +102,11 @@ export async function createTestApp(
   const http = () => request(app.getHttpServer());
 
   /**
-   * Attendre que l'assistant ait sauvegardé et publié ses transitions, et que les abonnés du bus aient
-   * réagi : le comptage d'un tour réussi suit sa fin d'une fraction de seconde (docs/adr/0010).
+   * Attendre que l'assistant ait sauvegardé ses transitions et publié leurs événements. Ce que les
+   * handlers en font ensuite (compter un tour, journaliser une panne) n'est pas attendu ici : un test
+   * attend l'effet qu'il vérifie (`vi.waitFor`).
    */
-  const settle = async () => {
-    await app.get(SendMessageToAIWorkflow).idle();
-    await bus.idle();
-  };
+  const settle = () => app.get(SendMessageToAIWorkflow).idle();
 
   /**
    * Créer une personne et rendre de quoi appeler l'API en son nom. Sans `roles`, elle a `standard`
@@ -154,8 +123,14 @@ export async function createTestApp(
     app,
     http,
     signIn,
-    ...infrastructure,
-    bus,
+    objectives,
+    chat,
+    auth,
+    ai,
+    workflowStates,
+    akariRules,
+    akariJournal,
+    clock,
     settle,
     close: () => app.close(),
   };

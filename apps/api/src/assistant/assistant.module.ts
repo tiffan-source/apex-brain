@@ -18,7 +18,7 @@ import {
 } from '@org/ai-assistant';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
-import { EventBus } from '@org/event-bus';
+import { EventPublisher } from '@org/event-bus';
 import { ObjectiveInternalService, ObjectiveRepository } from '@org/objective';
 import type { WorkflowLogger } from '@org/workflow-runtime';
 import { WorkflowStateStore } from '@org/workflow-runtime';
@@ -27,7 +27,7 @@ import { APP_ENVIRONMENT } from '../config/environment';
 import { AkariQuotaGuard } from './akari-quota.guard';
 import { AssistantEventStream } from './assistant-event-stream';
 import { AssistantController } from './assistant.controller';
-import { AssistantSubscribers } from './assistant.subscribers';
+import { AssistantEventHandlers } from './assistant.event-handlers';
 
 /** Toutes les minutes, les workflows au repos depuis trop longtemps quittent la mémoire. */
 const EVICTION_INTERVAL_MS = 60_000;
@@ -57,7 +57,7 @@ const assistantLogger: WorkflowLogger = {
       inject: [AkariRuleSource, AkariUsageJournal, Clock],
     },
     AkariQuotaGuard,
-    AssistantSubscribers,
+    AssistantEventHandlers,
     AssistantEventStream,
     {
       provide: ObjectiveInternalService,
@@ -84,7 +84,7 @@ const assistantLogger: WorkflowLogger = {
     },
     {
       // Le workflow ne connaît ni rôles, ni quotas, ni ceux qui réagissent à ses tours (ADR 0004, 0008,
-      // 0010) : il publie ses événements, l'API s'y abonne (`AssistantSubscribers`).
+      // 0010) : il publie ses événements, l'API les reçoit dans ses handlers (`AssistantEventHandlers`).
       provide: SendMessageToAIWorkflow,
       useFactory: (
         environment: Environment,
@@ -94,7 +94,7 @@ const assistantLogger: WorkflowLogger = {
         systemContext: SystemContextProvider,
         ids: IdGenerator,
         states: WorkflowStateStore<WorkflowContext>,
-        bus: EventBus,
+        eventPublisher: EventPublisher,
       ) =>
         new SendMessageToAIWorkflow({
           chatService: chat,
@@ -105,7 +105,7 @@ const assistantLogger: WorkflowLogger = {
           systemContextProvider: systemContext,
           idGenerator: ids,
           workflowStates: states,
-          eventPublisher: bus,
+          eventPublisher,
           runtimeOptions: {
             idleTimeoutMs: environment.ASSISTANT_IDLE_TIMEOUT_MINUTES * 60_000,
             logger: assistantLogger,
@@ -119,7 +119,7 @@ const assistantLogger: WorkflowLogger = {
         SystemContextProvider,
         IdGenerator,
         WorkflowStateStore,
-        EventBus,
+        EventPublisher,
       ],
     },
   ],

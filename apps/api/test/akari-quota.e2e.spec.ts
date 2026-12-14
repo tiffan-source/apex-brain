@@ -48,17 +48,26 @@ describe("Quota d'Akari (e2e)", () => {
     return workflowStateResponseSchema.parse(response.body);
   };
 
-  /** Attendre ce statut, puis que les abonnés du bus aient réagi au tour (le comptage le suit). */
+  /** Interroger l'état, comme un client, jusqu'à ce statut. */
   const waitFor = async (who: Person, objectiveId: string, status: 'ready' | 'awaiting-permission') => {
     for (let attempt = 0; attempt < 200; attempt++) {
       const current = await state(who, objectiveId);
-      if (current.status === status) {
-        await t.settle();
-        return current;
-      }
+      if (current.status === status) return current;
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
     throw new Error(`statut « ${status} » jamais atteint`);
+  };
+
+  /**
+   * Attendre la fin d'un tour auquel Akari a répondu, puis que ce tour soit compté : c'est un handler
+   * d'événement qui l'écrit au journal, juste après la fin du tour.
+   */
+  const answeredTurn = async (who: Person, objectiveId: string) => {
+    const done = await waitFor(who, objectiveId, 'ready');
+    expect(done.lastError).toBeNull();
+    const replyId = done.lastRegisteredMessage?.id ?? '';
+    await vi.waitFor(() => expect(t.akariJournal.usages.has(replyId)).toBe(true));
+    return done;
   };
 
   const respond = (who: Person, objectiveId: string, granted: boolean) =>
@@ -73,8 +82,7 @@ describe("Quota d'Akari (e2e)", () => {
     t.ai.willRespond(t.ai.text("C'est noté."));
     const accepted = await send(who, objectiveId);
     expect(accepted.status).toBe(202);
-    const done = await waitFor(who, objectiveId, 'ready');
-    expect(done.lastError).toBeNull();
+    await answeredTurn(who, objectiveId);
   };
 
   /** Un tour où Akari propose un pas et attend l'accord de la personne. */
@@ -169,11 +177,11 @@ describe("Quota d'Akari (e2e)", () => {
 
     await turnAwaitingPermission(alice, objectiveId);
     expect((await respond(alice, objectiveId, true)).status).toBe(202);
-    await waitFor(alice, objectiveId, 'ready');
+    await answeredTurn(alice, objectiveId);
 
     await turnAwaitingPermission(alice, objectiveId);
     expect((await respond(alice, objectiveId, false)).status).toBe(202);
-    await waitFor(alice, objectiveId, 'ready');
+    await answeredTurn(alice, objectiveId);
 
     await succeededTurn(alice, objectiveId);
     await expectQuotaExceeded(alice, objectiveId, 3);
@@ -220,7 +228,7 @@ describe("Quota d'Akari (e2e)", () => {
 
     await expect(state(alice, objectiveId)).resolves.toMatchObject({ status: 'awaiting-permission' });
     expect((await respond(alice, objectiveId, true)).status).toBe(202);
-    await expect(waitFor(alice, objectiveId, 'ready')).resolves.toMatchObject({
+    await expect(answeredTurn(alice, objectiveId)).resolves.toMatchObject({
       lastRegisteredMessage: { sender: 'AI', content: 'Très bien.' },
     });
 
@@ -264,7 +272,8 @@ describe("Quota d'Akari (e2e)", () => {
     expect(counted).not.toHaveBeenCalled();
   });
 
-  it("enregistre chaque tour réussi sous l'id de la réponse d'Akari", async () => {
+  it("enregistre chaque tour réussi, une fois, sous l'id de la réponse d'Akari", async () => {
+    const recorded = vi.spyOn(t.akariJournal, 'record');
     const alice = person();
     const objectiveId = await createObjective(alice);
 
@@ -274,5 +283,23 @@ describe("Quota d'Akari (e2e)", () => {
     expect([...t.akariJournal.usages]).toEqual([
       [lastRegisteredMessage?.id, { ownerId: alice.id, objectiveId, at: t.clock.now() }],
     ]);
+    expect(recorded).toHaveBeenCalledTimes(1);
+  });
+
+  it('ne laisse pas une panne du comptage atteindre le tour : elle est journalisée, la réponse reste écrite', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.spyOn(t.akariJournal, 'record').mockRejectedValueOnce(new Error('journal unreachable'));
+    const alice = person();
+    const objectiveId = await createObjective(alice);
+    t.ai.willRespond(t.ai.text("C'est noté."));
+
+    expect((await send(alice, objectiveId)).status).toBe(202);
+    const done = await waitFor(alice, objectiveId, 'ready');
+
+    expect(done).toMatchObject({ lastError: null, lastRegisteredMessage: { sender: 'AI' } });
+    // L'erreur du handler est journalisée par NestJS, sans remonter au workflow qui a publié.
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('journal unreachable', expect.any(String)));
+    expect(t.akariJournal.usages.size).toBe(0);
+    logged.mockRestore();
   });
 });

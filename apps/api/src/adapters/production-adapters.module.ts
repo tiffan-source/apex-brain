@@ -1,5 +1,5 @@
-import type { DynamicModule, OnApplicationShutdown, Provider } from '@nestjs/common';
-import { Inject, Module } from '@nestjs/common';
+import type { DynamicModule, Provider } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { InteractiveAIProvider } from '@org/ai';
 import {
   AkariRuleSource,
@@ -12,12 +12,10 @@ import {
 import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
-import { EventBus, InMemoryEventBus } from '@org/event-bus';
 import { FirebaseClientDataAccess, FirebaseWorkflowStateStore } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
-import { RedisEventBus } from '@org/redis';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
@@ -29,22 +27,11 @@ import {
 } from '@org/supabase';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
-import { eventBusLogger } from '../events/event-bus.logger';
 import { PORTS } from './ports';
 
 @Module({})
-export class ProductionAdaptersModule implements OnApplicationShutdown {
-  constructor(@Inject(EventBus) private readonly bus: EventBus) {}
-
-  /**
-   * Fermer le bus en dernier : module global, ses crochets d'arrêt passent après ceux des modules qui
-   * l'utilisent (le workflow de l'assistant a publié ses derniers événements, les abonnés les traitent).
-   */
-  async onApplicationShutdown(): Promise<void> {
-    await this.bus.close();
-  }
-
-  /** Les ports branchés sur Supabase, Gemini, Firestore et Redis, d'après la configuration. */
+export class ProductionAdaptersModule {
+  /** Les ports branchés sur Supabase, Gemini et Firestore, d'après la configuration. */
   static register(environment: Environment): DynamicModule {
     const supabase: Provider = {
       provide: SupabaseClientDataAccess,
@@ -97,19 +84,6 @@ export class ProductionAdaptersModule implements OnApplicationShutdown {
                     databaseId: environment.FIREBASE_DATABASE_ID,
                   }),
                 ),
-        },
-        {
-          // En mémoire pour une seule instance de l'API, Redis dès qu'il y en a plusieurs (docs/adr/0010).
-          // Redis injoignable au démarrage : le serveur ne démarre pas.
-          provide: EventBus,
-          useFactory: (): Promise<EventBus> | EventBus =>
-            environment.EVENT_BUS === 'redis'
-              ? RedisEventBus.connect({
-                  url: environment.REDIS_URL as string,
-                  channel: environment.EVENT_BUS_CHANNEL,
-                  logger: eventBusLogger,
-                })
-              : new InMemoryEventBus(eventBusLogger),
         },
         { provide: Clock, useFactory: () => new SystemClock() },
         // En mémoire jusqu'aux adaptateurs Firestore (issue #13) : le journal est perdu au redémarrage.

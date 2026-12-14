@@ -1,10 +1,8 @@
 import type { BeforeApplicationShutdown, MessageEvent } from '@nestjs/common';
 import { Inject, Injectable } from '@nestjs/common';
-import { AI_ASSISTANT_WORKFLOW, SendMessageToAIWorkflow } from '@org/ai-assistant';
-import type { BusEvent } from '@org/event-bus';
-import { EventBus } from '@org/event-bus';
-import type { Subscriber } from 'rxjs';
-import { Observable } from 'rxjs';
+import { SendMessageToAIWorkflow } from '@org/ai-assistant';
+import type { Observable } from 'rxjs';
+import { filter, interval, map, merge, of, ReplaySubject, Subject, takeUntil } from 'rxjs';
 import { unwrap } from '../http/result';
 
 /** Un commentaire régulier, pour que les proxys ne coupent pas une connexion restée silencieuse. */
@@ -13,75 +11,76 @@ const HEARTBEAT_MS = 25_000;
 /** Ce qu'un client attend avant de se reconnecter, en millisecondes (champ `retry` du SSE). */
 const RECONNECT_AFTER_MS = 3_000;
 
+/** À qui va une notification : la personne, et celui de ses objectifs dont elle suit le flux. */
+export type AssistantNotificationRecipient = {
+  userId: string;
+  objectiveId: string;
+};
+
 /**
- * Le flux SSE de l'assistant, pour la propriétaire d'un objectif (docs/adr/0010) : les événements publics
- * de son objectif, tels que le bus les transporte. Les événements internes et ceux des autres personnes
- * n'y passent pas. L'état de l'assistant n'y passe pas non plus : il se lit par `GET …/assistant`.
+ * Ce que le flux dit à un client : le contrat du frontend (docs/api.md), et rien d'autre. Un événement de
+ * l'application n'y passe jamais tel quel : le handler qui le reçoit choisit ce qu'il en montre.
+ */
+export type AssistantNotification = {
+  /** Le nom de l'événement SSE : Akari a répondu. */
+  type: 'turn.succeeded';
+  id: string;
+  data: { replyMessageId: string };
+};
+
+/**
+ * Le flux SSE de l'assistant (docs/adr/0010) : les clients s'y abonnent, objectif par objectif, et y
+ * reçoivent les notifications que l'application leur adresse (`notify`). Chaque flux ne porte que celles
+ * de sa propriétaire, pour son objectif. L'état de l'assistant n'y passe pas : il se lit par
+ * `GET …/assistant`.
+ *
+ * Le flux ne consomme aucun événement de l'application : c'est un handler (`AssistantEventHandlers`) qui
+ * décide d'en faire une notification, et pour qui.
  */
 @Injectable()
 export class AssistantEventStream implements BeforeApplicationShutdown {
-  private readonly active = new Set<Subscriber<MessageEvent>>();
-  private closing = false;
+  /** Les notifications à remettre, tous clients confondus : chaque flux n'en garde que les siennes. */
+  private readonly notifications = new Subject<{
+    recipient: AssistantNotificationRecipient;
+    notification: AssistantNotification;
+  }>();
 
-  constructor(
-    @Inject(EventBus) private readonly bus: EventBus,
-    @Inject(SendMessageToAIWorkflow) private readonly workflow: SendMessageToAIWorkflow,
-  ) {}
+  /** L'arrêt du serveur : il termine les flux ouverts, et ceux qu'on ouvrirait encore. */
+  private readonly shutdown = new ReplaySubject<void>(1);
+
+  constructor(@Inject(SendMessageToAIWorkflow) private readonly workflow: SendMessageToAIWorkflow) {}
 
   /**
    * À l'arrêt, avant que le serveur ne ferme ses connexions : les flux ouverts se terminent (le serveur
-   * attendrait sinon que chaque client se déconnecte) ; le client se reconnecte, à une autre instance ou à
-   * celle qui la remplace.
+   * attendrait sinon que chaque client se déconnecte) ; le client se reconnecte, à l'instance qui le
+   * remplace.
    */
   beforeApplicationShutdown(): void {
-    this.closing = true;
-    for (const subscriber of this.active) subscriber.complete();
+    this.shutdown.next();
+  }
+
+  /** Vrai tant qu'au moins un client suit un flux : un flux fermé ne laisse rien derrière lui. */
+  get hasOpenStreams(): boolean {
+    return this.notifications.observed;
+  }
+
+  /** Adresser une notification au client d'une personne, s'il suit le flux de cet objectif. */
+  notify(recipient: AssistantNotificationRecipient, notification: AssistantNotification): void {
+    this.notifications.next({ recipient, notification });
   }
 
   /** Lève `CONVERSATION_NOT_FOUND` avant d'ouvrir le flux quand l'objectif n'est pas à elle. */
-  async open(objectiveId: string, ownerId: string): Promise<Observable<MessageEvent>> {
-    unwrap(await this.workflow.getState(objectiveId, ownerId));
+  async open(objectiveId: string, userId: string): Promise<Observable<MessageEvent>> {
+    unwrap(await this.workflow.getState(objectiveId, userId));
 
-    return new Observable<MessageEvent>((subscriber) => {
-      // Le serveur s'arrête : rien à suivre ici.
-      if (this.closing) return subscriber.complete();
+    const forThisClient = this.notifications.pipe(
+      filter(({ recipient }) => recipient.userId === userId && recipient.objectiveId === objectiveId),
+      map(({ notification: { type, id, data } }): MessageEvent => ({ type, id, data })),
+    );
+    const heartbeat = interval(HEARTBEAT_MS).pipe(map((): MessageEvent => ({ comment: 'ping' })));
+    // Dès l'ouverture, une fois le flux abonné aux notifications : le délai de reconnexion, sans événement.
+    const opening = of<MessageEvent>({ comment: 'open', retry: RECONNECT_AFTER_MS });
 
-      this.active.add(subscriber);
-
-      // Sur chaque instance : le workflow de l'objectif ne tourne pas forcément sur celle de ce flux.
-      const subscription = this.bus.subscribe(
-        '*',
-        (event) => {
-          if (isForOwner(event, objectiveId, ownerId)) subscriber.next(toMessage(event));
-        },
-        { delivery: 'every-instance' },
-      );
-
-      const heartbeat = setInterval(() => subscriber.next({ comment: 'ping' }), HEARTBEAT_MS);
-      heartbeat.unref();
-
-      // Dès l'ouverture, une fois abonné au bus : le délai de reconnexion, sans événement.
-      subscriber.next({ comment: 'open', retry: RECONNECT_AFTER_MS });
-
-      return () => {
-        clearInterval(heartbeat);
-        subscription.unsubscribe();
-        this.active.delete(subscriber);
-      };
-    });
+    return merge(forThisClient, heartbeat, opening).pipe(takeUntil(this.shutdown));
   }
-}
-
-function isForOwner(event: BusEvent, objectiveId: string, ownerId: string): boolean {
-  return (
-    event.source === AI_ASSISTANT_WORKFLOW &&
-    event.key === objectiveId &&
-    event.ownerId === ownerId &&
-    event.audience === 'public'
-  );
-}
-
-/** Un événement tel que le client le reçoit : son fait (sans le nom du workflow), son id, sa charge. */
-function toMessage(event: BusEvent): MessageEvent {
-  return { type: event.type.slice(event.source.length + 1), id: event.id, data: event.payload };
 }

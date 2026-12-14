@@ -37,7 +37,7 @@ export type MachineDependencies = {
 
 /**
  * Les faits que la machine annonce (`emit`), sans savoir qui écoute. Le runtime les remet au workflow
- * (`SendMessageToAIWorkflow`), qui en fait ses événements dans le bus, sous `ai-assistant.<type>` (leur
+ * (`SendMessageToAIWorkflow`), qui en fait ses événements, sous `ai-assistant.<type>`, et les publie (leur
  * catalogue : `events/assistant-events.ts` ; docs/adr/0010-runtime-des-workflows-et-bus-d-evenements.md).
  */
 export type AssistantAnnouncement =

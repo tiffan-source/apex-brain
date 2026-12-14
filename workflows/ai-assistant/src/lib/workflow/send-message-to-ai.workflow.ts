@@ -12,7 +12,7 @@ import type { SnapshotFrom } from 'xstate';
 import { SystemContextProvider } from '../context/system-context.provider';
 import { NoPendingPermissionError } from '../errors/no-pending-permission.error';
 import { WorkflowBusyError } from '../errors/workflow-busy.error';
-import { AI_ASSISTANT_EVENT_AUDIENCES, AI_ASSISTANT_WORKFLOW } from '../events/assistant-events';
+import { AI_ASSISTANT_EVENTS, AI_ASSISTANT_WORKFLOW, AssistantEvent } from '../events/assistant-events';
 import { WORKFLOW_READY_FOR_NEW_MESSAGE, WorkflowContext, WorkflowStateValue } from '../model/workflow.model';
 import { IAIActor, IChatActor, IToolExecutionPolicy, IToolExecutor, IToolRegistry } from './actors.protocols';
 import { ConversationMachine, getMachine, initialWorkflowContext } from './machine';
@@ -52,12 +52,12 @@ export type SendMessageToAIWorkflowDependencies = {
 
   // Ce qu'il fait savoir au reste de l'application.
 
-  /** Où il publie ses événements, sans savoir comment ils sont transportés ni qui les écoute. */
+  /** Où il publie ses événements, sans savoir comment ils sont transportés ni qui les consomme. */
   eventPublisher: EventPublisher;
 
   // Remplaçables dans les tests.
 
-  /** L'horloge : les pannes, le temps passé sur une étape, la date des événements. */
+  /** L'horloge : les pannes, le temps passé sur une étape. */
   now?: () => Date;
   /** L'id d'un événement. Défaut : un UUID. */
   newEventId?: () => string;
@@ -76,7 +76,8 @@ type AssistantInstance = WorkflowInstance<ConversationMachine>;
  *   relance l'étape qui était en cours) ;
  * - ses gestes : lire l'état, envoyer un message, répondre à une demande d'accord, oublier un objectif
  *   supprimé ;
- * - ses événements : les faits que sa machine annonce, qu'il publie lui-même (`publish`).
+ * - ses événements : il fait des faits que sa machine annonce ses événements, typés (`toEvent`), et les
+ *   publie lui-même (`publish`).
  *
  * L'appartenance se vérifie ici, à chaque requête : chaque geste s'assure d'abord que la conversation de
  * l'objectif est celle de la personne, puis demande au runtime l'instance de l'objectif. Le runtime, lui,
@@ -95,7 +96,7 @@ export class SendMessageToAIWorkflow extends ApplicationWorkflow<
   protected buildRuntime(): WorkflowRuntime<ConversationMachine> {
     const { deps } = this;
 
-    // La machine ne reçoit que ses acteurs : elle ne connaît ni le runtime, ni le stockage, ni le bus.
+    // La machine ne reçoit que ses acteurs : elle ne connaît ni le runtime, ni le stockage, ni où publier.
     const machine = getMachine({
       chatService: deps.chatService,
       aiService: deps.aiService,
@@ -294,23 +295,37 @@ export class SendMessageToAIWorkflow extends ApplicationWorkflow<
   /**
    * Publier l'événement d'un fait que la machine vient d'annoncer (docs/adr/0010). Le runtime le remet tel
    * quel, une fois sauvegardé l'état qui l'a produit ; c'est ici qu'il devient un événement de
-   * l'application : son nom, la personne à qui appartient le tour (elle est dans le contexte de la
-   * machine), son audience. Une panne de la publication remonte au runtime, qui la journalise : elle
-   * n'atteint jamais la machine.
+   * l'application. Une panne de la publication remonte au runtime, qui la journalise : elle n'atteint
+   * jamais la machine.
    */
-  private publish({ key, fact, snapshot }: WorkflowAnnouncement<ConversationMachine>): Promise<void> {
-    const { type, ...payload } = fact;
+  private publish(announcement: WorkflowAnnouncement<ConversationMachine>): Promise<void> {
+    return this.deps.eventPublisher.publish(this.toEvent(announcement));
+  }
 
-    return this.deps.eventPublisher.publish({
-      id: this.deps.newEventId?.() ?? crypto.randomUUID(),
-      type: `${AI_ASSISTANT_WORKFLOW}.${type}`,
-      source: AI_ASSISTANT_WORKFLOW,
-      key,
-      ownerId: snapshot.context.userId,
-      audience: AI_ASSISTANT_EVENT_AUDIENCES[type],
-      occurredAt: this.now().toISOString(),
-      payload,
-    });
+  /**
+   * L'événement d'un fait : son nom, et dans sa charge ce qu'il faut pour le comprendre sans rien savoir du
+   * workflow. La personne du tour est dans le contexte de la machine ; l'objectif est la clé de l'instance
+   * (une instance par objectif). Un fait ajouté à la machine doit trouver ici son événement : sans lui, ce
+   * fichier ne compile plus.
+   */
+  private toEvent({ key, fact, snapshot }: WorkflowAnnouncement<ConversationMachine>): AssistantEvent {
+    const id = this.deps.newEventId?.() ?? crypto.randomUUID();
+    const turn = { userId: snapshot.context.userId, objectiveId: key };
+
+    switch (fact.type) {
+      case 'turn.succeeded':
+        return {
+          id,
+          type: AI_ASSISTANT_EVENTS.turnSucceeded,
+          payload: { ...turn, replyMessageId: fact.replyMessageId },
+        };
+      case 'turn.failed':
+        return {
+          id,
+          type: AI_ASSISTANT_EVENTS.turnFailed,
+          payload: { ...turn, code: fact.code, step: fact.step, message: fact.message, at: fact.at },
+        };
+    }
   }
 
   private now(): Date {
