@@ -1,9 +1,11 @@
 # ADR 0010 — Le runtime des workflows et le bus d'événements
 
 - Statut : accepté
-- Date : 2026-11-23 (révisée le 2026-11-24 : le bus Redis, la livraison par instance, l'arrêt ; et
-  le 2026-12-01 : le runtime ne connaît ni propriétaire ni bus, le workflow publie lui-même ses
-  événements, l'état n'est plus publié ; un workflow bâtit lui-même son runtime)
+- Date : 2026-11-23 (révisée le 2026-11-24 : le bus Redis, la livraison par instance, l'arrêt ; le
+  2026-12-01 : le runtime ne connaît ni propriétaire ni bus, le workflow publie lui-même ses
+  événements, l'état n'est plus publié ; un workflow bâtit lui-même son runtime ; et le 2026-12-14 :
+  `event-bus` réduit au contrat de publication, les consommateurs en handlers NestJS, l'enveloppe
+  à trois champs, le système d'abonnement, le bus Redis et la livraison par instance retirés)
 
 ## Contexte
 
@@ -40,47 +42,71 @@ machine. Et les clients interrogent l'état chaque seconde pour suivre un tour.
    écouter les acteurs, parce que lui seul sait quand il en crée, en restaure ou en libère un. Mais
    il ne fait que remettre ces faits au workflow, tels quels (`onAnnouncement({ key, fact,
    snapshot })` dans la définition) : un par un, dans l'ordre, après avoir sauvegardé l'état qui
-   les a produits. Il ne les enveloppe pas, ne les nomme pas et ne connaît pas le bus. C'est le
-   workflow qui en fait des événements de l'application (pour l'assistant,
-   `SendMessageToAIWorkflow` : `id`, `type` préfixé par le nom du workflow, `source`, `key`,
-   `ownerId` lu dans le contexte de sa machine, `audience`, `occurredAt`, `payload`) et qui les
-   publie dans le bus, un port (`EventBus`, `libs/event-bus`), dont il ne reçoit que de quoi
-   publier (`EventPublisher`). Personne d'autre ne s'abonne aux acteurs, et ni une erreur du
-   workflow ni celle d'un abonné ne remontent dans la machine.
-3. **Les réactions sont des abonnés du bus**, branchés par l'API : le comptage d'usage d'Akari
-   (`ai-assistant.turn.succeeded`), la journalisation des pannes (`ai-assistant.turn.failed`).
-4. **Les clients reçoivent les événements publics de leur objectif par un flux SSE.** Le flux ne
-   porte pas l'état : il se lit, et se suit pendant un tour, par `GET …/assistant`, comme avant.
-   Publier l'état à chaque transition (un `state.changed` que le runtime construisait d'après la
-   définition) a été retiré : ce n'est pas le rôle du runtime. Si on y revient, ce sera au workflow
-   de l'annoncer et de le publier.
-5. **Deux implémentations du bus**, choisies par la configuration (`EVENT_BUS`) : en mémoire quand
-   l'API n'a qu'une instance, Redis (pub/sub, `libs/redis`) dès qu'elle en a plusieurs. Un abonné
-   dit où il reçoit les événements (`delivery`) :
-   - `one-instance` (par défaut) : sur l'instance qui publie, sans passer par Redis. Ce sont les
-     réactions du serveur : un tour n'est compté qu'une fois, une panne journalisée qu'une fois, et
-     ni l'un ni l'autre ne dépend de Redis.
-   - `every-instance` : sur chaque instance, par Redis, celle qui publie comprise (un seul chemin,
-     donc ni doublon ni désordre). C'est le flux SSE : le client est connecté à une instance, le
-     tour tourne peut-être sur une autre.
-
-   Avec le bus en mémoire, les deux reviennent au même.
-6. **L'arrêt suit les dépendances.** Les flux SSE se terminent avant que le serveur HTTP ne ferme
+   les a produits. Il ne les enveloppe pas, ne les nomme pas et ne publie rien. C'est le workflow
+   qui en fait des événements de l'application et qui les publie, par un contrat : `EventPublisher`
+   (`libs/event-bus`), `publish(event)` et rien d'autre. Il ne sait ni qui les consomme, ni
+   comment ils sont transportés, et la publication n'attend pas ce que ses consommateurs en font.
+   Personne d'autre n'écoute les acteurs, et ni une erreur du workflow ni celle d'un consommateur
+   ne remontent dans la machine.
+3. **Un événement tient en trois champs, et chaque workflow type les siens.** L'enveloppe,
+   `BusEvent<TType, TPayload>`, porte un `id`, un `type` (`<workflow>.<fait>`) et une `payload`.
+   Elle a perdu ce qui ne valait pas pour tout événement : `source` (le nom de l'événement dit
+   déjà d'où il vient), `key` et `ownerId` (propres aux workflows : la personne et l'objectif
+   sont dans la charge, sous leur nom, `userId` et `objectiveId`), `occurredAt` (aucun besoin ;
+   une date qui fait partie du fait est dans sa charge, comme celle d'une panne) et `audience`
+   (voir 5). Un workflow déclare ses événements avec leur nom et leur charge : pour l'assistant,
+   `TurnSucceededEvent` et `TurnFailedEvent` (`events/assistant-events.ts`), que
+   `SendMessageToAIWorkflow` construit d'après les faits de sa machine. Un transport porte un
+   `BusEvent` sans connaître ces charges.
+4. **Les consommateurs sont des handlers NestJS.** `EventPublisher` est branché sur l'émetteur
+   d'événements de NestJS (`@nestjs/event-emitter`, dans `apps/api/src/events/`), et l'API
+   déclare ce qu'elle fait d'un événement avec `@OnEvent`, comme un contrôleur déclare ses routes
+   (`AssistantEventHandlers`) : compter l'usage d'Akari et prévenir le client
+   (`ai-assistant.turn.succeeded`), journaliser une panne (`ai-assistant.turn.failed`). NestJS
+   branche ces handlers au démarrage et les retire à l'arrêt. Il n'y a plus de système
+   d'abonnement à nous : ni `subscribe`, ni file par abonné, ni mode de livraison, ni
+   enregistrement à la main dans `onModuleInit`. Un handler reçoit l'événement et confie le
+   travail à un service ; son erreur est journalisée par NestJS, sans atteindre le workflow ni
+   les autres handlers. Les libs des workflows et des domaines ne connaissent pas NestJS : seule
+   l'application porte ses décorateurs.
+5. **Ce qui sort vers un client se décide dans l'application, pas dans l'événement.** Qui publie
+   annonce un fait ; il ne dit pas s'il peut être montré. Le flux SSE (`AssistantEventStream`) ne
+   consomme aucun événement : les clients s'y abonnent, objectif par objectif, et il leur porte
+   les notifications que l'application lui adresse (un `Subject` RxJS, filtré par personne et par
+   objectif). C'est un handler qui décide d'en adresser une, à qui, et avec quoi : aujourd'hui,
+   pour `ai-assistant.turn.succeeded`, le seul id de la réponse. Un événement sans un tel
+   handler n'atteint aucun client : une panne porte un message technique, elle reste au serveur.
+   Le flux ne porte pas l'état : il se lit, et se suit pendant un tour, par `GET …/assistant`,
+   comme avant. Publier l'état à chaque transition (un `state.changed` que le runtime
+   construisait d'après la définition) a été retiré : ce n'est pas le rôle du runtime. Si on y
+   revient, ce sera au workflow de l'annoncer et de le publier.
+6. **Un seul processus, pour l'instant.** L'émetteur d'événements de NestJS ne sort pas du
+   processus : seule l'instance qui publie un événement le reçoit. C'est accepté, l'API tourne
+   sur une instance. Le bus Redis (`libs/redis`, `EVENT_BUS=redis`) et le choix de livraison d'un
+   abonné (`one-instance`, `every-instance`) ne servaient qu'à relier plusieurs instances : ils
+   sont retirés avec le système d'abonnement, et rien ne les remplace. Le transport reste un
+   choix de l'application, fait en un seul endroit (`EventsModule`) : le jour où il faudra relier
+   plusieurs instances, il changera sans toucher au contrat ni aux workflows (un autre adaptateur
+   d'`EventPublisher`, et des handlers déclarés avec `@EventPattern` de `@nestjs/microservices`,
+   sur Redis par exemple).
+7. **L'arrêt suit les dépendances.** Les flux SSE se terminent avant que le serveur HTTP ne ferme
    ses connexions (il attendrait sinon que chaque client s'en aille) ; le runtime termine ses
-   sauvegardes et la remise des faits, donc leur publication par le workflow ; le bus se ferme en
-   dernier, quand ses abonnés ont traité ce qu'ils ont reçu. Un abonné ne se désabonne pas avant :
-   il perdrait les derniers événements.
+   sauvegardes et la remise des faits, donc leur publication par le workflow ; NestJS retire les
+   handlers en dernier (le module de son émetteur est global : ses crochets d'arrêt passent après
+   ceux des modules de l'application), ils reçoivent donc encore ces derniers événements.
 
 Un événement est un fait (`turn.succeeded`), jamais un état de la machine : la règle de
-l'[ADR 0005](./0005-activite-de-l-assistant.md) pour `activity` vaut pour les abonnés. Son
-`audience` dit s'il peut sortir du serveur : `public` vers le client de la personne, `internal`
-jamais (une panne porte un message technique).
+l'[ADR 0005](./0005-activite-de-l-assistant.md) pour `activity` vaut pour ses consommateurs.
 
 ## Conséquences
 
-- Le workflow ne dépend plus de ceux qui réagissent à ses tours : il publie dans le bus
-  (`EventPublisher`). Il confie le stockage de l'état au runtime qu'il bâtit, sans y écrire
-  lui-même. Le runtime ne dépend ni du bus, ni d'aucun workflow.
+- Le workflow ne dépend plus de ceux qui réagissent à ses tours : il publie par `EventPublisher`.
+  Il confie le stockage de l'état au runtime qu'il bâtit, sans y écrire lui-même. Le runtime ne
+  dépend ni de la publication, ni d'aucun workflow.
+- **`libs/event-bus` n'est plus qu'un contrat** : un type et une classe abstraite, sans
+  transport, sans abonnés, sans cycle de vie. Ce que nous avions écrit pour distribuer les
+  événements (abonnements, files, attente des abonnés, fermeture, simulation de plusieurs
+  instances) est supprimé, pas déplacé : NestJS le fait.
 - **Un workflow se lit dans une seule classe.** `SendMessageToAIWorkflow` reçoit beaucoup de
   dépendances (les acteurs de sa machine, le stockage, où publier) et tient plusieurs choses :
   bâtir son runtime, les règles d'une requête, ses événements. C'est voulu : tout cela est le
@@ -102,24 +128,27 @@ jamais (une panne porte un message technique).
   état qui a servi à quelqu'un d'autre, d'après le contexte de sa machine.
 - **Les clients interrogent toujours l'état.** Le flux SSE annonce la réponse d'Akari ; il ne
   remplace pas l'interrogation chaque seconde.
-- **Au plus une fois.** Un événement part après la sauvegarde de l'état qui l'a produit, mais il
-  peut se perdre si le serveur tombe entre les deux, ou (Redis) si une instance est déconnectée au
-  moment où il passe : Redis ne garde rien, et une publication perdue avec sa connexion n'est
-  jamais renvoyée (Redis a pu la recevoir, elle serait livrée deux fois). Le comptage d'usage devient asynchrone, une fraction de seconde après la fin
-  du tour : [#9](https://github.com/tiffan-source/apex-brain/issues/9) accepte déjà un léger
-  dépassement. Un effet qui ne devra jamais se perdre demandera une boîte d'envoi : le runtime, qui
-  tient à la fois la sauvegarde et la remise des faits, pourra écrire les faits avec le snapshot et
-  les remettre de nouveau après un redémarrage, sans toucher aux machines.
-- L'ordre est garanti par instance et par abonné, pas d'une instance à l'autre.
-- Redis injoignable au démarrage : le serveur ne démarre pas (une adresse fausse se voit tout de
-  suite). Une coupure ensuite : chaque connexion se rétablit seule, la panne et le rétablissement
-  sont journalisés une fois ; entre les deux, les flux des clients ne reçoivent plus rien, les
-  réactions du serveur continuent. L'état, lui, se lit toujours (`GET …/assistant`).
-- Plusieurs instances de l'API : Redis transporte les événements de l'une à l'autre, mais la
-  contrainte de l'[ADR 0004](./0004-orchestrateur.md) demeure, une même conversation ne doit
-  vivre que sur une instance à la fois. Or lire l'état d'une conversation (`GET …/assistant`,
+- **Au plus une fois, et rien n'est gardé.** Un événement part après la sauvegarde de l'état qui
+  l'a produit, mais il se perd si le serveur tombe entre les deux. L'émetteur de NestJS ne garde
+  ni ne rejoue rien : un handler qui échoue ne reprend pas son travail, et à l'arrêt, un handler
+  encore au travail n'est pas attendu. Le comptage d'usage est asynchrone, une fraction de
+  seconde après la fin du tour : [#9](https://github.com/tiffan-source/apex-brain/issues/9)
+  accepte déjà un léger dépassement. Un effet qui ne devra jamais se perdre demandera une boîte
+  d'envoi : le runtime, qui tient à la fois la sauvegarde et la remise des faits, pourra écrire
+  les faits avec le snapshot et les remettre de nouveau après un redémarrage, sans toucher aux
+  machines.
+- Les handlers d'un événement sont appelés dans l'ordre où les événements sont publiés, mais un
+  handler asynchrone n'attend pas que le précédent ait fini son travail. Aucun consommateur
+  actuel n'en dépend : le journal d'usage est écrit sous l'id de la réponse, la notification du
+  client et le journal des pannes sont immédiats.
+- **Plusieurs instances de l'API : hors de cette décision.** Un événement ne quitte pas
+  l'instance qui le publie. Le comptage et le journal des pannes se font là où le tour a lieu,
+  une seule fois ; mais un flux SSE ouvert sur une autre instance n'apprendrait rien de ce tour.
+  Et la contrainte de l'[ADR 0004](./0004-orchestrateur.md) demeure, une même
+  conversation ne doit vivre que sur une instance à la fois : lire son état (`GET …/assistant`,
   l'ouverture du flux SSE) sur une instance qui ne l'héberge pas la restaure là aussi, et un
-  snapshot restauré relance l'étape en cours : deux instances joueraient le même tour. Point
-  ouvert, à régler avant d'en lancer plusieurs (routage par objectif, verrou partagé, ou lecture
-  de l'état stocké sans restauration ailleurs que sur l'instance qui l'héberge).
+  snapshot restauré relance l'étape en cours, deux instances joueraient le même tour. Tout cela
+  est à régler avant d'en lancer plusieurs : le transport des événements, qui reçoit quoi (une
+  réaction du serveur une seule fois, un flux SSE sur chaque instance), et le routage ou le
+  verrou d'une conversation.
 - Le runtime hébergera les prochains workflows.

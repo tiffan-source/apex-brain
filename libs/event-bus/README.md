@@ -1,24 +1,20 @@
 # event-bus
 
-Le bus d'événements ([ADR 0010](../../docs/adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) : les
-workflows y publient leurs événements, l'application s'y abonne pour réagir, sans que l'un connaisse
-les autres ni le bus qui les transporte (tag `type:runtime`). Le runtime des workflows, lui, ne le
-connaît pas : c'est chaque workflow qui publie.
+Le contrat de publication des événements de l'application
+([ADR 0010](../../docs/adr/0010-runtime-des-workflows-et-bus-d-evenements.md)), et rien d'autre (tag
+`type:runtime`) :
 
-- `EventBus` : le port (`publish`, `subscribe`, `close`) ; `BusEvent` : l'enveloppe d'un fait ;
-  `parseBusEvent` : relire un fait transporté en JSON par un bus distant.
-- `delivery`, à l'abonnement : `one-instance` (par défaut), sur l'instance qui publie (les réactions
-  du serveur) ; `every-instance`, sur chaque instance (ce qui suit une connexion, comme un flux SSE).
-- `InMemoryEventBus` : une seule instance de l'API, les tests et le développement. Le bus Redis, pour
-  plusieurs instances, est dans `libs/redis`.
-- `LocalEventDispatcher` : la livraison aux abonnés d'un processus, commune à tous les bus (une file
-  par abonné, hors de la pile de celui qui publie, erreurs journalisées sans remonter).
-- `@org/event-bus/testing` : `InMemoryEventBusCluster`, plusieurs instances d'un même processus
-  reliées comme par Redis (tests).
+- `BusEvent<TType, TPayload>` : l'enveloppe d'un fait, trois champs (`id`, `type`, `payload`). Ce qu'il
+  faut pour le comprendre (la personne, l'objectif, une date) est dans sa charge, sous un nom du
+  métier. Chaque workflow déclare ses événements avec leur nom et leur charge
+  (`workflows/ai-assistant/src/lib/events/assistant-events.ts`).
+- `EventPublisher` : `publish(event)`. Qui publie ne sait ni qui consomme, ni comment l'événement est
+  transporté, et n'attend pas ce que ses consommateurs en font.
 
-Au plus une fois : un événement peut se perdre, jamais être livré deux fois par le bus. `close`, en
-dernier à l'arrêt : les abonnés finissent ce qu'ils ont reçu, puis plus rien n'est publié ni livré.
+La lib ne transporte rien et ne connaît aucun consommateur : ni abonnement, ni livraison, ni cycle de
+vie. Le transport est choisi par l'application, qui branche `EventPublisher` sur l'émetteur
+d'événements de NestJS (`apps/api/src/events/`) ; les consommateurs y sont des handlers déclarés avec
+`@OnEvent`.
 
-- Tests : `npx nx vite:test event-bus`
 - Lint : `npx nx lint event-bus`
 - Types : `npx nx typecheck event-bus`

@@ -236,16 +236,16 @@ propriétaire de l'objectif, authentifiée comme sur toute route (`Authorization
   arrive, l'état est déjà à jour : le client peut le relire aussitôt.
 - Chaque événement a un `id`. À l'ouverture, le flux donne le délai de reconnexion (`retry`, 3 s)
   avec un commentaire `: open`, sans événement. Un commentaire `: ping` part toutes les 25 secondes.
-- Le flux ne porte que les événements publics de cet objectif : jamais ceux d'une autre personne,
-  ni une panne (elle se lit dans `lastError`, sans son détail technique).
+- Le flux ne porte que ce que l'API choisit d'annoncer pour cet objectif, à sa propriétaire : jamais
+  ce qui concerne une autre personne ou un autre objectif, ni une panne (elle se lit dans
+  `lastError`, sans son détail technique).
 - Refusé avant tout flux, en JSON : `401` sans jeton, `404 CONVERSATION_NOT_FOUND` pour l'objectif
   d'une autre personne, ou sans conversation.
 - Le flux se ferme (durée maximale d'une fonction, proxy, réseau, arrêt ou redéploiement du
   serveur) : le client se reconnecte après `retry` et relit l'état, car un événement publié pendant
   la coupure n'est pas renvoyé.
-- Le flux peut être ouvert sur une autre instance de l'API que celle où tourne le tour : avec
-  plusieurs instances, le bus passe par Redis (`EVENT_BUS=redis`). Pendant une coupure de Redis, le
-  flux ne reçoit plus rien.
+- L'API tourne sur une seule instance : un flux n'annonce que les tours joués sur l'instance où il
+  est ouvert ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
 - L'`EventSource` des navigateurs n'envoie pas d'en-tête `Authorization`, et React Native n'en a pas :
   il faut un client SSE qui accepte des en-têtes (à base de `fetch` sur le web, une bibliothèque sur
   mobile).

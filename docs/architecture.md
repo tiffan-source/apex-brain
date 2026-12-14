@@ -16,7 +16,7 @@ l'application NestJS `apps/api`.
 │   contrôleurs ── schémas zod (contrat HTTP) ── gardes ── filtre      │
 │   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles)        │
 │   modules métier : assemblent cas d'usage et workflow sur les ports  │
-│   abonnés du bus : réagissent aux événements publiés par un workflow │
+│   handlers d'événements (@OnEvent) : ce qu'un workflow publie        │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
 └──────────────────────────────────────────────────────────────────────┘
      │ connexion, rôles    │ cas d'usage, queries   │ workflow
@@ -31,7 +31,7 @@ l'application NestJS `apps/api`.
      ▲                     ▲                        ▲ WorkflowStateStore
      │ AuthProvider        │ ports du domaine       │
 ┌──────────────────────────────────────────────────────────────────────┐
-│ libs/supabase   libs/gemini   libs/firebase   libs/redis (type:infra)│
+│ libs/supabase   libs/gemini   libs/firebase   (type:infra)           │
 └──────────────────────────────────────────────────────────────────────┘
           tout dépend de libs/chore (type:kernel) : Result, CoreError, IdGenerator
 ```
@@ -47,7 +47,7 @@ l'application NestJS `apps/api`.
 | `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
 | `type:workflow` | `ai-assistant` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
-| `type:infra` | `supabase`, `gemini`, `firebase`, `redis` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
+| `type:infra` | `supabase`, `gemini`, `firebase` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
 Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du propriétaire
@@ -84,10 +84,10 @@ domaine, rien hors du dossier `bff/` ne les lit.
   (`AkariRuleSource` pour les règles des rôles, `AkariUsageJournal` pour le journal des tours
   réussis, `Clock`). Toute la logique tient dans `AkariAccess`, sans dossier `models/` ; chaque port
   porte dans son fichier les formes qu'il échange. `AkariAccess.check` décide dans
-  `AkariQuotaGuard`, sur l'envoi d'un message ; `AkariAccess.record` compte un tour, abonné du bus à
-  `ai-assistant.turn.succeeded` (`AssistantSubscribers`). Le workflow ne connaît ni rôles ni quotas.
-- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`, `libs/redis` (le bus entre
-  plusieurs instances).
+  `AkariQuotaGuard`, sur l'envoi d'un message ; `AkariAccess.record` compte un tour, appelé par le
+  handler de `ai-assistant.turn.succeeded` (`AssistantEventHandlers`). Le workflow ne connaît ni
+  rôles ni quotas.
+- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`.
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
   (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner
@@ -95,33 +95,40 @@ domaine, rien hors du dossier `bff/` ne les lit.
   où garder l'état, où publier) ; sa machine et son runtime, qu'il bâtit lui-même (`buildRuntime`) ;
   ses gestes et leurs règles, dont l'appartenance : à chaque requête, la conversation de l'objectif
   doit être celle de la personne ; ses événements : il fait des faits que sa machine annonce les
-  événements de l'assistant, et les publie lui-même dans le bus (leur catalogue :
-  `events/assistant-events.ts`).
+  événements de l'assistant, typés, et les publie lui-même par `EventPublisher` (ils sont déclarés
+  dans `events/assistant-events.ts`).
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,
   `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il ne sait ni à qui appartient
   une instance, ni ce que deviennent les faits que la machine annonce (`emit`) : seul à écouter les
   acteurs, il les remet au workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui
-  les a produits. Il ne connaît pas le bus. La lib porte aussi `ApplicationWorkflow`, la classe mère
-  des workflows : chacun y bâtit son runtime (`buildRuntime`), l'API n'en construit jamais.
-- **Bus d'événements** : `libs/event-bus`, le port `EventBus` et sa version en mémoire (une seule
-  instance de l'API) ; `libs/redis`, sa version Redis (plusieurs instances, `EVENT_BUS=redis`). Les
-  workflows y publient leurs événements. Un événement porte son type
-  (`ai-assistant.turn.succeeded`), sa source, sa clé, son propriétaire, son `audience` (`public`,
-  vers le client de la personne ; `internal`, jamais hors du serveur) et sa charge. Les réactions de
-  l'API sont des abonnés livrés sur une seule instance, celle qui publie
-  (`apps/api/src/assistant/assistant.subscribers.ts` : le comptage d'usage d'Akari, la
-  journalisation des pannes de tour) ; le flux SSE des clients est un abonné livré sur chaque
-  instance (`assistant-event-stream.ts`, `delivery: 'every-instance'` : les événements publics d'un
-  objectif, pour sa propriétaire, quelle que soit l'instance où tourne le tour ; l'état n'y passe
-  pas, il se lit par `GET …/assistant`). Au plus une fois : un événement peut se perdre si le
-  serveur tombe entre la sauvegarde et la publication, ou, pour les autres instances, pendant une
-  coupure de Redis.
+  les a produits. Il ne publie rien. La lib porte aussi `ApplicationWorkflow`, la classe mère des
+  workflows : chacun y bâtit son runtime (`buildRuntime`), l'API n'en construit jamais.
+- **Événements** ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) :
+  - *Publier* : `libs/event-bus` ne porte que le contrat, `EventPublisher.publish(event)`, et
+    l'enveloppe `BusEvent`, trois champs (`id`, `type`, `payload`). Chaque workflow déclare ses
+    événements avec leur nom (`ai-assistant.turn.succeeded`) et leur charge, qui dit de qui et de
+    quoi ils parlent (`userId`, `objectiveId`). Qui publie ne sait ni qui consomme, ni comment
+    l'événement est transporté.
+  - *Transporter* : `apps/api/src/events/` branche `EventPublisher` sur l'émetteur d'événements
+    de NestJS (`@nestjs/event-emitter`), dans le processus. C'est le seul endroit qui choisit le
+    transport.
+  - *Consommer* : l'API déclare ses handlers avec `@OnEvent`, comme un contrôleur déclare ses
+    routes (`apps/api/src/assistant/assistant.event-handlers.ts` : le comptage d'usage d'Akari, la
+    notification du client, la journalisation des pannes de tour). NestJS les branche au
+    démarrage ; un handler confie le travail à un service, et son erreur est journalisée sans
+    atteindre le workflow.
+  - *Prévenir les clients* : le flux SSE (`assistant-event-stream.ts`) est un autre mécanisme. Les
+    clients s'y abonnent, objectif par objectif ; il leur porte les notifications que l'application
+    lui adresse, filtrées par personne et par objectif (RxJS). Un handler décide de ce qu'un
+    événement donne à voir : pour un tour réussi, l'id de la réponse ; pour une panne, rien.
+    L'état n'y passe pas, il se lit par `GET …/assistant`.
+  - Au plus une fois, et dans un seul processus : un événement se perd si le serveur tombe entre la
+    sauvegarde et la publication, et une autre instance de l'API ne le recevrait pas.
 - **Arrêt** : les flux SSE se terminent avant que le serveur HTTP ne ferme ses connexions
   (`beforeApplicationShutdown`), le runtime termine ses sauvegardes et la remise des faits (que le
-  workflow publie), puis le bus se ferme en dernier (module global des adaptateurs), une fois ses
-  abonnés servis.
+  workflow publie), puis NestJS retire les handlers, en dernier.
 - **Racine de composition** : `apps/api/src/adapters/production-adapters.module.ts` (ports →
   adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports ; pour un
   workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`).
@@ -171,17 +178,19 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
    - Ses gestes (`sendMessage`…) demandent leur instance à `this.runtime`
      (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`. Ils vérifient
      d'abord à qui est l'instance : le runtime ne le sait pas.
-   - Ses événements : `onAnnouncement` reçoit les faits de la machine ; le workflow en fait des
-     `BusEvent` (son nom, sa clé, la personne, l'audience) et les publie. Leur catalogue va dans
-     `events/`.
-3. **Tests** : à côté du workflow, avec `InMemoryWorkflowStateStore`, `InMemoryEventBus` et les
-   doublures des domaines (voir `workflow.harness.ts`).
+   - Ses événements : `onAnnouncement` reçoit les faits de la machine ; le workflow en fait ses
+     événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce qu'il faut
+     pour les comprendre : la personne, l'objectif), et les publie par `EventPublisher`. Ils sont
+     déclarés dans `events/`.
+3. **Tests** : à côté du workflow, avec `InMemoryWorkflowStateStore`, un `EventPublisher` qui garde
+   ce qu'il reçoit, et les doublures des domaines (voir `workflow.harness.ts`).
 4. **Composition** : un seul provider dans le module du contexte (`useFactory` →
    `new …Workflow({ … })`), qui lui doit son cycle de vie : `evictIdle()` régulièrement,
    `shutdown()` à l'arrêt (voir `AssistantModule`). Ni machine, ni définition, ni runtime ne se
    câblent dans l'API.
-5. **Réactions** : ce que l'API fait des événements du workflow, en abonnée du bus
-   (`assistant.subscribers.ts`), jamais par un rappel dans la machine.
+5. **Réactions** : ce que l'API fait des événements du workflow, dans des handlers `@OnEvent` qui
+   confient le travail à un service (`assistant.event-handlers.ts`), jamais par un rappel dans la
+   machine. Ce qu'un client doit en apprendre, un handler le décide et l'adresse au flux SSE.
 
 Deux exemples : `CounterWorkflow`, le plus petit possible
 (`workflows/runtime/src/lib/application-workflow.spec.ts`), et `SendMessageToAIWorkflow`.
@@ -191,14 +200,12 @@ Deux exemples : `CounterWorkflow`, le plus petit possible
 | Niveau | Où | Ce qu'ils remplacent | Commande |
 |---|---|---|---|
 | Unitaires | `libs/*/src/**/*.spec.ts`, `workflows/*/src/**/*.spec.ts` | toute l'infrastructure (doublures en mémoire) | `npx nx run-many -t vite:test` |
-| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, Redis | `npx nx vite:test api` |
+| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore | `npx nx vite:test api` |
 | Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
-| Intégration | `libs/redis/src/integration/` | rien (deux instances du bus sur un vrai Redis) | `REDIS_INTEGRATION=1 REDIS_URL=redis://127.0.0.1:6379 npx nx vite:test redis` |
 
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 refus d'écraser la ligne d'un autre, un même id deux fois dans une écriture refusé comme par
 Postgres, ordre de création) : un cas d'usage qui passe ses tests unitaires se comporte de la
-même façon sur Supabase. Les tests d'intégration le vérifient. De même, `InMemoryEventBusCluster`
-(`@org/event-bus/testing`) relie plusieurs instances de l'API dans un test comme Redis les relie :
-`createTestApp({}, { infrastructure, bus })` en fait une instance parmi d'autres
-(`assistant-instances.e2e.spec.ts`).
+même façon sur Supabase. Les tests d'intégration le vérifient. Les événements, eux, ne sont pas
+doublés : les tests e2e passent par l'émetteur de NestJS et les vrais handlers, et attendent l'effet
+qu'ils vérifient (`vi.waitFor`), puisque la publication n'attend pas ses consommateurs.

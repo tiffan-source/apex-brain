@@ -3,7 +3,7 @@
 Le runtime des workflows ([ADR 0010](../../docs/adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) :
 il héberge les acteurs XState d'un workflow, une instance par clé, et garde leur état. Il ne sait
 rien d'un workflow en particulier, ni du métier, ni de l'infrastructure (tag `type:runtime`). Il ne
-sait pas non plus à qui appartient une instance, et ne connaît pas le bus d'événements.
+sait pas non plus à qui appartient une instance, et ne publie aucun événement.
 
 ## Écrire un workflow
 
