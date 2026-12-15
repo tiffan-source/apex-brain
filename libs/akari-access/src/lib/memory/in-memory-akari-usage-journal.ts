@@ -1,8 +1,9 @@
 import { AkariUsage, AkariUsageJournal } from '../protocols/akari-usage-journal';
 
 /**
- * Le journal d'usage en mémoire (perdu au redémarrage) : pour le développement local, les tests, et
- * la production tant que Firestore ne le porte pas (issue #13).
+ * Le journal d'usage en mémoire (perdu au redémarrage) : pour le développement local
+ * (`AKARI_ACCESS_STORE=memory`) et les tests. En production, il vit dans Firestore
+ * (`FirebaseAkariUsageJournal`).
  */
 export class InMemoryAkariUsageJournal extends AkariUsageJournal {
   readonly usages = new Map<string, AkariUsage>();

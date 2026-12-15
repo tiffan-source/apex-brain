@@ -18,6 +18,7 @@ describe('loadEnvironment', () => {
       SWAGGER_ENABLED: true,
       GEMINI_MODEL: 'gemini-3.8-flash',
       WORKFLOW_STATE_STORE: 'firestore',
+      AKARI_ACCESS_STORE: 'firestore',
       ASSISTANT_IDLE_TIMEOUT_MINUTES: 30,
     });
   });
@@ -60,11 +61,22 @@ describe('loadEnvironment', () => {
     expect(() => loadEnvironment(withoutFirebase)).toThrow(/FIREBASE_PROJECT_ID/);
   });
 
-  it("n'exige pas Firebase quand l'état des workflows reste en mémoire", () => {
+  it("exige le projet Firebase quand les règles et le journal d'Akari vont dans Firestore, même avec l'état des workflows en mémoire", () => {
     const { FIREBASE_PROJECT_ID: _unused, ...withoutFirebase } = minimal;
 
-    expect(loadEnvironment({ ...withoutFirebase, WORKFLOW_STATE_STORE: 'memory' }).WORKFLOW_STATE_STORE).toBe(
-      'memory',
+    expect(() => loadEnvironment({ ...withoutFirebase, WORKFLOW_STATE_STORE: 'memory' })).toThrow(
+      /FIREBASE_PROJECT_ID.*AKARI_ACCESS_STORE=firestore/,
     );
+    expect(() => loadEnvironment({ ...withoutFirebase, AKARI_ACCESS_STORE: 'memory' })).toThrow(
+      /FIREBASE_PROJECT_ID.*WORKFLOW_STATE_STORE=firestore/,
+    );
+  });
+
+  it("n'exige pas Firebase quand rien ne va dans Firestore : l'état des workflows et les droits d'Akari en mémoire", () => {
+    const { FIREBASE_PROJECT_ID: _unused, ...withoutFirebase } = minimal;
+
+    expect(
+      loadEnvironment({ ...withoutFirebase, WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' }),
+    ).toMatchObject({ WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' });
   });
 });

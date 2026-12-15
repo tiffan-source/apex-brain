@@ -13,7 +13,7 @@ const enabled = process.env['SUPABASE_INTEGRATION'] === '1';
 
 /**
  * L'API complète contre un vrai Supabase (`supabase start`) : seuls Gemini (une IA scriptée) et
- * Firestore (état des workflows en mémoire) sont remplacés.
+ * Firestore (état des workflows, règles et journal d'usage d'Akari en mémoire) sont remplacés.
  */
 describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
   let app: INestApplication;
@@ -27,6 +27,7 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
       SUPABASE_SECRET_KEY: process.env['SUPABASE_SECRET_KEY'] ?? process.env['SERVICE_ROLE_KEY'],
       GEMINI_API_KEY: 'non-utilisée',
       WORKFLOW_STATE_STORE: 'memory',
+      AKARI_ACCESS_STORE: 'memory',
       THROTTLE_AUTH_LIMIT: '1000',
       THROTTLE_DEFAULT_LIMIT: '10000',
     });

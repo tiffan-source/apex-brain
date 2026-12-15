@@ -9,8 +9,9 @@ export const STARTING_AKARI_RULES: Readonly<Record<Role, AkariRule>> = {
 };
 
 /**
- * Les règles en mémoire, préremplies avec les règles de départ : pour le développement local, les
- * tests, et la production tant que Firestore ne les porte pas (issue #13).
+ * Les règles en mémoire, préremplies avec les règles de départ : pour le développement local
+ * (`AKARI_ACCESS_STORE=memory`) et les tests. En production, elles vivent dans Firestore
+ * (`FirebaseAkariRuleSource`).
  */
 export class InMemoryAkariRuleSource extends AkariRuleSource {
   private readonly rules = new Map<Role, AkariRule>();

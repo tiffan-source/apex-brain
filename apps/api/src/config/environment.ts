@@ -33,6 +33,8 @@ export const environmentSchema = z
     GEMINI_MODEL: z.string().min(1).default('gemini-3.8-flash'),
 
     WORKFLOW_STATE_STORE: z.enum(['firestore', 'memory']).default('firestore'),
+    /** Où vivent les règles et le journal d'usage d'Akari (docs/adr/0009-droits-akari.md). */
+    AKARI_ACCESS_STORE: z.enum(['firestore', 'memory']).default('firestore'),
     FIREBASE_PROJECT_ID: z.string().optional(),
     FIREBASE_CLIENT_EMAIL: z.string().optional(),
     FIREBASE_PRIVATE_KEY: z.string().optional(),
@@ -45,11 +47,16 @@ export const environmentSchema = z
     THROTTLE_ASSISTANT_MESSAGE_LIMIT: z.coerce.number().int().positive().default(20),
   })
   .superRefine((environment, context) => {
-    if (environment.WORKFLOW_STATE_STORE === 'firestore' && !environment.FIREBASE_PROJECT_ID) {
+    // Ce qui va dans Firestore a besoin du projet ; tout en mémoire, Firebase n'est pas requis.
+    const inFirestore = (['WORKFLOW_STATE_STORE', 'AKARI_ACCESS_STORE'] as const).filter(
+      (store) => environment[store] === 'firestore',
+    );
+
+    if (inFirestore.length > 0 && !environment.FIREBASE_PROJECT_ID) {
       context.addIssue({
         code: 'custom',
         path: ['FIREBASE_PROJECT_ID'],
-        message: 'requis quand WORKFLOW_STATE_STORE=firestore',
+        message: `requis quand ${inFirestore.map((store) => `${store}=firestore`).join(' ou ')}`,
       });
     }
   });

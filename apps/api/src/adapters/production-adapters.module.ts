@@ -12,7 +12,12 @@ import {
 import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
-import { FirebaseClientDataAccess, FirebaseWorkflowStateStore } from '@org/firebase';
+import {
+  FirebaseAkariRuleSource,
+  FirebaseAkariUsageJournal,
+  FirebaseClientDataAccess,
+  FirebaseWorkflowStateStore,
+} from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
@@ -52,6 +57,17 @@ export class ProductionAdaptersModule {
       inject: [SupabaseClientDataAccess],
     });
 
+    // Firestore n'est ouvert que si quelque chose y vit : tout en mémoire, aucun projet n'est requis.
+    let firebaseClient: FirebaseClientDataAccess | undefined;
+    const firebase = () =>
+      (firebaseClient ??= new FirebaseClientDataAccess({
+        projectId: environment.FIREBASE_PROJECT_ID as string,
+        clientEmail: environment.FIREBASE_CLIENT_EMAIL,
+        privateKey: environment.FIREBASE_PRIVATE_KEY,
+        databaseId: environment.FIREBASE_DATABASE_ID,
+      }));
+    const akariInMemory = environment.AKARI_ACCESS_STORE === 'memory';
+
     return {
       module: ProductionAdaptersModule,
       global: true,
@@ -76,19 +92,21 @@ export class ProductionAdaptersModule {
           useFactory: () =>
             environment.WORKFLOW_STATE_STORE === 'memory'
               ? new InMemoryWorkflowStateStore()
-              : new FirebaseWorkflowStateStore(
-                  new FirebaseClientDataAccess({
-                    projectId: environment.FIREBASE_PROJECT_ID as string,
-                    clientEmail: environment.FIREBASE_CLIENT_EMAIL,
-                    privateKey: environment.FIREBASE_PRIVATE_KEY,
-                    databaseId: environment.FIREBASE_DATABASE_ID,
-                  }),
-                ),
+              : new FirebaseWorkflowStateStore(firebase()),
         },
         { provide: Clock, useFactory: () => new SystemClock() },
-        // En mémoire jusqu'aux adaptateurs Firestore (issue #13) : le journal est perdu au redémarrage.
-        { provide: AkariRuleSource, useFactory: () => new InMemoryAkariRuleSource() },
-        { provide: AkariUsageJournal, useFactory: () => new InMemoryAkariUsageJournal() },
+        // Les droits d'Akari (docs/adr/0009-droits-akari.md). En mémoire, pour le développement : les
+        // règles de départ, et un journal perdu au redémarrage.
+        {
+          provide: AkariRuleSource,
+          useFactory: () =>
+            akariInMemory ? new InMemoryAkariRuleSource() : new FirebaseAkariRuleSource(firebase()),
+        },
+        {
+          provide: AkariUsageJournal,
+          useFactory: () =>
+            akariInMemory ? new InMemoryAkariUsageJournal() : new FirebaseAkariUsageJournal(firebase()),
+        },
       ],
       exports: [...PORTS],
     };
