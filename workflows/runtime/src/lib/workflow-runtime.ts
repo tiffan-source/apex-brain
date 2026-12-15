@@ -307,7 +307,13 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   }
 
   private async release(key: string, tracked: Tracked<TMachine>): Promise<void> {
-    await tracked.persisting;
+    // Une transition peut arriver pendant l'attente et allonger la file : on attend jusqu'à ce qu'elle n'ait
+    // plus bougé, puis on arrête l'acteur sans rendre la main entre les deux.
+    let chain: Promise<void>;
+    do {
+      chain = tracked.persisting;
+      await chain;
+    } while (chain !== tracked.persisting);
     tracked.subscription?.unsubscribe();
     tracked.actor.stop();
     if (this.instances.get(key) === tracked) this.instances.delete(key);

@@ -258,6 +258,38 @@ describe('WorkflowRuntime', () => {
     expect(logger.errors).toEqual([saveFailure, saveFailure, saveFailure, workflowFailure, workflowFailure]);
   });
 
+  it("attend aussi, à l'arrêt, la sauvegarde d'une transition arrivée pendant qu'il attendait", async () => {
+    const { runtime, step, store, announced } = createRuntime();
+    // Un stockage qui ne répond que quand le test le décide : rien ici ne dépend d'un délai.
+    const waiting: Array<() => void> = [];
+    const save = store.save.bind(store);
+    vi.spyOn(store, 'save').mockImplementation(async (state) => {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return save(state);
+    });
+
+    const instance = await runtime.obtain('k', { create: true });
+    instance?.actor.send({ type: 'start' });
+
+    // L'arrêt attend les sauvegardes parties ; l'étape s'achève pendant cette attente.
+    let stopped = false;
+    const stopping = runtime.shutdown().then(() => {
+      stopped = true;
+    });
+    step.finishAll();
+    await vi.waitFor(() => expect(instance?.actor.getSnapshot().value).toBe('idle'));
+
+    // Le stockage répond, une sauvegarde après l'autre, tant que l'arrêt n'a pas rendu la main.
+    while (!stopped) {
+      waiting.splice(0).forEach((respond) => respond());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await stopping;
+
+    await expect(store.findById('k')).resolves.toMatchObject({ value: 'idle', context: { done: 1 } });
+    expect(announced.map(({ fact }) => fact.type)).toEqual(['counted', 'audited']);
+  });
+
   it("laisse sans suite les faits d'un workflow qui n'en fait rien", async () => {
     const { runtime, step, store } = createRuntime({ onAnnouncement: undefined });
     const instance = await runtime.obtain('k', { create: true });
