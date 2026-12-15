@@ -1,7 +1,19 @@
 # firebase
 
-Adaptateur Firestore (`firebase-admin`) du port `WorkflowStateStore` du runtime des workflows
-(`@org/workflow-runtime`), pour les états de l'assistant.
+Les adaptateurs Firestore (`firebase-admin`) :
+
+- `FirebaseWorkflowStateStore` : le port `WorkflowStateStore` du runtime des workflows
+  (`@org/workflow-runtime`), pour les états de l'assistant (collection `workflow-states`).
+- `FirebaseAkariRuleSource` et `FirebaseAkariUsageJournal` : les ports de `@org/akari-access`, pour
+  les règles d'Akari (collection `akari-rules`, un document par rôle, réglé à la main dans la
+  console) et son journal d'usage (collection `akari-usages`, un document par tour réussi). Voir
+  [l'ADR 0009](../../docs/adr/0009-droits-akari.md), qui porte aussi la procédure de mise en
+  production.
+
+`firestore.indexes.json` déclare les index composites dont ces requêtes ont besoin (`firebase.json`,
+à la racine, le désigne à la CLI Firebase). Les tests tournent sur une Firestore simulée
+(`src/lib/testing/fake-firestore.ts`) qui n'a que ces index et refuse, comme la vraie, une requête
+qu'aucun ne sert : une requête et sa déclaration changent ensemble.
 
 - Tests : `npx nx vite:test firebase`
 - Lint : `npx nx lint firebase`

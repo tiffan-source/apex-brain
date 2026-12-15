@@ -35,6 +35,7 @@ export const TEST_ENVIRONMENT = {
   SUPABASE_SECRET_KEY: 'secret',
   GEMINI_API_KEY: 'gemini',
   WORKFLOW_STATE_STORE: 'memory',
+  AKARI_ACCESS_STORE: 'memory',
   CORS_ORIGINS: 'http://localhost:4200',
   // Assez haut pour que les tests ne butent pas sur la limitation de débit (testée à part).
   THROTTLE_DEFAULT_LIMIT: '10000',
