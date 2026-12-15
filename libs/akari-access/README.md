@@ -12,8 +12,10 @@ Un mécanisme du système, pas du métier : la lib n'a pas de cas d'usage (ni `u
   `record` à la fin d'un tour réussi. Toute la logique y tient (quelle règle l'emporte, ce qui est
   déjà compté, les bornes de la fenêtre) : la lib n'a pas de dossier `models/`.
 - Ports : `AkariRuleSource` (les règles des rôles), `AkariUsageJournal` (le journal d'usage),
-  `Clock`. Chaque port porte dans son fichier les formes qu'il échange (`AkariRule`, `AkariUsage`) ;
-  versions en mémoire pour le développement et les tests (`@org/akari-access/testing`).
+  `Clock`. Chaque port porte dans son fichier les formes qu'il échange (`AkariRule`, `AkariUsage`).
+  En production, les deux premiers sont branchés sur Firestore (`libs/firebase`,
+  [ADR 0009](../../docs/adr/0009-droits-akari.md)) ; versions en mémoire pour le développement
+  (`AKARI_ACCESS_STORE=memory`) et les tests (`@org/akari-access/testing`).
 
 - Tests : `npx nx vite:test akari-access`
 - Lint : `npx nx lint akari-access`

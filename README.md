@@ -22,8 +22,10 @@ cp apps/api/.env.example apps/api/.env   # puis remplir (voir les commentaires)
 npx nx serve api                     # http://localhost:3000, documentation sur /docs
 ```
 
-En local, `WORKFLOW_STATE_STORE=memory` évite d'avoir besoin de Firestore (l'état des
-conversations en cours est alors perdu au redémarrage).
+En local, `WORKFLOW_STATE_STORE=memory` et `AKARI_ACCESS_STORE=memory` évitent d'avoir besoin de
+Firestore : l'état des conversations en cours et le journal d'usage d'Akari sont alors perdus au
+redémarrage, et les règles d'Akari sont celles de départ (3 messages pour `standard`, illimité pour
+`premium` et `admin`).
 
 ## Commandes
 
@@ -61,3 +63,7 @@ docs/                     Plan, architecture, décisions, contrat de l'API
 y est regroupé, les paquets npm restent externes. Sur l'hôte : `npm ci --omit=dev` à la racine,
 puis `node dist/apps/api/main.js`, avec la configuration de `apps/api/.env.example` en variables
 d'environnement. `GET /health` sert de sonde de vie.
+
+Avant de déployer, les règles d'Akari et l'index de son journal d'usage doivent exister dans
+Firestore : ils se créent à la main, selon la procédure de
+l'[ADR 0009](docs/adr/0009-droits-akari.md). Sans les règles, personne n'a accès à Akari.

@@ -148,11 +148,11 @@ ouvertes, pour qu'un tour déjà lancé puisse finir.
 **Quota d'Akari.** Chaque rôle a une règle : une limite de messages (ou illimité) sur une fenêtre
 (`total`, `day` ou `month`).
 Au départ, `standard` a 3 messages au total, `premium` et `admin` sont illimités. Avec plusieurs
-rôles, la règle la plus généreuse l'emporte. Les règles se règlent sans déploiement ; un changement
-vaut dès l'envoi suivant. Seul compte un **tour réussi** : un message auquel Akari a répondu (un
-tour qui a demandé un accord compte une fois, accord donné ou refusé). Un tour en panne
-(`lastError`), un tour abandonné ou un envoi refusé ne comptent pas, et supprimer un objectif ne
-rend pas ses messages. L'envoi répond :
+rôles, la règle la plus généreuse l'emporte. Les règles se règlent sans déploiement, dans la console
+Firestore ([ADR 0009](./adr/0009-droits-akari.md)) ; un changement vaut dès l'envoi suivant. Seul
+compte un **tour réussi** : un message auquel Akari a répondu (un tour qui a demandé un accord
+compte une fois, accord donné ou refusé). Un tour en panne (`lastError`), un tour abandonné ou un
+envoi refusé ne comptent pas, et supprimer un objectif ne rend pas ses messages. L'envoi répond :
 
 - `403 FORBIDDEN` quand aucun des rôles de la personne n'a de règle ;
 - `403 AKARI_QUOTA_EXCEEDED` quand le quota est épuisé, avec

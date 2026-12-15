@@ -33,7 +33,7 @@ apex-brain/
 ├── libs/ai/                  Capacité générique de génération IA (port)
 ├── libs/supabase/            Adaptateurs Supabase (données + auth)
 ├── libs/gemini/              Adaptateur Gemini (SDK @google/genai)
-├── libs/firebase/            Adaptateur Firestore (état des workflows)
+├── libs/firebase/            Adaptateurs Firestore (état des workflows, règles et journal d'usage d'Akari)
 ├── workflows/ai-assistant/   Orchestrateur XState « envoyer un message à l'IA »
 └── supabase/                 Schéma de la base (migrations), désormais source de vérité
 ```
@@ -187,7 +187,8 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
 - [x] `libs/supabase` : client de données (clé secrète), clients d'auth éphémères, filtres de
       propriété, tri, corrections de mapping.
 - [x] `libs/gemini` : SDK direct, traduction des erreurs.
-- [x] `libs/firebase` : `firebase-admin`, contexte et snapshot en JSON, anciens documents lisibles.
+- [x] `libs/firebase` : `firebase-admin`, contexte et snapshot en JSON, anciens documents lisibles ;
+      les règles et le journal d'usage d'Akari ([ADR 0009](./adr/0009-droits-akari.md)).
 - [x] `supabase/` : migrations reprises d'Apex (sans l'edge function), plus les `GRANT` explicites.
 
 ### Phase 3 — Orchestrateur
@@ -218,7 +219,9 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   l'edge function.
 - **Client mobile** : générer un client typé depuis `/docs-json`.
 - **Base de données** : lancer Supabase depuis `apex-brain` et retirer `supabase/` d'Apex une
-  fois le client migré ; verrouiller les règles Firestore (le navigateur n'y écrit plus).
+  fois le client migré ; verrouiller les règles Firestore (le navigateur n'y écrit plus). Dès
+  maintenant, elles doivent refuser `akari-rules` et `akari-usages` à tout client
+  ([ADR 0009](./adr/0009-droits-akari.md)).
 - **Assistant** : remplacer l'interrogation chaque seconde. Le flux SSE existe
   (`GET …/assistant/events`) et annonce la réponse d'Akari (`turn.succeeded`), mais il ne porte pas
   l'état : les clients l'interrogent toujours pendant un tour. Publier l'état à chaque transition a
@@ -243,18 +246,32 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
 - **Rôles** ([ADR 0008](./adr/0008-roles.md)) : `standard`, `premium` et `admin`, lus dans
   `app_metadata.roles`, rendus par `/v2/auth/me`, vérifiés par `@Roles` et `RolesGuard`. Tout
   nouveau compte reçoit `standard` (trigger SQL), les comptes existants l'ont reçu par migration ;
-  un compte sans rôle n'a accès à rien. Seul l'envoi à Akari est réservé (aux trois rôles). En
-  cours : les quotas d'Akari par rôle ([#9](https://github.com/tiffan-source/apex-brain/issues/9)).
-  Fait ([#11](https://github.com/tiffan-source/apex-brain/issues/11)) : `libs/akari-access` (règles,
-  journal, décision), la garde de quota sur l'envoi (`AKARI_QUOTA_EXCEEDED`), le rappel « tour
-  réussi » du workflow, fenêtre `total`. Fait
-  ([#12](https://github.com/tiffan-source/apex-brain/issues/12)) : les fenêtres `day` et `month`,
-  calendaires en UTC, et `resetsAt` (le début de la fenêtre suivante) dans le refus ; changer la
-  fenêtre d'une règle recompte l'historique enregistré. **Les règles et le journal sont encore en
-  mémoire, y compris en production** (journal perdu au redémarrage) : ne pas déployer avant les
-  adaptateurs Firestore ([#13](https://github.com/tiffan-source/apex-brain/issues/13)).
+  un compte sans rôle n'a accès à rien. Seul l'envoi à Akari est réservé (aux trois rôles).
   Reste à décider comment premium s'obtient (un paiement en ferait peut-être une offre avec
   échéance plutôt qu'un rôle).
+- **Droits Akari** ([ADR 0009](./adr/0009-droits-akari.md),
+  [#9](https://github.com/tiffan-source/apex-brain/issues/9)) : un quota de messages par rôle,
+  réglable sans déploiement. Fait ([#11](https://github.com/tiffan-source/apex-brain/issues/11)) :
+  `libs/akari-access` (règles, journal, décision), la garde de quota sur l'envoi
+  (`AKARI_QUOTA_EXCEEDED`), le comptage des tours réussis, fenêtre `total`. Fait
+  ([#12](https://github.com/tiffan-source/apex-brain/issues/12)) : les fenêtres `day` et `month`,
+  calendaires en UTC, et `resetsAt` (le début de la fenêtre suivante) dans le refus ; changer la
+  fenêtre d'une règle recompte l'historique enregistré. Fait
+  ([#13](https://github.com/tiffan-source/apex-brain/issues/13)) : les règles (`akari-rules`, un
+  document par rôle, réglées à la main dans la console) et le journal (`akari-usages`, un document
+  par tour réussi) vivent dans Firestore, avec leur index composite déclaré
+  (`libs/firebase/firestore.indexes.json`) ; `AKARI_ACCESS_STORE=memory` les garde en mémoire pour
+  le développement. **Avant la mise en production** : créer les trois règles de départ et l'index
+  dans la console, selon la procédure de l'ADR
+  ([#14](https://github.com/tiffan-source/apex-brain/issues/14)) ; sans elles, plus personne n'a
+  accès à Akari. Hors périmètre pour l'instant : une route pour lire son quota restant, une
+  interface pour éditer les règles, la réservation du quota à l'envoi, le choix du modèle (la
+  règle d'un rôle accueillera un champ « modèles autorisés » sans changer de structure).
+- **Création de compte : à déplacer vers la lib de la personne.** `CreateNewUserUseCase` vit dans
+  `libs/auth`, avec la connexion, le renouvellement et la déconnexion. Créer un compte, c'est
+  faire exister une personne (avec ses rôles, [ADR 0008](./adr/0008-roles.md)) : le cas d'usage a
+  sa place dans `libs/user`, qui ne porte aujourd'hui que le modèle. Sujet à part, à traiter pour
+  lui-même : il touche au port `AuthProvider` et à la dépendance `auth` → `user`, pas aux quotas.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.
@@ -274,7 +291,9 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   déplacement n'est prévu : un pas ne se déplace pas depuis la matrice, il suit son importance et
   son urgence, modifiées depuis l'objectif.
 - **Vérifications non faites ici** : l'appel réel à Gemini (pas de clé dans l'environnement de
-  travail) et Firestore réel (testé avec une doublure qui en reproduit les limites). Le SDK Gemini
+  travail) et Firestore réel (testé avec une doublure qui en reproduit les limites ; les adaptateurs
+  des droits Akari ont en plus été vérifiés une fois contre le vrai SDK sur l'émulateur, qui
+  n'exige aucun index : l'index composite du projet reste à constater dans la console). Le SDK Gemini
   est vérifié face à un faux serveur HTTP : adresse, clé dans `x-goog-api-key`, lecture des
   réponses et des refus. En production, les premiers appels (29 octobre 2026) ont été refusés en
   `401` : Gemini n'accepte pas la clé `GEMINI_API_KEY` configurée sur Render. Une panne de Gemini

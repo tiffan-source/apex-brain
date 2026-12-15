@@ -86,7 +86,10 @@ domaine, rien hors du dossier `bff/` ne les lit.
   porte dans son fichier les formes qu'il échange. `AkariAccess.check` décide dans
   `AkariQuotaGuard`, sur l'envoi d'un message ; `AkariAccess.record` compte un tour, appelé par le
   handler de `ai-assistant.turn.succeeded` (`AssistantEventHandlers`). Le workflow ne connaît ni
-  rôles ni quotas.
+  rôles ni quotas. Les règles et le journal vivent dans Firestore (`FirebaseAkariRuleSource`,
+  `FirebaseAkariUsageJournal`, `libs/firebase`) : les règles se règlent à la main dans la console,
+  le journal demande un index composite déclaré dans `libs/firebase/firestore.indexes.json`
+  ([ADR 0009](./adr/0009-droits-akari.md)). `AKARI_ACCESS_STORE=memory` les garde en mémoire.
 - **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`.
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
