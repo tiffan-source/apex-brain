@@ -145,7 +145,8 @@ Seul un objectif principal a une conversation (une étape, ou un objectif suppri
 `standard`, `premium` ou `admin` ; la lecture de l'état et la réponse à une demande d'accord restent
 ouvertes, pour qu'un tour déjà lancé puisse finir.
 
-**Quota d'Akari.** Chaque rôle a une règle : une limite de messages (ou illimité) sur une fenêtre.
+**Quota d'Akari.** Chaque rôle a une règle : une limite de messages (ou illimité) sur une fenêtre
+(`total`, `day` ou `month`).
 Au départ, `standard` a 3 messages au total, `premium` et `admin` sont illimités. Avec plusieurs
 rôles, la règle la plus généreuse l'emporte. Les règles se règlent sans déploiement ; un changement
 vaut dès l'envoi suivant. Seul compte un **tour réussi** : un message auquel Akari a répondu (un
@@ -155,12 +156,28 @@ rend pas ses messages. L'envoi répond :
 
 - `403 FORBIDDEN` quand aucun des rôles de la personne n'a de règle ;
 - `403 AKARI_QUOTA_EXCEEDED` quand le quota est épuisé, avec
-  `details: { limit, used, window, resetsAt }` : `window` vaut `total` (`day` et `month` à venir),
-  `resetsAt` est l'instant de remise à zéro, `null` pour `total`.
+  `details: { limit, used, window, resetsAt }` : la limite de la règle, les tours déjà comptés dans
+  la fenêtre, la fenêtre, et l'instant de sa remise à zéro.
+
+Les fenêtres sont **calendaires, en UTC**, quel que soit le fuseau de la personne :
+
+| `window` | Compte les tours… | `resetsAt` |
+|---|---|---|
+| `total` | depuis toujours | `null` : jamais remis à zéro |
+| `day` | depuis minuit UTC | le prochain minuit UTC |
+| `month` | depuis le 1ᵉʳ du mois à minuit UTC | le 1ᵉʳ du mois suivant à minuit UTC |
+
+`resetsAt` est le début de la fenêtre suivante, en ISO 8601 UTC : à cet instant précis, l'envoi est
+de nouveau accepté. Le client le convertit dans le fuseau de la personne pour lui dire quand revenir
+(minuit UTC n'est pas minuit chez elle). Changer la fenêtre d'une règle n'efface rien : les tours
+déjà enregistrés sont recomptés dans la nouvelle fenêtre dès l'envoi suivant.
 
 ```json
 { "error": { "code": "AKARI_QUOTA_EXCEEDED", "message": "…",
   "details": { "limit": 3, "used": 3, "window": "total", "resetsAt": null } } }
+
+{ "error": { "code": "AKARI_QUOTA_EXCEEDED", "message": "…",
+  "details": { "limit": 10, "used": 10, "window": "month", "resetsAt": "2028-01-01T00:00:00.000Z" } } }
 ```
 
 Aucune route ne donne le quota restant. La limitation de débit de l'envoi reste en place, à part.
