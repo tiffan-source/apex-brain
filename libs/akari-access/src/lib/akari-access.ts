@@ -22,6 +22,7 @@ export type AkariQuota = {
   limit: number;
   used: number;
   window: AkariWindow;
+  /** Le début de la fenêtre suivante : elle peut de nouveau écrire à cet instant. `null` pour `total`. */
   resetsAt: Date | null;
 };
 
@@ -87,9 +88,28 @@ export class AkariAccess {
 
 /**
  * Les bornes de la fenêtre qui contient `now` : son début (`null` : tout l'historique compte) et sa
- * remise à zéro (`null` : jamais). Seule `total` est comptée pour l'instant : `day` et `month`
- * arrivent avec leurs remises à zéro (issue #12) et se comptent d'ici là comme `total`.
+ * remise à zéro, qui est le début de la fenêtre suivante (`null` : jamais). Les fenêtres sont
+ * calendaires, en UTC, quel que soit le fuseau du serveur ou de la personne : `day` va de minuit à
+ * minuit, `month` du 1ᵉʳ au 1ᵉʳ. Le début est compris, la remise à zéro exclue.
  */
-function windowBounds(_window: AkariWindow, _now: Date): { since: Date | null; resetsAt: Date | null } {
-  return { since: null, resetsAt: null };
+function windowBounds(window: AkariWindow, now: Date): { since: Date | null; resetsAt: Date | null } {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const day = now.getUTCDate();
+
+  // `Date.UTC` reporte ce qui dépasse : le lendemain du 31 est le 1ᵉʳ, le mois d'après décembre est janvier.
+  switch (window) {
+    case 'total':
+      return { since: null, resetsAt: null };
+    case 'day':
+      return {
+        since: new Date(Date.UTC(year, month, day)),
+        resetsAt: new Date(Date.UTC(year, month, day + 1)),
+      };
+    case 'month':
+      return {
+        since: new Date(Date.UTC(year, month, 1)),
+        resetsAt: new Date(Date.UTC(year, month + 1, 1)),
+      };
+  }
 }

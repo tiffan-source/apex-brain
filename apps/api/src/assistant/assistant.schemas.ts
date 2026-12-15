@@ -66,7 +66,10 @@ export const akariQuotaExceededDetailsSchema = z.object({
   limit: z.number().int().nonnegative(),
   used: z.number().int().nonnegative(),
   window: z.enum(AKARI_WINDOWS),
-  /** `null` pour la fenêtre `total`, qui ne se remet jamais à zéro. */
+  /**
+   * Le début de la fenêtre suivante : le prochain minuit UTC (`day`), le 1ᵉʳ du mois suivant à minuit
+   * UTC (`month`). `null` pour la fenêtre `total`, qui ne se remet jamais à zéro.
+   */
   resetsAt: dateOutputSchema.nullable(),
 });
 

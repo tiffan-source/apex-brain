@@ -110,6 +110,13 @@ describe("Quota d'Akari (e2e)", () => {
     });
   };
 
+  /** Le refus d'un envoi pour quota épuisé : ses détails, tels que le client les reçoit. */
+  const quotaRefusal = async (who: Person, objectiveId: string) => {
+    const refused = await send(who, objectiveId);
+    expect(refused.status).toBe(403);
+    return akariQuotaExceededErrorSchema.parse(refused.body).error.details;
+  };
+
   it('laisse une personne standard faire 3 tours réussis, puis refuse avec AKARI_QUOTA_EXCEEDED', async () => {
     const alice = person();
     const objectiveId = await createObjective(alice);
@@ -301,5 +308,111 @@ describe("Quota d'Akari (e2e)", () => {
     await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('journal unreachable', expect.any(String)));
     expect(t.akariJournal.usages.size).toBe(0);
     logged.mockRestore();
+  });
+
+  describe('fenêtres day et month (calendaires, en UTC)', () => {
+    it('en fenêtre day, annonce la remise à zéro au prochain minuit UTC, et y remet le quota à zéro', async () => {
+      t.akariRules.set('standard', { messageLimit: 2, window: 'day' });
+      const alice = person();
+      const objectiveId = await createObjective(alice);
+
+      t.clock.set('2027-01-30T22:30:00.000Z');
+      await succeededTurn(alice, objectiveId);
+      await succeededTurn(alice, objectiveId);
+
+      // Jusqu'à la dernière milliseconde de la journée UTC, le quota reste épuisé.
+      t.clock.set('2027-01-30T23:59:59.999Z');
+      expect(await quotaRefusal(alice, objectiveId)).toEqual({
+        limit: 2,
+        used: 2,
+        window: 'day',
+        resetsAt: '2027-01-31T00:00:00.000Z',
+      });
+
+      // À l'instant annoncé, la veille ne compte plus ; la journée qui commence compte dès minuit pile.
+      t.clock.set('2027-01-31T00:00:00.000Z');
+      await succeededTurn(alice, objectiveId);
+      await succeededTurn(alice, objectiveId);
+
+      // Le minuit suivant est celui du 1ᵉʳ du mois d'après.
+      expect(await quotaRefusal(alice, objectiveId)).toEqual({
+        limit: 2,
+        used: 2,
+        window: 'day',
+        resetsAt: '2027-02-01T00:00:00.000Z',
+      });
+    });
+
+    it.each([
+      {
+        month: 'février',
+        endOfPreviousMonth: '2027-01-31T23:59:59.999Z',
+        start: '2027-02-01T00:00:00.000Z',
+        end: '2027-02-28T23:59:59.999Z',
+        nextMonth: '2027-03-01T00:00:00.000Z',
+        monthAfter: '2027-04-01T00:00:00.000Z',
+      },
+      {
+        month: "décembre, au passage d'année",
+        endOfPreviousMonth: '2027-11-30T23:59:59.999Z',
+        start: '2027-12-01T00:00:00.000Z',
+        end: '2027-12-31T23:59:59.999Z',
+        nextMonth: '2028-01-01T00:00:00.000Z',
+        monthAfter: '2028-02-01T00:00:00.000Z',
+      },
+    ])(
+      'en fenêtre month, annonce la remise à zéro au 1ᵉʳ du mois suivant à minuit UTC, et y remet le quota à zéro ($month)',
+      async ({ endOfPreviousMonth, start, end, nextMonth, monthAfter }) => {
+        t.akariRules.set('standard', { messageLimit: 2, window: 'month' });
+        const alice = person();
+        const objectiveId = await createObjective(alice);
+
+        // Un tour à la dernière milliseconde du mois d'avant : il ne compte pas dans ce mois-ci.
+        t.clock.set(endOfPreviousMonth);
+        await succeededTurn(alice, objectiveId);
+
+        // Le mois compte de sa première à sa dernière milliseconde.
+        t.clock.set(start);
+        await succeededTurn(alice, objectiveId);
+        t.clock.set(end);
+        await succeededTurn(alice, objectiveId);
+        expect(await quotaRefusal(alice, objectiveId)).toEqual({
+          limit: 2,
+          used: 2,
+          window: 'month',
+          resetsAt: nextMonth,
+        });
+
+        // À l'instant annoncé, le mois écoulé ne compte plus.
+        t.clock.set(nextMonth);
+        await succeededTurn(alice, objectiveId);
+        await succeededTurn(alice, objectiveId);
+        expect(await quotaRefusal(alice, objectiveId)).toEqual({
+          limit: 2,
+          used: 2,
+          window: 'month',
+          resetsAt: monthAfter,
+        });
+      },
+    );
+
+    it("recompte l'historique dans la nouvelle fenêtre quand une règle passe de total à day", async () => {
+      const alice = person();
+      const objectiveId = await createObjective(alice);
+
+      // Deux tours la veille (jusqu'à la dernière milliseconde), un tour aujourd'hui, à minuit UTC pile.
+      t.clock.set('2027-01-14T23:59:59.999Z');
+      await succeededTurn(alice, objectiveId);
+      await succeededTurn(alice, objectiveId);
+      t.clock.set('2027-01-15T00:00:00.000Z');
+      await succeededTurn(alice, objectiveId);
+      await expectQuotaExceeded(alice, objectiveId, 3);
+
+      // La règle passe « par jour » : des trois tours déjà enregistrés, seul celui d'aujourd'hui compte.
+      t.akariRules.set('standard', { messageLimit: 2, window: 'day' });
+      await succeededTurn(alice, objectiveId);
+
+      expect(await quotaRefusal(alice, objectiveId)).toMatchObject({ limit: 2, used: 2, window: 'day' });
+    });
   });
 });
