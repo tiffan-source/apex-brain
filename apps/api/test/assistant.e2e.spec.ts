@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AIProviderError } from '@org/ai';
+import type { BusEvent } from '@org/event-bus';
 import { conversationResponseSchema } from '../src/conversation/conversation.schemas';
 import { workflowStateResponseSchema } from '../src/assistant/assistant.schemas';
 import type { TestApp } from './support/test-app';
@@ -171,9 +173,11 @@ describe('Conversation et assistant (e2e)', () => {
       step: 'SendingPromptToAI',
       at: expect.any(String),
     });
-    // Journalisée en une seule entrée, avec son détail : plus de ligne « undefined » à sa suite.
-    expect(logged).toHaveBeenCalledWith(
-      `Workflow ${objectiveId}: AI_PROVIDER_FAILURE during SendingPromptToAI: quota`,
+    // Journalisée par le handler des pannes, en une seule entrée, avec son détail.
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith(
+        `Workflow ${objectiveId}: AI_PROVIDER_FAILURE during SendingPromptToAI: quota`,
+      ),
     );
     logged.mockRestore();
 
@@ -182,7 +186,45 @@ describe('Conversation et assistant (e2e)', () => {
     expect(recovered.lastError).toBeNull();
   });
 
-  describe("accès à Akari selon les rôles", () => {
+  describe("les événements de l'assistant", () => {
+    it('publie une panne, puis un tour réussi : trois champs, la personne et l’objectif dans la charge', async () => {
+      // Tout ce que l'émetteur d'événements de NestJS reçoit, quel qu'en soit le type.
+      const published: BusEvent[] = [];
+      t.app.get(EventEmitter2).onAny((_type, event: BusEvent) => void published.push(event));
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      t.ai.willRespond(new AIProviderError('quota'), t.ai.text('Me revoilà.'));
+
+      await send('Bonjour');
+      const failed = await waitFor('ready');
+      await send('Tu es là ?');
+      const done = await waitFor('ready');
+      await t.settle();
+      logged.mockRestore();
+
+      expect(published).toStrictEqual([
+        {
+          id: expect.any(String),
+          type: 'ai-assistant.turn.failed',
+          payload: {
+            userId: alice.id,
+            objectiveId,
+            code: 'AI_PROVIDER_FAILURE',
+            step: 'SendingPromptToAI',
+            message: 'quota',
+            at: failed.lastError?.at,
+          },
+        },
+        {
+          id: expect.any(String),
+          type: 'ai-assistant.turn.succeeded',
+          payload: { userId: alice.id, objectiveId, replyMessageId: done.lastRegisteredMessage?.id },
+        },
+      ]);
+      expect(new Set(published.map(({ id }) => id)).size).toBe(published.length);
+    });
+  });
+
+  describe('accès à Akari selon les rôles', () => {
     it('ouvre l’envoi à standard, premium et admin', async () => {
       for (const roles of [['standard'], ['premium'], ['admin']] as const) {
         const who = t.signIn(`${roles[0]}@apex.test`, roles);

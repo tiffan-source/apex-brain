@@ -3,7 +3,13 @@ import { Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { InteractiveAIProvider } from '@org/ai';
 import { ScriptedAIProvider } from '@org/ai/testing';
-import { InMemoryWorkflowStateRepository, IWorkflowStateRepository } from '@org/ai-assistant';
+import { AkariRuleSource, AkariUsageJournal, Clock } from '@org/akari-access';
+import {
+  ControllableClock,
+  InMemoryAkariRuleSource,
+  InMemoryAkariUsageJournal,
+} from '@org/akari-access/testing';
+import { SendMessageToAIWorkflow } from '@org/ai-assistant';
 import { AuthProvider } from '@org/auth';
 import { InMemoryAuthProvider } from '@org/auth/testing';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
@@ -14,6 +20,7 @@ import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
 import type { Role } from '@org/user';
+import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import request from 'supertest';
 import { PORTS } from '../../src/adapters/ports';
 import { AppModule } from '../../src/app.module';
@@ -39,7 +46,7 @@ export const TEST_ENVIRONMENT = {
 class InMemoryAdaptersModule {}
 
 /**
- * L'application complète (modules, gardes, validation, filtre d'erreurs, configuration HTTP),
+ * L'application complète (modules, gardes, validation, filtre d'erreurs, configuration HTTP, événements),
  * branchée sur des doublures en mémoire à la place de Supabase, Gemini et Firestore. `modules`
  * ajoute des modules propres à un test (des routes qui n'existent que pour lui).
  */
@@ -51,7 +58,10 @@ export async function createTestApp(
   const chat = createInMemoryChatInfrastructure();
   const auth = new InMemoryAuthProvider();
   const ai = new ScriptedAIProvider();
-  const workflowStates = new InMemoryWorkflowStateRepository();
+  const workflowStates = new InMemoryWorkflowStateStore();
+  const akariRules = new InMemoryAkariRuleSource();
+  const akariJournal = new InMemoryAkariUsageJournal();
+  const clock = new ControllableClock();
 
   // Comme le trigger de la base : chaque objectif principal reçoit sa conversation.
   objectives.db.onObjectiveCreated((row) => {
@@ -72,7 +82,10 @@ export async function createTestApp(
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },
       { provide: AddMessageCommand, useValue: chat.addMessageCommand },
       { provide: InteractiveAIProvider, useValue: ai },
-      { provide: IWorkflowStateRepository, useValue: workflowStates },
+      { provide: WorkflowStateStore, useValue: workflowStates },
+      { provide: AkariRuleSource, useValue: akariRules },
+      { provide: AkariUsageJournal, useValue: akariJournal },
+      { provide: Clock, useValue: clock },
     ],
     exports: [...PORTS],
   };
@@ -89,6 +102,13 @@ export async function createTestApp(
   const http = () => request(app.getHttpServer());
 
   /**
+   * Attendre que l'assistant ait sauvegardé ses transitions et publié leurs événements. Ce que les
+   * handlers en font ensuite (compter un tour, journaliser une panne) n'est pas attendu ici : un test
+   * attend l'effet qu'il vérifie (`vi.waitFor`).
+   */
+  const settle = () => app.get(SendMessageToAIWorkflow).idle();
+
+  /**
    * Créer une personne et rendre de quoi appeler l'API en son nom. Sans `roles`, elle a `standard`
    * comme tout nouveau compte ; `[]` donne un compte sans rôle.
    */
@@ -99,7 +119,21 @@ export async function createTestApp(
     return { id, accessToken, authorization: `Bearer ${accessToken}` };
   };
 
-  return { app, http, signIn, objectives, chat, auth, ai, workflowStates, close: () => app.close() };
+  return {
+    app,
+    http,
+    signIn,
+    objectives,
+    chat,
+    auth,
+    ai,
+    workflowStates,
+    akariRules,
+    akariJournal,
+    clock,
+    settle,
+    close: () => app.close(),
+  };
 }
 
 export type TestApp = Awaited<ReturnType<typeof createTestApp>>;

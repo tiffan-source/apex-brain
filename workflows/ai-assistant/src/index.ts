@@ -1,7 +1,7 @@
 export * from './lib/workflow/send-message-to-ai.workflow';
+export * from './lib/events/assistant-events';
 export * from './lib/workflow/workflow-state.view';
 export * from './lib/workflow/actors.protocols';
-export * from './lib/workflow/machine';
 export * from './lib/model/workflow.model';
 export * from './lib/errors/workflow-busy.error';
 export * from './lib/errors/no-pending-permission.error';
@@ -14,4 +14,3 @@ export * from './lib/tools/tool-registry';
 export * from './lib/tools/get-objective-tree.tool';
 export * from './lib/tools/create-sub-objective.tool';
 export * from './lib/tools/create-task.tool';
-export * from './lib/persistence/in-memory-workflow-state.repository';

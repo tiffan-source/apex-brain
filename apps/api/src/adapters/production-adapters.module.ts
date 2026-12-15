@@ -1,11 +1,18 @@
 import type { DynamicModule, Provider } from '@nestjs/common';
 import { Module } from '@nestjs/common';
 import { InteractiveAIProvider } from '@org/ai';
-import { IWorkflowStateRepository, InMemoryWorkflowStateRepository } from '@org/ai-assistant';
+import {
+  AkariRuleSource,
+  AkariUsageJournal,
+  Clock,
+  InMemoryAkariRuleSource,
+  InMemoryAkariUsageJournal,
+  SystemClock,
+} from '@org/akari-access';
 import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
-import { FirebaseClientDataAccess, FirebaseWorkflowStateRepository } from '@org/firebase';
+import { FirebaseClientDataAccess, FirebaseWorkflowStateStore } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
@@ -18,6 +25,7 @@ import {
   SupabaseObjectiveRepository,
   SupabaseTaskRepository,
 } from '@org/supabase';
+import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
 import { PORTS } from './ports';
 
@@ -64,11 +72,11 @@ export class ProductionAdaptersModule {
             }),
         },
         {
-          provide: IWorkflowStateRepository,
+          provide: WorkflowStateStore,
           useFactory: () =>
             environment.WORKFLOW_STATE_STORE === 'memory'
-              ? new InMemoryWorkflowStateRepository()
-              : new FirebaseWorkflowStateRepository(
+              ? new InMemoryWorkflowStateStore()
+              : new FirebaseWorkflowStateStore(
                   new FirebaseClientDataAccess({
                     projectId: environment.FIREBASE_PROJECT_ID as string,
                     clientEmail: environment.FIREBASE_CLIENT_EMAIL,
@@ -77,6 +85,10 @@ export class ProductionAdaptersModule {
                   }),
                 ),
         },
+        { provide: Clock, useFactory: () => new SystemClock() },
+        // En mémoire jusqu'aux adaptateurs Firestore (issue #13) : le journal est perdu au redémarrage.
+        { provide: AkariRuleSource, useFactory: () => new InMemoryAkariRuleSource() },
+        { provide: AkariUsageJournal, useFactory: () => new InMemoryAkariUsageJournal() },
       ],
       exports: [...PORTS],
     };

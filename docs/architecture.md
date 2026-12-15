@@ -16,6 +16,7 @@ l'application NestJS `apps/api`.
 │   contrôleurs ── schémas zod (contrat HTTP) ── gardes ── filtre      │
 │   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles)        │
 │   modules métier : assemblent cas d'usage et workflow sur les ports  │
+│   handlers d'événements (@OnEvent) : ce qu'un workflow publie        │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
 └──────────────────────────────────────────────────────────────────────┘
      │ connexion, rôles    │ cas d'usage, queries   │ workflow
@@ -24,10 +25,10 @@ l'application NestJS `apps/api`.
 │ libs/user  auth  │  │ libs/objective   │◄─│ workflows/ai-assistant   │
 │ (type:identity)  │  │ chat  ai         │  │ (type:workflow)          │
 │ la personne,     │  │ (type:domain)    │  │ machine XState, outils,  │
-│ ses rôles, la    │  │ ne voit que l'id │  │ acteurs                  │
-│ connexion        │  │ du propriétaire  │  │                          │
+│ ses rôles, la    │  │ ne voit que l'id │  │ acteurs ; hébergé par    │
+│ connexion        │  │ du propriétaire  │  │ workflows/runtime        │
 └──────────────────┘  └──────────────────┘  └──────────────────────────┘
-     ▲                     ▲                        ▲ IWorkflowStateRepository
+     ▲                     ▲                        ▲ WorkflowStateStore
      │ AuthProvider        │ ports du domaine       │
 ┌──────────────────────────────────────────────────────────────────────┐
 │ libs/supabase   libs/gemini   libs/firebase   (type:infra)           │
@@ -43,14 +44,16 @@ l'application NestJS `apps/api`.
 |---|---|---|---|
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
 | `type:domain` | `objective`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
-| `type:identity` | `user`, `auth` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
-| `type:workflow` | `ai-assistant` | `type:domain`, `type:kernel` | l'identité, l'infrastructure, NestJS |
-| `type:infra` | `supabase`, `gemini`, `firebase` | `type:domain`, `type:identity`, `type:workflow`, `type:kernel` | — |
+| `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
+| `type:runtime` | `workflow-runtime`, `event-bus` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
+| `type:workflow` | `ai-assistant` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
+| `type:infra` | `supabase`, `gemini`, `firebase` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
 Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du propriétaire
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
-([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse.
+([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
+(les droits Akari de chaque rôle) aussi.
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -63,7 +66,10 @@ domaine, rien hors du dossier `bff/` ne les lit.
   un geste nommé (`RenameObjective`, `CompleteTask`…), jamais une modification générique ; il rend
   l'entité créée ou modifiée ([ADR 0006](./adr/0006-commandes-et-bff.md)). Ils rendent un
   `Result<T>` construit par `runWithResult` ; seules les erreurs du domaine listées deviennent
-  des échecs structurés, le reste devient `UNKNOWN_ERROR`.
+  des échecs structurés, le reste devient `UNKNOWN_ERROR`. Les cas d'usage sont **réservés au
+  métier**, aux gestes des personnes qui utilisent Apex : un mécanisme du système qui contrôle ou
+  compte ce qu'elles font (droits, quotas, journal d'usage) n'en a pas. Il expose un service et des
+  ports, et rend ses refus comme des décisions, pas comme des erreurs (`libs/akari-access`).
 - **Lectures BFF** : `libs/<domaine>/src/lib/bff/*.query.ts`, exportées par `src/bff.ts`
   (`@org/<domaine>/bff`). Des ports pour les clients web et mobile, sans cas d'usage ni logique
   métier, implémentés directement par l'infrastructure et exposés sous `/v2/bff` (tag `bff`).
@@ -74,11 +80,58 @@ domaine, rien hors du dossier `bff/` ne les lit.
 - **Rôles** : `Role`, `parseRoles` et `hasAnyRole` dans `libs/user` ; lus par l'adaptateur
   Supabase dans `app_metadata.roles` ; vérifiés par `RolesGuard` sur les routes marquées
   `@Roles([...])` ([ADR 0008](./adr/0008-roles.md)).
+- **Quota d'Akari** : `libs/akari-access`, un service du système (`AkariAccess`) et ses ports
+  (`AkariRuleSource` pour les règles des rôles, `AkariUsageJournal` pour le journal des tours
+  réussis, `Clock`). Toute la logique tient dans `AkariAccess`, sans dossier `models/` ; chaque port
+  porte dans son fichier les formes qu'il échange. `AkariAccess.check` décide dans
+  `AkariQuotaGuard`, sur l'envoi d'un message ; `AkariAccess.record` compte un tour, appelé par le
+  handler de `ai-assistant.turn.succeeded` (`AssistantEventHandlers`). Le workflow ne connaît ni
+  rôles ni quotas.
 - **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`.
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
-  [PRD](./features/send-message-to-ai-prd.md)).
+  [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
+  (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner
+  se lit dans cette classe : ses dépendances, reçues à la construction (les acteurs de sa machine,
+  où garder l'état, où publier) ; sa machine et son runtime, qu'il bâtit lui-même (`buildRuntime`) ;
+  ses gestes et leurs règles, dont l'appartenance : à chaque requête, la conversation de l'objectif
+  doit être celle de la personne ; ses événements : il fait des faits que sa machine annonce les
+  événements de l'assistant, typés, et les publie lui-même par `EventPublisher` (ils sont déclarés
+  dans `events/assistant-events.ts`).
+- **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
+  Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
+  sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,
+  `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il ne sait ni à qui appartient
+  une instance, ni ce que deviennent les faits que la machine annonce (`emit`) : seul à écouter les
+  acteurs, il les remet au workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui
+  les a produits. Il ne publie rien. La lib porte aussi `ApplicationWorkflow`, la classe mère des
+  workflows : chacun y bâtit son runtime (`buildRuntime`), l'API n'en construit jamais.
+- **Événements** ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) :
+  - *Publier* : `libs/event-bus` ne porte que le contrat, `EventPublisher.publish(event)`, et
+    l'enveloppe `BusEvent`, trois champs (`id`, `type`, `payload`). Chaque workflow déclare ses
+    événements avec leur nom (`ai-assistant.turn.succeeded`) et leur charge, qui dit de qui et de
+    quoi ils parlent (`userId`, `objectiveId`). Qui publie ne sait ni qui consomme, ni comment
+    l'événement est transporté.
+  - *Transporter* : `apps/api/src/events/` branche `EventPublisher` sur l'émetteur d'événements
+    de NestJS (`@nestjs/event-emitter`), dans le processus. C'est le seul endroit qui choisit le
+    transport.
+  - *Consommer* : l'API déclare ses handlers avec `@OnEvent`, comme un contrôleur déclare ses
+    routes (`apps/api/src/assistant/assistant.event-handlers.ts` : le comptage d'usage d'Akari, la
+    notification du client, la journalisation des pannes de tour). NestJS les branche au
+    démarrage ; un handler confie le travail à un service, et son erreur est journalisée sans
+    atteindre le workflow.
+  - *Prévenir les clients* : le flux SSE (`assistant-event-stream.ts`) est un autre mécanisme. Les
+    clients s'y abonnent, objectif par objectif ; il leur porte les notifications que l'application
+    lui adresse, filtrées par personne et par objectif (RxJS). Un handler décide de ce qu'un
+    événement donne à voir : pour un tour réussi, l'id de la réponse ; pour une panne, rien.
+    L'état n'y passe pas, il se lit par `GET …/assistant`.
+  - Au plus une fois, et dans un seul processus : un événement se perd si le serveur tombe entre la
+    sauvegarde et la publication, et une autre instance de l'API ne le recevrait pas.
+- **Arrêt** : les flux SSE se terminent avant que le serveur HTTP ne ferme ses connexions
+  (`beforeApplicationShutdown`), le runtime termine ses sauvegardes et la remise des faits (que le
+  workflow publie), puis NestJS retire les handlers, en dernier.
 - **Racine de composition** : `apps/api/src/adapters/production-adapters.module.ts` (ports →
-  adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports).
+  adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports ; pour un
+  workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`).
 - **Contrat HTTP** : `apps/api/src/<contexte>/*.schemas.ts` (zod) ; les mêmes schémas valident
   les requêtes, documentent l'API (OpenAPI) et vérifient les réponses dans les tests e2e.
 
@@ -103,6 +156,45 @@ domaine, rien hors du dossier `bff/` ne les lit.
 6. **Test e2e** : `apps/api/test/<contexte>.e2e.spec.ts`, y compris l'isolation entre deux personnes.
 7. **Contrat** : mettre à jour [`api.md`](./api.md).
 
+## Écrire un workflow, de bout en bout
+
+Un workflow est une classe qui étend `ApplicationWorkflow` (`@org/workflow-runtime`,
+[ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)). Tout ce qui le fait
+fonctionner se lit dans cette classe ; l'API ne fait que la construire.
+
+1. **Machine** : la machine XState dans `workflows/<nom>/src/lib/workflow/machine.ts` (lib taguée
+   `type:workflow`), munie de ses ports, des classes abstraites (`actors.protocols.ts`). Elle
+   annonce ses faits avec `emit`, sans savoir qui écoute.
+2. **Workflow** : une classe `…Workflow extends ApplicationWorkflow<SaMachine>`.
+   - Ses dépendances tiennent dans un type (`…WorkflowDependencies`) : les ports de sa machine, où
+     garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`), les options de son
+     runtime. Le constructeur de la classe mère les reçoit et les garde dans `this.deps` : la
+     classe du workflow n'a ni constructeur ni champs à elle.
+   - `buildRuntime()`, imposée par la classe mère, bâtit sa machine et rend son `WorkflowRuntime` :
+     sa définition (son nom, sa machine, `isResting`, `recover`, `onAnnouncement`), son stockage,
+     ses options. Le constructeur de la classe mère l'appelle : le runtime existe dès que le
+     workflow est construit. Elle ne lit donc que `this.deps`, et garde la machine dans une
+     variable locale.
+   - Ses gestes (`sendMessage`…) demandent leur instance à `this.runtime`
+     (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`. Ils vérifient
+     d'abord à qui est l'instance : le runtime ne le sait pas.
+   - Ses événements : `onAnnouncement` reçoit les faits de la machine ; le workflow en fait ses
+     événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce qu'il faut
+     pour les comprendre : la personne, l'objectif), et les publie par `EventPublisher`. Ils sont
+     déclarés dans `events/`.
+3. **Tests** : à côté du workflow, avec `InMemoryWorkflowStateStore`, un `EventPublisher` qui garde
+   ce qu'il reçoit, et les doublures des domaines (voir `workflow.harness.ts`).
+4. **Composition** : un seul provider dans le module du contexte (`useFactory` →
+   `new …Workflow({ … })`), qui lui doit son cycle de vie : `evictIdle()` régulièrement,
+   `shutdown()` à l'arrêt (voir `AssistantModule`). Ni machine, ni définition, ni runtime ne se
+   câblent dans l'API.
+5. **Réactions** : ce que l'API fait des événements du workflow, dans des handlers `@OnEvent` qui
+   confient le travail à un service (`assistant.event-handlers.ts`), jamais par un rappel dans la
+   machine. Ce qu'un client doit en apprendre, un handler le décide et l'adresse au flux SSE.
+
+Deux exemples : `CounterWorkflow`, le plus petit possible
+(`workflows/runtime/src/lib/application-workflow.spec.ts`), et `SendMessageToAIWorkflow`.
+
 ## Les tests
 
 | Niveau | Où | Ce qu'ils remplacent | Commande |
@@ -114,4 +206,6 @@ domaine, rien hors du dossier `bff/` ne les lit.
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 refus d'écraser la ligne d'un autre, un même id deux fois dans une écriture refusé comme par
 Postgres, ordre de création) : un cas d'usage qui passe ses tests unitaires se comporte de la
-même façon sur Supabase. Les tests d'intégration le vérifient.
+même façon sur Supabase. Les tests d'intégration le vérifient. Les événements, eux, ne sont pas
+doublés : les tests e2e passent par l'émetteur de NestJS et les vrais handlers, et attendent l'effet
+qu'ils vérifient (`vi.waitFor`), puisque la publication n'attend pas ses consommateurs.
