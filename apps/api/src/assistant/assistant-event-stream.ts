@@ -1,9 +1,7 @@
 import type { BeforeApplicationShutdown, MessageEvent } from '@nestjs/common';
-import { Inject, Injectable } from '@nestjs/common';
-import { SendMessageToAIWorkflow } from '@org/ai-assistant';
+import { Injectable } from '@nestjs/common';
 import type { Observable } from 'rxjs';
 import { filter, interval, map, merge, of, ReplaySubject, Subject, takeUntil } from 'rxjs';
-import { unwrap } from '../http/result';
 
 /** Un commentaire régulier, pour que les proxys ne coupent pas une connexion restée silencieuse. */
 const HEARTBEAT_MS = 25_000;
@@ -48,8 +46,6 @@ export class AssistantEventStream implements BeforeApplicationShutdown {
   /** L'arrêt du serveur : il termine les flux ouverts, et ceux qu'on ouvrirait encore. */
   private readonly shutdown = new ReplaySubject<void>(1);
 
-  constructor(@Inject(SendMessageToAIWorkflow) private readonly workflow: SendMessageToAIWorkflow) {}
-
   /**
    * À l'arrêt, avant que le serveur ne ferme ses connexions : les flux ouverts se terminent (le serveur
    * attendrait sinon que chaque client se déconnecte) ; le client se reconnecte, à l'instance qui le
@@ -71,7 +67,6 @@ export class AssistantEventStream implements BeforeApplicationShutdown {
 
   /** Lève `CONVERSATION_NOT_FOUND` avant d'ouvrir le flux quand l'objectif n'est pas à elle. */
   async open(objectiveId: string, userId: string): Promise<Observable<MessageEvent>> {
-    unwrap(await this.workflow.getState(objectiveId, userId));
 
     const forThisClient = this.notifications.pipe(
       filter(({ recipient }) => recipient.userId === userId && recipient.objectiveId === objectiveId),

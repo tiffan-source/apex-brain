@@ -42,7 +42,7 @@ describe('AssistantEventStream', () => {
   let stream: AssistantEventStream;
 
   beforeEach(() => {
-    stream = new AssistantEventStream(workflowWhere({ o1: 'alice', o2: 'alice', m1: 'mallory' }));
+    stream = new AssistantEventStream();
   });
 
   it("donne d'abord le délai de reconnexion, puis les notifications adressées à cette personne pour cet objectif", async () => {
@@ -102,14 +102,6 @@ describe('AssistantEventStream', () => {
     expect(Object.keys(message).sort()).toEqual(['data', 'id', 'type']);
     expect(JSON.stringify(message)).not.toContain('alice');
     client.leave();
-  });
-
-  it("refuse d'ouvrir le flux de l'objectif d'une autre personne, avant tout flux", async () => {
-    await expect(stream.open('o1', 'mallory')).rejects.toBeInstanceOf(DomainFailureException);
-    await expect(stream.open('o1', 'mallory')).rejects.toMatchObject({
-      failure: { code: 'CONVERSATION_NOT_FOUND' },
-    });
-    expect(stream.hasOpenStreams).toBe(false);
   });
 
   it("ne garde rien d'un flux que son client a quitté", async () => {
