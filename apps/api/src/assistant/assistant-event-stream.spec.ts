@@ -1,19 +1,7 @@
 import type { MessageEvent } from '@nestjs/common';
-import type { SendMessageToAIWorkflow } from '@org/ai-assistant';
-import { failure, success } from '@org/chore';
 import type { Observable } from 'rxjs';
-import { DomainFailureException } from '../http/api-error';
 import type { AssistantNotification } from './assistant-event-stream';
 import { AssistantEventStream } from './assistant-event-stream';
-
-/** Le workflow, réduit à ce que le flux lui demande : cet objectif est-il à cette personne ? */
-const workflowWhere = (owners: Record<string, string>) =>
-  ({
-    getState: async (objectiveId: string, userId: string) =>
-      owners[objectiveId] === userId
-        ? success({ objectiveId })
-        : failure('CONVERSATION_NOT_FOUND', `No conversation found for reference ${objectiveId}`),
-  }) as unknown as SendMessageToAIWorkflow;
 
 const replied = (id: string): AssistantNotification => ({
   type: 'turn.succeeded',
@@ -46,7 +34,7 @@ describe('AssistantEventStream', () => {
   });
 
   it("donne d'abord le délai de reconnexion, puis les notifications adressées à cette personne pour cet objectif", async () => {
-    const client = follow(await stream.open('o1', 'alice'));
+    const client = follow(stream.open('o1', 'alice'));
 
     stream.notify({ userId: 'alice', objectiveId: 'o1' }, replied('1'));
     stream.notify({ userId: 'alice', objectiveId: 'o1' }, replied('2'));
@@ -60,7 +48,7 @@ describe('AssistantEventStream', () => {
   });
 
   it("ne remet pas la notification d'une autre personne, même adressée pour le même objectif", async () => {
-    const client = follow(await stream.open('o1', 'alice'));
+    const client = follow(stream.open('o1', 'alice'));
 
     stream.notify({ userId: 'mallory', objectiveId: 'o1' }, replied('1'));
 
@@ -69,7 +57,7 @@ describe('AssistantEventStream', () => {
   });
 
   it("ne remet pas la notification d'un autre objectif, même adressée à la même personne", async () => {
-    const client = follow(await stream.open('o1', 'alice'));
+    const client = follow(stream.open('o1', 'alice'));
 
     stream.notify({ userId: 'alice', objectiveId: 'o2' }, replied('1'));
 
@@ -78,10 +66,10 @@ describe('AssistantEventStream', () => {
   });
 
   it('remet à chaque flux ouvert les siennes, et à tous ceux de la même personne sur le même objectif', async () => {
-    const phone = follow(await stream.open('o1', 'alice'));
-    const laptop = follow(await stream.open('o1', 'alice'));
-    const other = follow(await stream.open('o2', 'alice'));
-    const mallory = follow(await stream.open('m1', 'mallory'));
+    const phone = follow(stream.open('o1', 'alice'));
+    const laptop = follow(stream.open('o1', 'alice'));
+    const other = follow(stream.open('o2', 'alice'));
+    const mallory = follow(stream.open('m1', 'mallory'));
 
     stream.notify({ userId: 'alice', objectiveId: 'o1' }, replied('1'));
     stream.notify({ userId: 'mallory', objectiveId: 'm1' }, replied('2'));
@@ -94,7 +82,7 @@ describe('AssistantEventStream', () => {
   });
 
   it("ne transmet au client que le nom, l'id et les données de la notification", async () => {
-    const client = follow(await stream.open('o1', 'alice'));
+    const client = follow(stream.open('o1', 'alice'));
 
     stream.notify({ userId: 'alice', objectiveId: 'o1' }, replied('1'));
 
@@ -105,7 +93,7 @@ describe('AssistantEventStream', () => {
   });
 
   it("ne garde rien d'un flux que son client a quitté", async () => {
-    const client = follow(await stream.open('o1', 'alice'));
+    const client = follow(stream.open('o1', 'alice'));
     expect(stream.hasOpenStreams).toBe(true);
 
     client.leave();
@@ -114,14 +102,14 @@ describe('AssistantEventStream', () => {
   });
 
   it("termine les flux ouverts à l'arrêt du serveur, et ceux qu'on ouvrirait encore", async () => {
-    const client = follow(await stream.open('o1', 'alice'));
+    const client = follow(stream.open('o1', 'alice'));
 
     stream.beforeApplicationShutdown();
 
     expect(client.isCompleted()).toBe(true);
     expect(stream.hasOpenStreams).toBe(false);
 
-    const late = follow(await stream.open('o1', 'alice'));
+    const late = follow(stream.open('o1', 'alice'));
     expect(late.isCompleted()).toBe(true);
     expect(late.received).toEqual([]);
   });
@@ -129,7 +117,7 @@ describe('AssistantEventStream', () => {
   it('envoie un commentaire régulier, pour que la connexion reste ouverte', async () => {
     vi.useFakeTimers();
     try {
-      const client = follow(await stream.open('o1', 'alice'));
+      const client = follow(stream.open('o1', 'alice'));
 
       await vi.advanceTimersByTimeAsync(50_000);
 

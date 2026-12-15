@@ -67,10 +67,12 @@ export class AssistantController {
       '`ping` régulier',
   })
   @ApiResponse({ status: 404, description: 'CONVERSATION_NOT_FOUND', schema: openApiErrorSchema() })
-  events(
+  async events(
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('objectiveId', { schema: idSchema }) objectiveId: string,
   ): Promise<Observable<MessageEvent>> {
+    // Avant tout flux, en JSON : `404 CONVERSATION_NOT_FOUND` si la conversation n'est pas à elle.
+    unwrap(await this.workflow.getState(objectiveId, user.id));
     return this.stream.open(objectiveId, user.id);
   }
 

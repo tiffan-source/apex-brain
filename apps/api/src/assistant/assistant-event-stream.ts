@@ -65,9 +65,11 @@ export class AssistantEventStream implements BeforeApplicationShutdown {
     this.notifications.next({ recipient, notification });
   }
 
-  /** Lève `CONVERSATION_NOT_FOUND` avant d'ouvrir le flux quand l'objectif n'est pas à elle. */
-  async open(objectiveId: string, userId: string): Promise<Observable<MessageEvent>> {
-
+  /**
+   * Ouvrir le flux d'une personne pour un objectif. Que l'objectif soit bien à elle se vérifie avant, dans
+   * la route (`AssistantController.events`) : le flux ne connaît pas le workflow.
+   */
+  open(objectiveId: string, userId: string): Observable<MessageEvent> {
     const forThisClient = this.notifications.pipe(
       filter(({ recipient }) => recipient.userId === userId && recipient.objectiveId === objectiveId),
       map(({ notification: { type, id, data } }): MessageEvent => ({ type, id, data })),
