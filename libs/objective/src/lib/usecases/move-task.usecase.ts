@@ -3,7 +3,9 @@ import { FailToSaveObjectiveError } from '../errors/fail-to-save-objective.error
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { TaskNotFoundError } from '../errors/task-not-found.error';
 import { TaskCommandOutput, toTaskCommandOutput } from '../mappers/command-output.mapper';
+import { Task } from '../models/task';
 import { ObjectiveRepository } from '../protocols/objective.repository';
+import { TaskRepository } from '../protocols/task.repository';
 
 export interface MoveTaskInput {
   taskId: string;
@@ -16,62 +18,59 @@ export interface MoveTaskInput {
  * Déplacer un pas dans son arbre : vers l'objectif principal ou une de ses étapes, à n'importe quel
  * niveau. Vers l'élément qui le porte déjà, la commande réussit sans effet. Une destination hors de
  * l'arbre est introuvable (ADR 0011) : rien ne dit à la personne si elle existe ailleurs.
+ * Seul le porteur est écrit.
  */
 export class MoveTaskUsecase {
-  constructor(private readonly repository: ObjectiveRepository) {}
+  constructor(
+    private readonly objectives: ObjectiveRepository,
+    private readonly tasks: TaskRepository,
+  ) {}
 
   execute(input: MoveTaskInput): Promise<Result<TaskCommandOutput>> {
     return runWithResult<TaskCommandOutput>(
       async () => {
         const { taskId, objectiveId, ownerId } = input;
 
-        const currentObjective = await this.repository.findObjectiveWithASpecificTaskId(taskId, ownerId);
-        const task = currentObjective?.getTaskById(taskId);
-
-        if (!currentObjective || !task) {
+        const task = await this.tasks.findById(taskId, ownerId);
+        if (!task) {
           throw new TaskNotFoundError(taskId);
         }
 
-        if (currentObjective.id === objectiveId) {
-          return toTaskCommandOutput(task, objectiveId);
+        if (task.objectiveId === objectiveId) {
+          return toTaskCommandOutput(task);
         }
 
-        const [sourceTree, targetTree] = await Promise.all([
-          this.repository.findMainObjectiveId(taskId, ownerId),
-          this.repository.findMainObjectiveId(objectiveId, ownerId),
+        const [sourceTree, targetTree, target] = await Promise.all([
+          this.objectives.findMainObjectiveId(task.objectiveId as string, ownerId),
+          this.objectives.findMainObjectiveId(objectiveId, ownerId),
+          // L'arbre d'un pas est aussi celui de son id : il faut vérifier que la destination est un
+          // objectif ou une étape.
+          this.objectives.findById(objectiveId, ownerId),
         ]);
-        const targetObjective =
-          sourceTree === targetTree ? await this.repository.findById(objectiveId, ownerId) : null;
-
-        if (!targetObjective) {
+        if (!target || sourceTree !== targetTree) {
           throw new ObjectiveNotFoundError(objectiveId);
         }
 
-        // Remonter un pas vers un ancêtre : l'arbre chargé de l'objectif d'arrivée contient déjà
-        // l'étape de départ, avec son propre exemplaire du pas. On l'en retire, sinon l'arbre
-        // enregistré porterait deux fois le même pas.
-        const holderInTarget = targetObjective.findTaskHolder(taskId);
-        holderInTarget?.removeTask(taskId);
-        currentObjective.removeTask(taskId);
-        targetObjective.addTask(task);
-
-        // `save` ne supprime aucune ligne : tant que l'objectif d'arrivée n'est pas enregistré, le pas
-        // reste rattaché à son objectif de départ. Un échec en route laisse donc un état cohérent.
-        if (!holderInTarget) {
-          await this.saveOrFail(currentObjective.id, () => this.repository.save(currentObjective, ownerId));
-        }
-        await this.saveOrFail(targetObjective.id, () => this.repository.save(targetObjective, ownerId));
-
-        return toTaskCommandOutput(task, objectiveId);
+        return toTaskCommandOutput(await this.changeHolder(taskId, objectiveId, ownerId));
       },
       [TaskNotFoundError, ObjectiveNotFoundError, FailToSaveObjectiveError],
       'Failed to move task',
     );
   }
 
-  private async saveOrFail(objectiveId: string, save: () => Promise<boolean>): Promise<void> {
-    if (!(await save())) {
+  private async changeHolder(taskId: string, objectiveId: string, ownerId: string): Promise<Task> {
+    let task: Task | null;
+    try {
+      task = await this.tasks.updateFields(taskId, { objectiveId }, ownerId);
+    } catch (error) {
+      // La destination peut avoir été effacée depuis la vérification.
+      if (error instanceof ObjectiveNotFoundError) throw error;
       throw new FailToSaveObjectiveError(objectiveId);
     }
+
+    if (!task) {
+      throw new TaskNotFoundError(taskId);
+    }
+    return task;
   }
 }

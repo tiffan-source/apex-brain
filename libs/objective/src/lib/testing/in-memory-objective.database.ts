@@ -267,12 +267,18 @@ export class InMemoryTaskRepository extends TaskRepository {
     const row = this.db.tasks.get(taskId);
     if (!row || row.ownerId !== ownerId) return null;
 
+    const { objectiveId } = changes;
+    if (objectiveId !== undefined && this.db.objectives.get(objectiveId)?.ownerId !== ownerId) {
+      throw new ObjectiveNotFoundError(objectiveId);
+    }
+
     const saved: TaskRow = {
       ...row,
       title: changes.title ?? row.title,
       importance: changes.importance ?? row.importance,
       urgency: changes.urgency ?? row.urgency,
       done: changes.done ?? row.done,
+      objectiveId: objectiveId ?? row.objectiveId,
     };
     this.db.upsertTask(saved);
     return this.db.toTask(saved);

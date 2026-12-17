@@ -28,7 +28,7 @@ describe('Commandes sur un pas', () => {
       reprioritize: new ReprioritizeTaskUsecase(taskRepository),
       complete: new CompleteTaskUsecase(taskRepository),
       reopen: new ReopenTaskUsecase(taskRepository),
-      move: new MoveTaskUsecase(objectiveRepository),
+      move: new MoveTaskUsecase(objectiveRepository, taskRepository),
     };
   };
 
@@ -176,6 +176,47 @@ describe('Commandes sur un pas', () => {
       });
       expect(db.tasks.get('t2')).toMatchObject({ objectiveId: 's2', done: true });
       expect(db.tasks.get('t1')).toMatchObject({ objectiveId: 's1', title: 'Courir' });
+    });
+
+    it('ne change que le porteur : ni les autres champs du pas, ni ses voisins', async () => {
+      const { db, move } = setup();
+      seedObjective(db, { id: 's2', ownerId: 'alice', parentId: 'o1' });
+      seedTask(db, { id: 't3', ownerId: 'alice', objectiveId: 's2', done: true });
+      seedTask(db, {
+        id: 't4',
+        ownerId: 'alice',
+        objectiveId: 's1',
+        title: 'Nager',
+        description: 'En piscine',
+        dueDate: new Date('2027-01-15T00:00:00.000Z'),
+        importance: 4,
+        urgency: 5,
+        done: true,
+      });
+      const before = structuredClone(db.tasks);
+
+      await move.execute({ taskId: 't4', objectiveId: 's2', ownerId: 'alice' });
+
+      expect(db.tasks).toEqual(before.set('t4', { ...before.get('t4')!, objectiveId: 's2' }));
+    });
+
+    it('ne trouve ni un pas effacé ni une destination effacée, et ne recrée rien', async () => {
+      const { db, move } = setup();
+      seedObjective(db, { id: 's2', ownerId: 'alice', parentId: 'o1' });
+      db.tasks.delete('t2');
+      db.objectives.delete('s2');
+
+      expect(await move.execute({ taskId: 't2', objectiveId: 'o1', ownerId: 'alice' })).toMatchObject({
+        success: false,
+        error: { code: 'TASK_NOT_FOUND' },
+      });
+      expect(await move.execute({ taskId: 't1', objectiveId: 's2', ownerId: 'alice' })).toMatchObject({
+        success: false,
+        error: { code: 'OBJECTIVE_NOT_FOUND' },
+      });
+      expect(db.tasks.has('t2')).toBe(false);
+      expect(db.objectives.has('s2')).toBe(false);
+      expect(db.tasks.get('t1')?.objectiveId).toBe('s1');
     });
 
     it('ne sort pas le pas de son arbre : autre objectif principal ou une de ses étapes', async () => {

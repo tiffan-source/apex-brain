@@ -1,7 +1,9 @@
 import { Task } from '../models/task';
 
 /** Les champs d'un pas qu'une écriture peut changer. Un champ absent reste tel qu'enregistré. */
-export type TaskChanges = Partial<Pick<Task, 'title' | 'importance' | 'urgency' | 'done'>>;
+export type TaskChanges = Partial<
+  Pick<Task, 'title' | 'importance' | 'urgency' | 'done' | 'objectiveId'>
+>;
 
 /**
  * Port de persistance des pas, filtré par propriétaire comme `ObjectiveRepository`.
@@ -19,6 +21,8 @@ export abstract class TaskRepository {
   /**
    * N'écrit que les champs reçus, et rend le pas tel qu'il est enregistré ensuite. `null` si le pas
    * est introuvable pour ce propriétaire (rien n'est créé) ; une panne lève une erreur.
+   * Un nouveau porteur (`objectiveId`) qui n'est pas un objectif ou une étape de ce propriétaire
+   * lève `ObjectiveNotFoundError`, sans rien écrire.
    */
   abstract updateFields(taskId: string, changes: TaskChanges, ownerId: string): Promise<Task | null>;
 
