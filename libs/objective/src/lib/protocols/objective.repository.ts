@@ -13,6 +13,14 @@ export abstract class ObjectiveRepository {
    */
   abstract save(objective: Objective, ownerId: string): Promise<boolean>;
 
+  /**
+   * Insérer un objectif principal, ou une étape sous son `parentId` : une seule ligne, sans les pas
+   * ni les étapes que porterait l'entité donnée. Rend l'élément tel qu'il est enregistré.
+   * Lève `ObjectiveNotFoundError` si le porteur n'existe pas (ou plus) pour ce propriétaire,
+   * `FailToSaveObjectiveError` si l'écriture n'aboutit pas.
+   */
+  abstract insert(objective: Objective, ownerId: string): Promise<Objective>;
+
   /** Charger l'objectif avec tout son sous-arbre (étapes et pas). */
   abstract findById(id: string, ownerId: string): Promise<Objective | null>;
 

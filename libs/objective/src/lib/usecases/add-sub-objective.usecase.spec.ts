@@ -47,6 +47,28 @@ describe('AddSubObjectiveUsecase', () => {
     expect(db.objectives.get('s1')?.parentId).toBe('o1');
   });
 
+  it('ne touche ni au porteur ni aux voisins', async () => {
+    const { db, usecase } = setup();
+    seedObjective(db, { id: 's1', ownerId: 'alice', parentId: 'o1' });
+    const before = structuredClone([...db.objectives.values(), ...db.tasks.values()]);
+
+    await usecase.execute({ parentObjectiveId: 'o1', title: 'Préparer le corps', ownerId: 'alice' });
+
+    expect([db.objectives.get('o1'), db.objectives.get('s1'), ...db.tasks.values()]).toEqual(before);
+  });
+
+  it('ne trouve pas un porteur effacé ou inconnu, et ne crée rien', async () => {
+    const { db, usecase } = setup();
+    db.deleteObjective('o1');
+
+    for (const parentObjectiveId of ['o1', 'absent']) {
+      const result = await usecase.execute({ parentObjectiveId, title: 'Étape', ownerId: 'alice' });
+
+      expect(result).toMatchObject({ success: false, error: { code: 'OBJECTIVE_NOT_FOUND' } });
+    }
+    expect(db.objectives.size).toBe(0);
+  });
+
   it("ne trouve pas l'objectif d'une autre personne", async () => {
     const { db, usecase } = setup();
 

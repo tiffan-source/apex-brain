@@ -80,9 +80,9 @@ const onPort = <T, P>(
     },
     {
       provide: AddTaskToObjectiveUsecase,
-      useFactory: (repository: ObjectiveRepository, ids: IdGenerator) =>
+      useFactory: (repository: TaskRepository, ids: IdGenerator) =>
         new AddTaskToObjectiveUsecase(repository, ids),
-      inject: [ObjectiveRepository, IdGenerator],
+      inject: [TaskRepository, IdGenerator],
     },
     {
       provide: DeleteObjectiveUsecase,

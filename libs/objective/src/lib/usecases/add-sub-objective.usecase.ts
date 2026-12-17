@@ -23,25 +23,10 @@ export class AddSubObjectiveUsecase {
   async execute(input: AddSubObjectiveInput): Promise<Result<AddSubObjectiveOutput>> {
     return runWithResult<AddSubObjectiveOutput>(
       async () => {
-        const parentObjective = await this.objectiveRepository.findById(
-          input.parentObjectiveId,
-          input.ownerId,
-        );
-
-        if (!parentObjective) {
-          throw new ObjectiveNotFoundError(input.parentObjectiveId);
-        }
-
         const subObjective = new Objective(this.idGenerator.generateId(), input.title);
-        parentObjective.addSubObjective(subObjective);
+        subObjective.setParentId(input.parentObjectiveId);
 
-        const saved = await this.objectiveRepository.save(parentObjective, input.ownerId);
-
-        if (!saved) {
-          throw new FailToSaveObjectiveError(parentObjective.id);
-        }
-
-        return toObjectiveCommandOutput(subObjective);
+        return toObjectiveCommandOutput(await this.objectiveRepository.insert(subObjective, input.ownerId));
       },
       [ObjectiveNotFoundError, FailToSaveObjectiveError],
       'Failed to add sub-objective',

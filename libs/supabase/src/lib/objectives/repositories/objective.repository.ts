@@ -2,6 +2,7 @@ import { Objective, ObjectiveRepository } from '@org/objective';
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { ObjectiveMapper } from '../mapper/objective.mapper';
 import { TaskMapper, TaskRow } from '../mapper/task.mapper';
+import { insertError, requireOwnedHolder } from './insert-under-holder';
 
 export class SupabaseObjectiveRepository implements ObjectiveRepository {
   constructor(private readonly supabaseClient: SupabaseClientDataAccess) {}
@@ -83,6 +84,25 @@ export class SupabaseObjectiveRepository implements ObjectiveRepository {
       console.error("Erreur lors de la sauvegarde de l'objectif:", error);
       return false;
     }
+  }
+
+  async insert(objective: Objective, ownerId: string): Promise<Objective> {
+    const { parentId } = objective;
+    if (parentId) {
+      await requireOwnedHolder(this.supabaseClient, parentId, ownerId);
+    }
+
+    const { data, error } = await this.db
+      .from('objectives')
+      .insert(ObjectiveMapper.toPersistence(objective, ownerId))
+      .select()
+      .single();
+
+    if (error) {
+      throw insertError(error, 'objectives_parent_id_fkey', parentId ?? objective.id);
+    }
+
+    return ObjectiveMapper.fromRowToObjective(data);
   }
 
   async findById(id: string, ownerId: string): Promise<Objective | null> {

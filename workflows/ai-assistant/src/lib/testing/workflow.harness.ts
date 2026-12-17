@@ -48,6 +48,7 @@ export function createWorkflowHarness(options: WorkflowRuntimeOptions = {}) {
 
   const objectiveService = new ObjectiveInternalService(
     objectives.objectiveRepository,
+    objectives.taskRepository,
     new SequentialIdGenerator('created'),
   );
   const toolRegistry = new ToolRegistry([

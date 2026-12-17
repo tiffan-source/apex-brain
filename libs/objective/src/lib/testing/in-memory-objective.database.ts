@@ -4,6 +4,8 @@ import {
   GetObjectiveTreeOutput,
   GetObjectiveTreeQuery,
 } from '../bff/get-objective-tree.query';
+import { FailToSaveObjectiveError } from '../errors/fail-to-save-objective.error';
+import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { Objective } from '../models/objective';
 import { Task } from '../models/task';
 import { ObjectiveRepository } from '../protocols/objective.repository';
@@ -151,6 +153,19 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
     return true;
   }
 
+  async insert(objective: Objective, ownerId: string): Promise<Objective> {
+    const parentId = objective.parentId ?? null;
+    if (parentId && this.db.objectives.get(parentId)?.ownerId !== ownerId) {
+      throw new ObjectiveNotFoundError(parentId);
+    }
+    if (this.db.failWrites || this.db.objectives.has(objective.id)) {
+      throw new FailToSaveObjectiveError(objective.id);
+    }
+
+    this.db.upsertObjective(toObjectiveRow(objective, ownerId));
+    return this.db.toObjective(this.db.objectives.get(objective.id) as ObjectiveRow);
+  }
+
   async findById(id: string, ownerId: string): Promise<Objective | null> {
     const rows = this.db.objectivesOf(ownerId);
     if (!rows.some((row) => row.id === id)) return null;
@@ -201,6 +216,18 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
 export class InMemoryTaskRepository extends TaskRepository {
   constructor(private readonly db: InMemoryObjectiveDatabase) {
     super();
+  }
+
+  async insert(task: Task, objectiveId: string, ownerId: string): Promise<Task> {
+    if (this.db.objectives.get(objectiveId)?.ownerId !== ownerId) {
+      throw new ObjectiveNotFoundError(objectiveId);
+    }
+    if (this.db.failWrites || this.db.tasks.has(task.id)) {
+      throw new FailToSaveObjectiveError(objectiveId);
+    }
+
+    this.db.upsertTask(toTaskRow(task, objectiveId, ownerId));
+    return this.db.toTask(this.db.tasks.get(task.id) as TaskRow);
   }
 
   async findById(taskId: string, ownerId: string): Promise<Task | null> {
@@ -286,7 +313,19 @@ function flatten(
   objectiveRows: Array<Omit<ObjectiveRow, 'createdAt'>>,
   taskRows: Array<Omit<TaskRow, 'createdAt'>>,
 ): void {
-  objectiveRows.push({
+  objectiveRows.push(toObjectiveRow(objective, ownerId));
+
+  for (const task of objective.tasks) {
+    taskRows.push(toTaskRow(task, objective.id, ownerId));
+  }
+
+  for (const subObjective of objective.subObjectives) {
+    flatten(subObjective, ownerId, objectiveRows, taskRows);
+  }
+}
+
+function toObjectiveRow(objective: Objective, ownerId: string): Omit<ObjectiveRow, 'createdAt'> {
+  return {
     id: objective.id,
     ownerId,
     title: objective.title,
@@ -295,25 +334,21 @@ function flatten(
     dueDate: objective.dueDate ?? null,
     done: objective.done,
     parentId: objective.parentId ?? null,
-  });
+  };
+}
 
-  for (const task of objective.tasks) {
-    taskRows.push({
-      id: task.id,
-      ownerId,
-      title: task.title,
-      description: task.description ?? null,
-      dueDate: task.dueDate ?? null,
-      done: task.done,
-      importance: task.importance,
-      urgency: task.urgency,
-      objectiveId: objective.id,
-    });
-  }
-
-  for (const subObjective of objective.subObjectives) {
-    flatten(subObjective, ownerId, objectiveRows, taskRows);
-  }
+function toTaskRow(task: Task, objectiveId: string, ownerId: string): Omit<TaskRow, 'createdAt'> {
+  return {
+    id: task.id,
+    ownerId,
+    title: task.title,
+    description: task.description ?? null,
+    dueDate: task.dueDate ?? null,
+    done: task.done,
+    importance: task.importance,
+    urgency: task.urgency,
+    objectiveId,
+  };
 }
 
 function hasDuplicateIds(rows: Array<{ id: string }>): boolean {

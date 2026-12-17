@@ -11,16 +11,7 @@ export class ObjectiveMapper {
     const tasks: TaskRow[] = [];
 
     // 1. Extraction de l'objectif courant
-    objectives.push({
-      id: objective.id,
-      user_id: userId,
-      title: objective.title,
-      description: objective.description ?? null,
-      done: objective.done,
-      due_date: objective.dueDate ? objective.dueDate.toISOString() : null,
-      why: objective.why ?? null,
-      parent_id: objective.parentId ?? null,
-    });
+    objectives.push(ObjectiveMapper.toPersistence(objective, userId));
 
     // 2. Extraction de ses tâches directes
     for (const task of objective.tasks) {
@@ -35,6 +26,20 @@ export class ObjectiveMapper {
     }
 
     return { objectives, tasks };
+  }
+
+  /** La ligne de l'objectif seul, au nom du propriétaire. */
+  static toPersistence(objective: Objective, userId: string): ObjectiveRow {
+    return {
+      id: objective.id,
+      user_id: userId,
+      title: objective.title,
+      description: objective.description ?? null,
+      done: objective.done,
+      due_date: objective.dueDate ? objective.dueDate.toISOString() : null,
+      why: objective.why ?? null,
+      parent_id: objective.parentId ?? null,
+    };
   }
 
   static fromRowToObjective(row: ObjectiveRow): Objective {
