@@ -15,10 +15,7 @@ export class RenameObjectiveUsecase {
 
   execute(input: RenameObjectiveInput): Promise<Result<ObjectiveCommandOutput>> {
     return runWithResult<ObjectiveCommandOutput>(
-      () =>
-        editObjective(this.repository, input.objectiveId, input.ownerId, (objective) =>
-          objective.setTitle(input.title),
-        ),
+      () => editObjective(this.repository, input.objectiveId, input.ownerId, { title: input.title }),
       OBJECTIVE_EDITION_ERRORS,
       'Failed to rename objective',
     );

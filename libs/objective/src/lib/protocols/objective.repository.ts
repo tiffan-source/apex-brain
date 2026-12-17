@@ -1,5 +1,14 @@
 import { Objective } from '../models/objective';
 
+/** Les champs d'un objectif ou d'une étape à changer : un champ absent reste tel quel. */
+export interface ObjectiveChanges {
+  title?: string;
+  description?: string;
+  why?: string;
+  /** `null` : retirer l'échéance. */
+  dueDate?: Date | null;
+}
+
 /**
  * Port de persistance des objectifs.
  *
@@ -20,6 +29,14 @@ export abstract class ObjectiveRepository {
    * `FailToSaveObjectiveError` si l'écriture n'aboutit pas.
    */
   abstract insert(objective: Objective, ownerId: string): Promise<Objective>;
+
+  /**
+   * Changer les champs donnés d'un objectif ou d'une étape, et eux seuls, en une écriture sur sa
+   * ligne (ADR 0011). Rend l'élément tel qu'il est enregistré ensuite, sans ses enfants, ou `null`
+   * s'il est introuvable pour ce propriétaire : rien n'est créé. Sans aucun champ, rend l'élément
+   * tel quel. Une panne lève une erreur.
+   */
+  abstract updateFields(id: string, changes: ObjectiveChanges, ownerId: string): Promise<Objective | null>;
 
   /** Charger l'objectif avec tout son sous-arbre (étapes et pas). */
   abstract findById(id: string, ownerId: string): Promise<Objective | null>;

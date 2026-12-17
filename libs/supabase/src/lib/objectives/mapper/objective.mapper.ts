@@ -1,4 +1,4 @@
-import { Objective } from '@org/objective';
+import { Objective, ObjectiveChanges } from '@org/objective';
 import { Database } from '../../database.types';
 import { TaskMapper, TaskRow } from './task.mapper';
 
@@ -39,6 +39,16 @@ export class ObjectiveMapper {
       due_date: objective.dueDate ? objective.dueDate.toISOString() : null,
       why: objective.why ?? null,
       parent_id: objective.parentId ?? null,
+    };
+  }
+
+  /** Les seules colonnes des champs à changer. */
+  static toColumns(changes: ObjectiveChanges): Database['public']['Tables']['objectives']['Update'] {
+    return {
+      ...(changes.title !== undefined && { title: changes.title }),
+      ...(changes.description !== undefined && { description: changes.description }),
+      ...(changes.why !== undefined && { why: changes.why }),
+      ...(changes.dueDate !== undefined && { due_date: changes.dueDate?.toISOString() ?? null }),
     };
   }
 

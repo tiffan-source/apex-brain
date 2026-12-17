@@ -14,10 +14,7 @@ export class RemoveObjectiveDeadlineUsecase {
 
   execute(input: RemoveObjectiveDeadlineInput): Promise<Result<ObjectiveCommandOutput>> {
     return runWithResult<ObjectiveCommandOutput>(
-      () =>
-        editObjective(this.repository, input.objectiveId, input.ownerId, (objective) =>
-          objective.clearDueDate(),
-        ),
+      () => editObjective(this.repository, input.objectiveId, input.ownerId, { dueDate: null }),
       OBJECTIVE_EDITION_ERRORS,
       'Failed to remove objective deadline',
     );

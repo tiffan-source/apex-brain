@@ -1,4 +1,4 @@
-import { Objective, ObjectiveRepository } from '@org/objective';
+import { Objective, ObjectiveChanges, ObjectiveRepository } from '@org/objective';
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { ObjectiveMapper } from '../mapper/objective.mapper';
 import { TaskMapper, TaskRow } from '../mapper/task.mapper';
@@ -103,6 +103,25 @@ export class SupabaseObjectiveRepository implements ObjectiveRepository {
     }
 
     return ObjectiveMapper.fromRowToObjective(data);
+  }
+
+  async updateFields(id: string, changes: ObjectiveChanges, ownerId: string): Promise<Objective | null> {
+    const columns = ObjectiveMapper.toColumns(changes);
+
+    // Une seule instruction : les colonnes nommées, sur la ligne de ce propriétaire. PostgREST ne
+    // rend rien à une mise à jour sans colonne : on lit alors la ligne.
+    const query =
+      Object.keys(columns).length > 0
+        ? this.db.from('objectives').update(columns).eq('id', id).eq('user_id', ownerId).select()
+        : this.db.from('objectives').select().eq('id', id).eq('user_id', ownerId);
+    const { data, error } = await query.maybeSingle();
+
+    if (error) {
+      console.error(`Erreur lors de la modification de l'objectif ${id}:`, error);
+      throw new Error(`Erreur modification objectif: ${error.message}`);
+    }
+
+    return data ? ObjectiveMapper.fromRowToObjective(data) : null;
   }
 
   async findById(id: string, ownerId: string): Promise<Objective | null> {
