@@ -19,7 +19,7 @@ import {
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
 import { EventPublisher } from '@org/event-bus';
-import { ObjectiveInternalService, ObjectiveRepository } from '@org/objective';
+import { ObjectiveInternalService, ObjectiveRepository, TaskRepository } from '@org/objective';
 import type { WorkflowLogger } from '@org/workflow-runtime';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
@@ -61,9 +61,9 @@ const assistantLogger: WorkflowLogger = {
     AssistantEventStream,
     {
       provide: ObjectiveInternalService,
-      useFactory: (repository: ObjectiveRepository, ids: IdGenerator) =>
-        new ObjectiveInternalService(repository, ids),
-      inject: [ObjectiveRepository, IdGenerator],
+      useFactory: (objectives: ObjectiveRepository, tasks: TaskRepository, ids: IdGenerator) =>
+        new ObjectiveInternalService(objectives, tasks, ids),
+      inject: [ObjectiveRepository, TaskRepository, IdGenerator],
     },
     { provide: SystemContextProvider, useFactory: () => new AkariSystemContextProvider() },
     {

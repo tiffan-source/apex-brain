@@ -1,12 +1,29 @@
 import { Task, TaskChanges, TaskRepository } from '@org/objective';
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { TaskMapper } from '../mapper/task.mapper';
+import { insertError, requireOwnedHolder } from './insert-under-holder';
 
 export class SupabaseTaskRepository implements TaskRepository {
   constructor(private readonly supabaseClient: SupabaseClientDataAccess) {}
 
   private get db() {
     return this.supabaseClient.clientInstance;
+  }
+
+  async insert(task: Task, objectiveId: string, ownerId: string): Promise<Task> {
+    await requireOwnedHolder(this.supabaseClient, objectiveId, ownerId);
+
+    const { data, error } = await this.db
+      .from('tasks')
+      .insert({ ...TaskMapper.toPersistence(task), user_id: ownerId, objective_id: objectiveId })
+      .select()
+      .single();
+
+    if (error) {
+      throw insertError(error, 'tasks_objective_id_fkey', objectiveId);
+    }
+
+    return TaskMapper.toDomain(data);
   }
 
   async getAllUserTasks(userId: string): Promise<Task[]> {

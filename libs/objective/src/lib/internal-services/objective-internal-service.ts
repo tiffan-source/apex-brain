@@ -2,6 +2,7 @@ import { IdGenerator } from '@org/chore';
 import { Objective, allTasksDone } from '../models/objective';
 import { Task } from '../models/task';
 import { ObjectiveRepository } from '../protocols/objective.repository';
+import { TaskRepository } from '../protocols/task.repository';
 
 export type ObjectiveTreeTaskOutput = {
   id: string;
@@ -50,6 +51,7 @@ export type CreatedTaskOutput = {
 export class ObjectiveInternalService {
   constructor(
     private readonly objectiveRepository: ObjectiveRepository,
+    private readonly taskRepository: TaskRepository,
     private readonly idGenerator: IdGenerator,
   ) {}
 
@@ -70,7 +72,7 @@ export class ObjectiveInternalService {
 
   /**
    * Créer un sous-objectif sous un objectif (ou sous-objectif) parent existant.
-   * Renvoie `null` si le parent est introuvable ou si l'enregistrement échoue.
+   * Renvoie `null` si le parent est introuvable ou si l'insertion échoue.
    */
   async createSubObjective(
     parentObjectiveId: string,
@@ -78,20 +80,11 @@ export class ObjectiveInternalService {
     ownerId: string,
   ): Promise<CreatedSubObjectiveOutput | null> {
     try {
-      const parent = await this.objectiveRepository.findById(parentObjectiveId, ownerId);
-
-      if (!parent) {
-        return null;
-      }
-
       const subObjective = new Objective(this.idGenerator.generateId(), title);
-      parent.addSubObjective(subObjective);
+      subObjective.setParentId(parentObjectiveId);
+      const inserted = await this.objectiveRepository.insert(subObjective, ownerId);
 
-      if (!(await this.objectiveRepository.save(parent, ownerId))) {
-        return null;
-      }
-
-      return { id: subObjective.id, title: subObjective.title };
+      return { id: inserted.id, title: inserted.title };
     } catch (error) {
       console.error('Error occurred while creating sub-objective:', error);
       return null;
@@ -100,7 +93,7 @@ export class ObjectiveInternalService {
 
   /**
    * Ajouter une tâche à un objectif (ou sous-objectif) existant.
-   * Renvoie `null` si l'objectif est introuvable ou si l'enregistrement échoue.
+   * Renvoie `null` si l'objectif est introuvable ou si l'insertion échoue.
    */
   async addTask(
     objectiveId: string,
@@ -108,24 +101,14 @@ export class ObjectiveInternalService {
     ownerId: string,
   ): Promise<CreatedTaskOutput | null> {
     try {
-      const objective = await this.objectiveRepository.findById(objectiveId, ownerId);
-
-      if (!objective) {
-        return null;
-      }
-
       const newTask = new Task(this.idGenerator.generateId(), task.title, task.importance, task.urgency);
-      objective.addTask(newTask);
-
-      if (!(await this.objectiveRepository.save(objective, ownerId))) {
-        return null;
-      }
+      const inserted = await this.taskRepository.insert(newTask, objectiveId, ownerId);
 
       return {
-        id: newTask.id,
-        title: newTask.title,
-        importance: newTask.importance,
-        urgency: newTask.urgency,
+        id: inserted.id,
+        title: inserted.title,
+        importance: inserted.importance,
+        urgency: inserted.urgency,
       };
     } catch (error) {
       console.error('Error occurred while adding task to objective:', error);

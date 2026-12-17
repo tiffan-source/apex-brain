@@ -39,13 +39,7 @@ export class CreateObjectiveUsecase {
           newObjective.setDueDate(input.dueDate);
         }
 
-        const saved = await this.repository.save(newObjective, input.ownerId);
-
-        if (!saved) {
-          throw new FailToSaveObjectiveError(id);
-        }
-
-        return toObjectiveCommandOutput(newObjective);
+        return toObjectiveCommandOutput(await this.repository.insert(newObjective, input.ownerId));
       },
       [FailToSaveObjectiveError],
       'Failed to create objective',

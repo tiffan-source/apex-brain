@@ -7,6 +7,13 @@ export type TaskChanges = Partial<Pick<Task, 'title' | 'importance' | 'urgency' 
  * Port de persistance des pas, filtré par propriétaire comme `ObjectiveRepository`.
  */
 export abstract class TaskRepository {
+  /**
+   * Insérer un pas sous un objectif ou une étape : une seule ligne. Rend le pas tel qu'il est
+   * enregistré. Lève `ObjectiveNotFoundError` si le porteur n'existe pas (ou plus) pour ce
+   * propriétaire, `FailToSaveObjectiveError` si l'écriture n'aboutit pas.
+   */
+  abstract insert(task: Task, objectiveId: string, ownerId: string): Promise<Task>;
+
   abstract findById(taskId: string, ownerId: string): Promise<Task | null>;
 
   /**
