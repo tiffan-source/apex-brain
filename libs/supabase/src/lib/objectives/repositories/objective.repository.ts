@@ -141,6 +141,37 @@ export class SupabaseObjectiveRepository implements ObjectiveRepository {
     return ObjectiveMapper.toDomain(flatObjectives, flatTasks ?? [], id);
   }
 
+  async findMainObjectiveId(elementId: string, ownerId: string): Promise<string | null> {
+    const { data: task, error } = await this.db
+      .from('tasks')
+      .select('objective_id')
+      .eq('id', elementId)
+      .eq('user_id', ownerId)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Erreur récupération pas: ${error.message}`);
+    }
+
+    // Une requête par niveau, en remontant de parent en parent.
+    let id = task?.objective_id ?? elementId;
+    for (;;) {
+      const { data: row, error: objectiveError } = await this.db
+        .from('objectives')
+        .select('parent_id')
+        .eq('id', id)
+        .eq('user_id', ownerId)
+        .maybeSingle();
+
+      if (objectiveError) {
+        throw new Error(`Erreur récupération objectif principal: ${objectiveError.message}`);
+      }
+      if (!row) return null;
+      if (!row.parent_id) return id;
+      id = row.parent_id;
+    }
+  }
+
   async delete(id: string, ownerId: string): Promise<boolean> {
     // La base emporte le reste (`ON DELETE CASCADE`) : étapes, pas, conversation et messages.
     const { data, error } = await this.db

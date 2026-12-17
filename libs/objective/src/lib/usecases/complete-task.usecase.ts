@@ -14,7 +14,7 @@ export class CompleteTaskUsecase {
 
   execute(input: CompleteTaskInput): Promise<Result<TaskCommandOutput>> {
     return runWithResult<TaskCommandOutput>(
-      () => editTask(this.repository, input.taskId, input.ownerId, (task) => task.setDone(true)),
+      () => editTask(this.repository, input.taskId, input.ownerId, { done: true }),
       TASK_EDITION_ERRORS,
       'Failed to complete task',
     );

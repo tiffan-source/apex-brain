@@ -17,9 +17,10 @@ export class ReprioritizeTaskUsecase {
   execute(input: ReprioritizeTaskInput): Promise<Result<TaskCommandOutput>> {
     return runWithResult<TaskCommandOutput>(
       () =>
-        editTask(this.repository, input.taskId, input.ownerId, (task) =>
-          task.setImportance(input.importance).setUrgency(input.urgency),
-        ),
+        editTask(this.repository, input.taskId, input.ownerId, {
+          importance: input.importance,
+          urgency: input.urgency,
+        }),
       TASK_EDITION_ERRORS,
       'Failed to reprioritize task',
     );

@@ -28,6 +28,13 @@ export abstract class ObjectiveRepository {
   abstract findObjectiveWithASpecificTaskId(taskId: string, ownerId: string): Promise<Objective | null>;
 
   /**
+   * L'id de l'objectif principal de l'arbre qui contient cet élément : un objectif principal (lui-même),
+   * une étape à n'importe quel niveau ou un pas.
+   * `null` si l'élément est introuvable pour ce propriétaire ; une panne lève une erreur.
+   */
+  abstract findMainObjectiveId(elementId: string, ownerId: string): Promise<string | null>;
+
+  /**
    * Supprimer l'objectif ou l'étape avec tout ce qui en dépend : ses étapes, leurs pas et, pour un
    * objectif principal, sa conversation.
    * Rend `false` si rien n'a été supprimé (introuvable pour ce propriétaire) ; une panne lève une erreur.

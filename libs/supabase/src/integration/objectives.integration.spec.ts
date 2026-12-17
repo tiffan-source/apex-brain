@@ -97,20 +97,70 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     });
   });
 
+  it("retrouve l'objectif principal d'un objectif, d'une étape profonde et d'un pas, pour sa propriétaire seulement", async () => {
+    const { root, stage, todo } = await seedTree();
+    const deep = new Objective(testId('s'), 'Sous-étape');
+    const reloadedStage = (await objectives.findById(stage.id, alice)) as Objective;
+    reloadedStage.addSubObjective(deep);
+    expect(await objectives.save(reloadedStage, alice)).toBe(true);
+
+    for (const elementId of [root.id, deep.id, todo.id]) {
+      await expect(objectives.findMainObjectiveId(elementId, alice)).resolves.toBe(root.id);
+      await expect(objectives.findMainObjectiveId(elementId, mallory)).resolves.toBeNull();
+    }
+    await expect(objectives.findMainObjectiveId('inconnu', alice)).resolves.toBeNull();
+  });
+
   it('filtre les pas par propriétaire', async () => {
     const { done } = await seedTree();
 
     await expect(tasks.findById(done.id, mallory)).resolves.toBeNull();
     await expect(tasks.findById('inconnu', alice)).resolves.toBeNull();
+  });
 
-    const forged = new Task(done.id, 'Volé', 1, 1);
-    await expect(tasks.update(forged, mallory)).resolves.toBe(false);
-    await expect(tasks.findById(done.id, alice)).resolves.toMatchObject({ title: 'Acheter des chaussures' });
+  it("n'écrit rien sur le pas d'une autre personne ni sur un pas absent, et répond « introuvable »", async () => {
+    const { done } = await seedTree();
+    const before = await tasks.findById(done.id, alice);
 
-    const mine = (await tasks.findById(done.id, alice)) as Task;
-    mine.setDone(false);
-    await expect(tasks.update(mine, alice)).resolves.toBe(true);
-    await expect(tasks.findById(done.id, alice)).resolves.toMatchObject({ done: false });
+    await expect(tasks.updateFields(done.id, { title: 'Volé', done: false }, mallory)).resolves.toBeNull();
+    await expect(tasks.findById(done.id, alice)).resolves.toEqual(before);
+
+    const unknown = testId('t');
+    await expect(tasks.updateFields(unknown, { title: 'Revenu' }, alice)).resolves.toBeNull();
+    await expect(tasks.findById(unknown, alice)).resolves.toBeNull();
+  });
+
+  it('garde deux écritures parallèles sur des champs différents du même pas', async () => {
+    const { todo } = await seedTree();
+
+    await Promise.all([
+      tasks.updateFields(todo.id, { title: 'Courir 10 km' }, alice),
+      tasks.updateFields(todo.id, { done: true }, alice),
+    ]);
+
+    await expect(tasks.findById(todo.id, alice)).resolves.toMatchObject({
+      title: 'Courir 10 km',
+      done: true,
+    });
+  });
+
+  it('change seulement les champs nommés d’un pas, et rend le pas enregistré', async () => {
+    const { stage, done, todo } = await seedTree();
+    const neighbour = await tasks.findById(todo.id, alice);
+
+    const saved = await tasks.updateFields(done.id, { title: 'Acheter des pointes' }, alice);
+
+    expect(saved).toMatchObject({
+      id: done.id,
+      title: 'Acheter des pointes',
+      description: 'Chez le spécialiste',
+      importance: 2,
+      urgency: 4,
+      done: true,
+      objectiveId: stage.id,
+    });
+    await expect(tasks.findById(done.id, alice)).resolves.toEqual(saved);
+    await expect(tasks.findById(todo.id, alice)).resolves.toEqual(neighbour);
   });
 
   it('supprime un objectif avec son sous-arbre, au nom de sa propriétaire seulement', async () => {
@@ -176,8 +226,7 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     expect(await stageTasks()).toEqual([done.id, todo.id]);
 
     // Cocher un pas ne change pas l'ordre de lecture (dans Apex, la ligne passait en fin de liste).
-    const reloaded = (await tasks.findById(done.id, alice)) as Task;
-    await tasks.update(reloaded.setDone(false) as Task, alice);
+    await tasks.updateFields(done.id, { done: false }, alice);
     expect(await stageTasks()).toEqual([done.id, todo.id]);
 
     const allTasks = await tasks.getAllUserTasks(alice);
