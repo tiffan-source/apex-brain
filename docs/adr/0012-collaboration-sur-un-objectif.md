@@ -1,6 +1,6 @@
 # ADR 0012 — Collaboration sur un objectif : le droit à l'entrée de l'API, le métier intact
 
-- Statut : proposé
+- Statut : accepté
 - Date : 2026-12-16
 
 ## Contexte

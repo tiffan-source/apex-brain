@@ -14,7 +14,8 @@ l'application NestJS `apps/api`.
 ┌──────────────────────────────────────────────────────────────────────┐
 │ apps/api  (type:app)                                                 │
 │   contrôleurs ── schémas zod (contrat HTTP) ── gardes ── filtre      │
-│   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles)        │
+│   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles),       │
+│   puis TreeAccessGuard (@TreeAccess : le droit d'un collaborateur)   │
 │   modules métier : assemblent cas d'usage et workflow sur les ports  │
 │   handlers d'événements (@OnEvent) : ce qu'un workflow publie        │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
@@ -24,14 +25,16 @@ l'application NestJS `apps/api`.
 ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────────┐
 │ libs/user  auth  │  │ libs/objective   │◄─│ workflows/ai-assistant   │
 │ (type:identity)  │  │ chat  ai         │  │ (type:workflow)          │
-│ la personne,     │  │ (type:domain)    │  │ machine XState, outils,  │
-│ ses rôles, la    │  │ ne voit que l'id │  │ acteurs ; hébergé par    │
-│ connexion        │  │ du propriétaire  │  │ workflows/runtime        │
+│ la personne,     │  │ collaboration    │  │ machine XState, outils,  │
+│ ses rôles, la    │  │ (type:domain)    │  │ acteurs ; hébergé par    │
+│ connexion        │  │ ne voit que des  │  │ workflows/runtime        │
+│                  │  │ ids de personnes │  │                          │
 └──────────────────┘  └──────────────────┘  └──────────────────────────┘
      ▲                     ▲                        ▲ WorkflowStateStore
      │ AuthProvider        │ ports du domaine       │
 ┌──────────────────────────────────────────────────────────────────────┐
-│ libs/supabase   libs/gemini   libs/firebase   (type:infra)           │
+│ libs/supabase   libs/gemini   libs/firebase   libs/resend            │
+│ (type:infra)                                                         │
 └──────────────────────────────────────────────────────────────────────┘
           tout dépend de libs/chore (type:kernel) : Result, CoreError, IdGenerator
 ```
@@ -43,17 +46,19 @@ l'application NestJS `apps/api`.
 | Tag | Projets | Peut dépendre de | Ne peut pas importer |
 |---|---|---|---|
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
-| `type:domain` | `objective`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
+| `type:domain` | `objective`, `chat`, `ai`, `collaboration` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
 | `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
 | `type:workflow` | `ai-assistant` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
-| `type:infra` | `supabase`, `gemini`, `firebase` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
+| `type:infra` | `supabase`, `gemini`, `firebase`, `resend` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
 Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du propriétaire
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
-(les droits Akari de chaque rôle) aussi.
+(les droits Akari de chaque rôle) aussi. `collaboration` désigne son objectif et ses personnes par
+leur id : elle n'importe ni `objective` ni `user`, et déclare ses propres ports pour ce qu'elle doit
+en savoir ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)).
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -90,7 +95,34 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `FirebaseAkariUsageJournal`, `libs/firebase`) : les règles se règlent à la main dans la console,
   le journal demande un index composite déclaré dans `libs/firebase/firestore.indexes.json`
   ([ADR 0009](./adr/0009-droits-akari.md)). `AKARI_ACCESS_STORE=memory` les garde en mémoire.
-- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`.
+- **Collaboration** : `libs/collaboration`, un domaine
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)). Ses sept gestes sont des cas d'usage
+  (`InviteCollaborator`, `CancelInvitation`, `ChangeCollaboratorRight`, `RemoveCollaborator`,
+  `LeaveObjective`, `AcceptInvitation`, `DeclineInvitation`), ses trois lectures des ports BFF
+  (`@org/collaboration/bff`). Ses ports : `CollaborationRepository` (les invitations et les
+  collaborations), `TreeLocator` (ce qu'elle doit savoir d'un objectif : l'objectif principal de
+  l'arbre d'un élément, son titre, son propriétaire), `PeopleDirectory` (retrouver une personne par
+  son id ou par son adresse confirmée) et `InvitationMailer` (l'e-mail d'invitation). Chaque chemin
+  du repository filtre sur une personne : le propriétaire, le collaborateur, ou l'adresse confirmée
+  de l'invité. `TreeLocator.locate` est le seul port sans filtre : il dit à qui est un arbre, et
+  c'est qui l'appelle (`TreePlaces`, les cas d'usage) qui applique la règle.
+- **Le droit d'un collaborateur** se vérifie à l'entrée de l'API, jamais dans le domaine objectif,
+  qui ne sait pas qu'un objectif se partage. `TreePlaces.of(personne, élément)`
+  (`libs/collaboration`) rend la place de la personne sur l'arbre de l'élément, comme une valeur :
+  `owner`, `write`, `read` ou `none`. C'est un service, sans `Result`, à la manière
+  d'`AkariAccess.check`. `TreeAccessGuard` (`apps/api/src/collaboration/`), garde globale après
+  celle des rôles, la demande pour toute route qui déclare `@TreeAccess(exigence, paramètre)` :
+  - un collaborateur dont le droit suffit : la commande reçoit le propriétaire de l'arbre par
+    `@OwnerId()`, l'`ownerId` que le domaine attend déjà ;
+  - un collaborateur dont le droit ne suffit pas : `403 WRITE_RIGHT_REQUIRED` ou `403 OWNER_ONLY` ;
+  - le propriétaire, ou une personne étrangère : `@OwnerId()` rend la personne connectée, et le
+    domaine répond comme avant (`404` à l'étranger).
+
+  Une route sans `@TreeAccess` reste fermée aux collaborateurs : un oubli ne peut pas ouvrir un
+  accès. La déclaration se lit sur la route seulement, jamais sur son contrôleur.
+- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`, `libs/resend` (l'e-mail
+  d'invitation, par l'API HTTP de Resend ; `INVITATION_MAILER=memory` le remplace par une boîte
+  d'envoi en mémoire).
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
   (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner
@@ -156,8 +188,26 @@ domaine, rien hors du dossier `bff/` ne les lit.
    `PATCH /v2/objectives/{id}/rename` (`PATCH` pour une modification, `POST` pour une création,
    `DELETE` pour une suppression). Statut HTTP des nouveaux codes d'erreur dans
    `apps/api/src/http/api-error.ts`.
-6. **Test e2e** : `apps/api/test/<contexte>.e2e.spec.ts`, y compris l'isolation entre deux personnes.
-7. **Contrat** : mettre à jour [`api.md`](./api.md).
+6. **Ce que la route exige sur l'arbre** : si elle vise un arbre (par un `objectiveId` ou un
+   `taskId`) et doit s'ouvrir aux collaborateurs, le déclarer et recevoir le propriétaire par
+   `@OwnerId()` à la place de `@CurrentUser()` :
+
+   ```ts
+   @Patch(':objectiveId/rename')
+   @TreeAccess('write', 'objectiveId') // 'read', 'write' ou 'owner' ; le paramètre qui porte l'id
+   async rename(@OwnerId() ownerId: string, @Param('objectiveId', …) objectiveId: string, …) {
+     return unwrap(await this.renameObjective.execute({ objectiveId, title, ownerId }));
+   }
+   ```
+
+   `read` pour voir, `write` pour créer ou changer, `owner` pour ce qui reste au propriétaire
+   (effacer, régler la collaboration) : un collaborateur y reçoit `403 OWNER_ONLY`, la commande
+   garde donc `@CurrentUser()`. Sans déclaration, la route reste fermée aux collaborateurs (`404`) :
+   c'est le bon choix tant que le geste n'a pas été pensé pour eux. Documenter le `403`
+   (`@ApiResponse`), et ajouter la route au tableau de
+   `apps/api/test/v2/tree-access.v2.e2e.spec.ts`.
+7. **Test e2e** : `apps/api/test/<contexte>.e2e.spec.ts`, y compris l'isolation entre deux personnes.
+8. **Contrat** : mettre à jour [`api.md`](./api.md), avec ce que la route exige.
 
 ## Écrire un workflow, de bout en bout
 
@@ -203,8 +253,14 @@ Deux exemples : `CounterWorkflow`, le plus petit possible
 | Niveau | Où | Ce qu'ils remplacent | Commande |
 |---|---|---|---|
 | Unitaires | `libs/*/src/**/*.spec.ts`, `workflows/*/src/**/*.spec.ts` | toute l'infrastructure (doublures en mémoire) | `npx nx run-many -t vite:test` |
-| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore | `npx nx vite:test api` |
-| Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
+| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, Resend | `npx nx vite:test api` |
+| Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire), Resend (boîte d'envoi en mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
+
+Les tests d'intégration ne se lancent que contre le Supabase **local** : ils créent des comptes et
+des objectifs. Avant de les lancer, vérifier l'adresse visée : Nx charge `apps/api/.env`, dont le
+`SUPABASE_URL` (qui peut désigner un projet hébergé) passe avant l'`API_URL` de
+`supabase status -o env`. L'adaptateur de Resend se teste face à un faux serveur HTTP, comme le
+client de Gemini : aucun test n'envoie d'e-mail.
 
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 écriture par champ, élément absent introuvable, un même id inséré deux fois refusé comme par

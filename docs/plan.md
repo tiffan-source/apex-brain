@@ -26,6 +26,7 @@ apex-brain/
 ├── apps/api/                 Application NestJS : racine de composition + adaptateurs HTTP
 ├── libs/chore/               Noyau partagé : Result, runWithResult, CoreError, IdGenerator
 ├── libs/objective/           Domaine objectifs / étapes / pas
+├── libs/collaboration/       Domaine collaboration : invitations, droits, objectifs partagés
 ├── libs/auth/                Authentification (identité)
 ├── libs/user/                La personne et ses rôles (identité)
 ├── libs/akari-access/        Les droits Akari : règles par rôle, journal d'usage, quota (identité)
@@ -34,6 +35,7 @@ apex-brain/
 ├── libs/supabase/            Adaptateurs Supabase (données + auth)
 ├── libs/gemini/              Adaptateur Gemini (SDK @google/genai)
 ├── libs/firebase/            Adaptateurs Firestore (état des workflows, règles et journal d'usage d'Akari)
+├── libs/resend/              Adaptateur Resend (e-mail d'invitation)
 ├── workflows/ai-assistant/   Orchestrateur XState « envoyer un message à l'IA »
 └── supabase/                 Schéma de la base (migrations), désormais source de vérité
 ```
@@ -96,6 +98,10 @@ Ce tableau est celui de la **v1**, retirée le 8 novembre 2026
 | `DeleteObjectiveUsecase`, `DeleteTaskUsecase` | commandes | `DELETE /v2/objectives/{objectiveId}`, `DELETE /v2/tasks/{taskId}` |
 | `WhatIsTodayFocusUsecase` | cas d'usage | `GET /v2/tasks/today-focus` |
 | `GetObjectiveTreeQuery` *(remplace `GetMyObjectivesUsecase`)* | lecture BFF | `GET /v2/bff/objective-tree` |
+| `InviteCollaboratorUsecase`, `CancelInvitationUsecase` *(nouveaux)* | commandes | `POST /v2/objectives/{objectiveId}/invitations`, `DELETE …/invitations/{invitationId}` |
+| `ChangeCollaboratorRightUsecase`, `RemoveCollaboratorUsecase`, `LeaveObjectiveUsecase` *(nouveaux)* | commandes | `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right`, `DELETE …/collaborators/{collaboratorId}`, `POST …/leave` |
+| `AcceptInvitationUsecase`, `DeclineInvitationUsecase` *(nouveaux)* | commandes | `POST /v2/invitations/{invitationId}/accept`, `/decline` |
+| `GetSharedObjectiveTreeQuery`, `GetParticipantsQuery`, `GetInvitationsQuery` *(nouveaux)* | lectures BFF | `GET /v2/bff/shared-objective-tree`, `/v2/bff/objectives/{objectiveId}/participants`, `/v2/bff/invitations` |
 
 L'authentification, la conversation et l'assistant répondent sous `/v2` (les mêmes routes que la v1,
 autre préfixe).
@@ -245,7 +251,8 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
 - **Rôles** ([ADR 0008](./adr/0008-roles.md)) : `standard`, `premium` et `admin`, lus dans
   `app_metadata.roles`, rendus par `/v2/auth/me`, vérifiés par `@Roles` et `RolesGuard`. Tout
   nouveau compte reçoit `standard` (trigger SQL), les comptes existants l'ont reçu par migration ;
-  un compte sans rôle n'a accès à rien. Seul l'envoi à Akari est réservé (aux trois rôles).
+  un compte sans rôle n'a accès à rien. Deux gestes sont réservés : l'envoi à Akari (aux trois
+  rôles) et l'invitation d'un collaborateur (à `premium` et `admin`).
   Reste à décider comment premium s'obtient (un paiement en ferait peut-être une offre avec
   échéance plutôt qu'un rôle).
 - **Droits Akari** ([ADR 0009](./adr/0009-droits-akari.md),
@@ -278,6 +285,38 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   seule instruction filtrée sur l'id et sur `user_id`, ce qui remplace la garde contre les lignes
   d'autrui. Une écriture sur un objectif ne fait donc plus revenir un pas ou une étape effacés ;
   c'est le prérequis de la collaboration ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)).
+- **Collaboration sur un objectif** ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md),
+  [#20](https://github.com/tiffan-source/apex-brain/issues/20)) : fait (17 décembre 2026). Un
+  propriétaire ouvre un objectif principal, avec tout son arbre, à des collaborateurs qui ont chacun
+  un droit, lecture ou écriture. `libs/collaboration` (un domaine, qui ne désigne son objectif et
+  ses personnes que par leur id) porte les sept gestes (inviter, annuler, changer le droit, retirer,
+  quitter, accepter, refuser), la place d'une personne sur un arbre (`TreePlaces`) et trois lectures
+  BFF (les objectifs partagés avec la personne, les participants d'un objectif, les invitations
+  reçues). Le droit se vérifie à l'entrée de l'API : chaque route qui vise un arbre déclare ce
+  qu'elle exige (`@TreeAccess`), et `TreeAccessGuard` donne à la commande le propriétaire de l'arbre
+  quand le droit du collaborateur suffit (`403 WRITE_RIGHT_REQUIRED` ou `403 OWNER_ONLY` sinon). Le
+  domaine objectif n'a pas changé : il ne sait pas qu'un objectif se partage. En base : deux tables
+  (`objective_invitations`, `objective_collaborations`) fermées à tout ce qui n'est pas le serveur,
+  et des fonctions SQL réservées à `service_role` (accepter en une instruction, situer un élément
+  dans son arbre, lire les arbres partagés, retrouver un compte par son adresse confirmée).
+  L'e-mail d'invitation part par Resend (`libs/resend`), seulement quand aucun compte confirmé n'a
+  l'adresse ; `INVITATION_MAILER=memory` le garde dans une boîte d'envoi en mémoire. Seul inviter
+  est réservé à `premium` et `admin`.
+  **Deux prérequis hors du code avant la mise en production**, à faire par une personne :
+  activer la confirmation d'e-mail sur le projet Supabase hébergé (désactivée en local ; sans elle,
+  n'importe qui accepterait l'invitation d'une adresse qu'il ne possède pas), et faire vérifier un
+  domaine d'envoi chez Resend. Le serveur ne démarre plus sans `RESEND_API_KEY`,
+  `INVITATION_EMAIL_FROM` et `WEB_CLIENT_URL` (ou `INVITATION_MAILER=memory`).
+  Restent : Akari par participant ([ADR 0013](./adr/0013-akari-par-participant.md),
+  [#21](https://github.com/tiffan-source/apex-brain/issues/21)) : d'ici là, la conversation et
+  l'assistant d'un objectif partagé répondent `404 CONVERSATION_NOT_FOUND` à un collaborateur ; le
+  temps réel, pour prévenir les autres participants d'un changement
+  ([ADR 0014](./adr/0014-temps-reel-un-flux-par-personne.md),
+  [#22](https://github.com/tiffan-source/apex-brain/issues/22)) ; les écrans des clients web et
+  mobile, à partir de [`docs/api.md`](./api.md). Laissé pour plus tard : le focus du jour (calculé
+  sur les seuls objectifs dont on est propriétaire), le transfert de propriété, des droits plus
+  fins, un plafond et l'expiration des invitations, dire au propriétaire lesquels de ses objectifs
+  sont partagés, les notifications push.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.
@@ -296,7 +335,10 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   mobile ; le web a retiré sa matrice en attendant que le serveur la calcule. Aucun cas d'usage de
   déplacement n'est prévu : un pas ne se déplace pas depuis la matrice, il suit son importance et
   son urgence, modifiées depuis l'objectif.
-- **Vérifications non faites ici** : l'appel réel à Gemini (pas de clé dans l'environnement de
+- **Vérifications non faites ici** : l'envoi réel d'un e-mail par Resend (ni clé ni domaine
+  vérifié dans l'environnement de travail : l'adaptateur est vérifié face à un faux serveur HTTP,
+  pour l'adresse appelée, la clé dans `Authorization`, le corps envoyé, la lecture des refus et le
+  délai dépassé), l'appel réel à Gemini (pas de clé dans l'environnement de
   travail) et Firestore réel (testé avec une doublure qui en reproduit les limites ; les adaptateurs
   des droits Akari ont en plus été vérifiés une fois contre le vrai SDK sur l'émulateur, qui
   n'exige aucun index : l'index composite du projet reste à constater dans la console). Le SDK Gemini
