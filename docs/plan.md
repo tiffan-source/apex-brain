@@ -315,7 +315,8 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   d'Apex conservé). S'ils doivent sortir du focus une fois cochés, c'est un filtre à ajouter.
 - `ObjectiveRepository.save` réécrit tout l'arbre chargé : une écriture commencée avant une
   suppression peut faire réapparaître ce qui vient d'être supprimé. Les ajouts (commandes et Akari)
-  n'en dépendent plus : ils insèrent une seule ligne (`insert`, ADR 0011). Restent les commandes qui
-  modifient un objectif ou une étape, et `moveTask`.
+  n'en dépendent plus : ils insèrent une seule ligne (`insert`, ADR 0011), et les commandes qui
+  renomment, précisent ou datent un objectif ou une étape n'écrivent que leurs champs
+  (`updateFields`). Reste `moveTask`.
 - Le client web n'utilise plus `WhatIsTodayFocusUsecase` depuis la V1 (pas d'écran Aujourd'hui) :
   l'endpoint est exposé pour le mobile, à retirer s'il n'en a pas l'usage.

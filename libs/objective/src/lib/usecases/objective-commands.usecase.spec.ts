@@ -153,4 +153,58 @@ describe('Commandes sur un objectif ou une étape', () => {
       expect(db.objectives.get('o1')?.dueDate).toEqual(dueDate);
     });
   });
+
+  describe.each(['o1', 's1'])('sur %s', (objectiveId) => {
+    const gestures: Array<[string, (commands: ReturnType<typeof setup>) => Promise<unknown>]> = [
+      ['renommer', ({ rename }) => rename.execute({ objectiveId, title: 'Nouveau', ownerId: 'alice' })],
+      ['préciser', ({ clarify }) => clarify.execute({ objectiveId, why: 'Nouveau', ownerId: 'alice' })],
+      ['dater', ({ setDeadline }) => setDeadline.execute({ objectiveId, dueDate, ownerId: 'alice' })],
+      [
+        "retirer l'échéance",
+        ({ removeDeadline }) => removeDeadline.execute({ objectiveId, ownerId: 'alice' }),
+      ],
+    ];
+
+    it.each(gestures)('%s laisse les étapes et les pas tels quels', async (_gesture, run) => {
+      const commands = setup();
+      const { db } = commands;
+      const others = () =>
+        structuredClone({
+          objectives: [...db.objectives.values()].filter((row) => row.id !== objectiveId),
+          tasks: [...db.tasks.values()],
+        });
+      const before = others();
+
+      expect(await run(commands)).toMatchObject({ success: true });
+
+      expect(others()).toEqual(before);
+    });
+
+    it.each(gestures)("%s ne recrée pas l'élément effacé", async (_gesture, run) => {
+      const commands = setup();
+      commands.db.deleteObjective(objectiveId);
+
+      expect(await run(commands)).toMatchObject({
+        success: false,
+        error: { code: 'OBJECTIVE_NOT_FOUND' },
+      });
+      expect(commands.db.objectives.has(objectiveId)).toBe(false);
+    });
+  });
+
+  it('précise la description seule sans toucher au « pourquoi »', async () => {
+    const { db, clarify } = setup();
+
+    await clarify.execute({ objectiveId: 'o1', description: 'Après', ownerId: 'alice' });
+
+    expect(db.objectives.get('o1')).toMatchObject({ description: 'Après', why: 'Parce que' });
+  });
+
+  it('renommer avec le même titre réussit', async () => {
+    const { rename } = setup();
+
+    const result = await rename.execute({ objectiveId: 'o1', title: 'Courir', ownerId: 'alice' });
+
+    expect(result).toMatchObject({ success: true, data: { title: 'Courir' } });
+  });
 });

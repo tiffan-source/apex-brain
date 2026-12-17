@@ -8,7 +8,7 @@ import { FailToSaveObjectiveError } from '../errors/fail-to-save-objective.error
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { Objective } from '../models/objective';
 import { Task } from '../models/task';
-import { ObjectiveRepository } from '../protocols/objective.repository';
+import { ObjectiveChanges, ObjectiveRepository } from '../protocols/objective.repository';
 import { TaskChanges, TaskRepository } from '../protocols/task.repository';
 
 export type ObjectiveRow = {
@@ -164,6 +164,23 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
 
     this.db.upsertObjective(toObjectiveRow(objective, ownerId));
     return this.db.toObjective(this.db.objectives.get(objective.id) as ObjectiveRow);
+  }
+
+  async updateFields(id: string, changes: ObjectiveChanges, ownerId: string): Promise<Objective | null> {
+    if (this.db.failWrites) throw new Error(`Failed to update objective ${id}`);
+
+    const row = this.db.objectives.get(id);
+    if (!row || row.ownerId !== ownerId) return null;
+
+    const updated: ObjectiveRow = {
+      ...row,
+      ...(changes.title !== undefined && { title: changes.title }),
+      ...(changes.description !== undefined && { description: changes.description }),
+      ...(changes.why !== undefined && { why: changes.why }),
+      ...(changes.dueDate !== undefined && { dueDate: changes.dueDate }),
+    };
+    this.db.upsertObjective(updated);
+    return this.db.toObjective(updated);
   }
 
   async findById(id: string, ownerId: string): Promise<Objective | null> {

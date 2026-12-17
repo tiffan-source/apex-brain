@@ -15,10 +15,7 @@ export class SetObjectiveDeadlineUsecase {
 
   execute(input: SetObjectiveDeadlineInput): Promise<Result<ObjectiveCommandOutput>> {
     return runWithResult<ObjectiveCommandOutput>(
-      () =>
-        editObjective(this.repository, input.objectiveId, input.ownerId, (objective) =>
-          objective.setDueDate(input.dueDate),
-        ),
+      () => editObjective(this.repository, input.objectiveId, input.ownerId, { dueDate: input.dueDate }),
       OBJECTIVE_EDITION_ERRORS,
       'Failed to set objective deadline',
     );

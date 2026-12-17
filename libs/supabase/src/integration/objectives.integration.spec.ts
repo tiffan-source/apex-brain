@@ -163,6 +163,72 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     await expect(tasks.findById(todo.id, alice)).resolves.toEqual(neighbour);
   });
 
+  describe('changer des champs', () => {
+    const dueDate = new Date('2027-04-01T00:00:00.000Z');
+
+    it('ne touche que les colonnes nommées et laisse les étapes et les pas', async () => {
+      const { root } = await seedTree();
+      const before = (await objectives.findById(root.id, alice)) as Objective;
+
+      const updated = await objectives.updateFields(root.id, { title: 'Courir un semi', dueDate }, alice);
+
+      expect(updated).toMatchObject({ id: root.id, title: 'Courir un semi', why: 'Pour moi', dueDate });
+      expect(updated?.tasks).toEqual([]);
+      expect(updated?.subObjectives).toEqual([]);
+      before.setTitle('Courir un semi');
+      before.setDueDate(dueDate);
+      await expect(objectives.findById(root.id, alice)).resolves.toEqual(before);
+
+      await objectives.updateFields(root.id, { dueDate: null }, alice);
+      expect((await objectives.findById(root.id, alice))?.dueDate).toBeUndefined();
+      await expect(objectives.updateFields(root.id, {}, alice)).resolves.toMatchObject({ id: root.id });
+    });
+
+    it('ne change rien au nom d’une autre personne, et ne crée rien', async () => {
+      const { root } = await seedTree();
+      const absent = testId('o');
+
+      await expect(objectives.updateFields(root.id, { title: 'Volé' }, mallory)).resolves.toBeNull();
+      await expect(objectives.updateFields(root.id, {}, mallory)).resolves.toBeNull();
+      await expect(objectives.updateFields(absent, { title: 'Créé' }, alice)).resolves.toBeNull();
+
+      await expect(objectives.findById(root.id, alice)).resolves.toMatchObject({
+        title: 'Courir un marathon',
+      });
+      await expect(objectives.findById(absent, alice)).resolves.toBeNull();
+    });
+
+    it('garde deux écritures parallèles sur des champs différents', async () => {
+      const { root } = await seedTree();
+
+      await Promise.all([
+        objectives.updateFields(root.id, { description: 'Sur route' }, alice),
+        objectives.updateFields(root.id, { dueDate }, alice),
+      ]);
+
+      await expect(objectives.findById(root.id, alice)).resolves.toMatchObject({
+        description: 'Sur route',
+        dueDate,
+      });
+    });
+
+    it('ne fait revenir ni un pas ni une étape effacés', async () => {
+      const { root, stage, done } = await seedTree();
+      const direct = new Task(testId('t'), 'Sur l’objectif', 1, 1);
+      const reloaded = (await objectives.findById(root.id, alice)) as Objective;
+      reloaded.addTask(direct);
+      expect(await objectives.save(reloaded, alice)).toBe(true);
+      await tasks.delete(direct.id, alice);
+      await objectives.delete(stage.id, alice);
+
+      await objectives.updateFields(root.id, { title: 'Courir un semi' }, alice);
+
+      await expect(tasks.findById(direct.id, alice)).resolves.toBeNull();
+      await expect(tasks.findById(done.id, alice)).resolves.toBeNull();
+      await expect(objectives.findById(stage.id, alice)).resolves.toBeNull();
+    });
+  });
+
   it('supprime un objectif avec son sous-arbre, au nom de sa propriétaire seulement', async () => {
     const { root, stage, done, todo } = await seedTree();
     const subStage = new Objective(testId('s'), 'Sous-étape');

@@ -19,9 +19,9 @@ export class ClarifyObjectiveUsecase {
   execute(input: ClarifyObjectiveInput): Promise<Result<ObjectiveCommandOutput>> {
     return runWithResult<ObjectiveCommandOutput>(
       () =>
-        editObjective(this.repository, input.objectiveId, input.ownerId, (objective) => {
-          if (input.description !== undefined) objective.setDescription(input.description);
-          if (input.why !== undefined) objective.setWhy(input.why);
+        editObjective(this.repository, input.objectiveId, input.ownerId, {
+          description: input.description,
+          why: input.why,
         }),
       OBJECTIVE_EDITION_ERRORS,
       'Failed to clarify objective',
