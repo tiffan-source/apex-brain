@@ -43,6 +43,7 @@
       "@org/ai/testing": ["./libs/ai/src/testing.ts"],
       "@org/supabase": ["./libs/supabase/src/index.ts"],
       "@org/gemini": ["./libs/gemini/src/index.ts"],
+      "@org/resend": ["./libs/resend/src/index.ts"],
       "@org/firebase": ["./libs/firebase/src/index.ts"],
       "@org/ai-assistant": ["./workflows/ai-assistant/src/index.ts"],
       "@org/workflow-runtime": ["./workflows/runtime/src/index.ts"],
