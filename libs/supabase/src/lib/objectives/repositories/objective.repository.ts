@@ -41,51 +41,6 @@ export class SupabaseObjectiveRepository implements ObjectiveRepository {
     return objective;
   }
 
-  async save(objective: Objective, ownerId: string): Promise<boolean> {
-    try {
-      const { objectives, tasks } = ObjectiveMapper.flatten(objective, ownerId);
-
-      // 1. Jamais d'écriture sur la ligne d'un autre propriétaire : l'upsert remplacerait son `user_id`.
-      if (
-        await this.touchesForeignRows(
-          objectives.map((row) => row.id),
-          tasks.map((row) => row.id),
-          ownerId,
-        )
-      ) {
-        console.error(
-          `Refus d'enregistrer l'objectif ${objective.id} : une ligne appartient à un autre propriétaire.`,
-        );
-        return false;
-      }
-
-      // 2. Sauvegarde des objectifs (dans l'ordre parent -> enfants)
-      const { error: objectiveError } = await this.db
-        .from('objectives')
-        .upsert(objectives, { onConflict: 'id' });
-
-      if (objectiveError) {
-        console.error('Erreur lors de la sauvegarde des objectifs:', objectiveError);
-        return false;
-      }
-
-      // 3. Sauvegarde des tâches (si l'objectif en contient)
-      if (tasks.length > 0) {
-        const { error: taskError } = await this.db.from('tasks').upsert(tasks, { onConflict: 'id' });
-
-        if (taskError) {
-          console.error('Erreur lors de la sauvegarde des tâches:', taskError);
-          return false;
-        }
-      }
-
-      return true;
-    } catch (error) {
-      console.error("Erreur lors de la sauvegarde de l'objectif:", error);
-      return false;
-    }
-  }
-
   async insert(objective: Objective, ownerId: string): Promise<Objective> {
     const { parentId } = objective;
     if (parentId) {
@@ -205,26 +160,5 @@ export class SupabaseObjectiveRepository implements ObjectiveRepository {
     }
 
     return (data?.length ?? 0) === 1;
-  }
-
-  private async touchesForeignRows(
-    objectiveIds: string[],
-    taskIds: string[],
-    ownerId: string,
-  ): Promise<boolean> {
-    const [objectivesResult, tasksResult] = await Promise.all([
-      this.db.from('objectives').select('id').in('id', objectiveIds).neq('user_id', ownerId).limit(1),
-      taskIds.length > 0
-        ? this.db.from('tasks').select('id').in('id', taskIds).neq('user_id', ownerId).limit(1)
-        : Promise.resolve({ data: [], error: null }),
-    ]);
-
-    if (objectivesResult.error || tasksResult.error) {
-      throw new Error(
-        `Erreur vérification propriétaire: ${(objectivesResult.error ?? tasksResult.error)?.message ?? ''}`,
-      );
-    }
-
-    return (objectivesResult.data?.length ?? 0) > 0 || (tasksResult.data?.length ?? 0) > 0;
   }
 }

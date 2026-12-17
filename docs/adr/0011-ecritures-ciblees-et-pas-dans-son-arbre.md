@@ -1,6 +1,6 @@
 # ADR 0011 — Domaine objectif : des écritures ciblées, et un pas ne sort pas de son arbre
 
-- Statut : proposé
+- Statut : accepté
 - Date : 2026-12-16
 
 ## Contexte

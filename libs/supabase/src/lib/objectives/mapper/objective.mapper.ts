@@ -5,29 +5,6 @@ import { TaskMapper, TaskRow } from './task.mapper';
 export type ObjectiveRow = Omit<Database['public']['Tables']['objectives']['Row'], 'created_at'>;
 
 export class ObjectiveMapper {
-  /** L'objectif, ses pas et tout son sous-arbre chargé, à plat, au nom du propriétaire. */
-  static flatten(objective: Objective, userId: string): { objectives: ObjectiveRow[]; tasks: TaskRow[] } {
-    const objectives: ObjectiveRow[] = [];
-    const tasks: TaskRow[] = [];
-
-    // 1. Extraction de l'objectif courant
-    objectives.push(ObjectiveMapper.toPersistence(objective, userId));
-
-    // 2. Extraction de ses tâches directes
-    for (const task of objective.tasks) {
-      tasks.push({ ...TaskMapper.toPersistence(task), user_id: userId, objective_id: objective.id });
-    }
-
-    // 3. Parcours récursif des sous-objectifs
-    for (const subObjective of objective.subObjectives) {
-      const child = ObjectiveMapper.flatten(subObjective, userId);
-      objectives.push(...child.objectives);
-      tasks.push(...child.tasks);
-    }
-
-    return { objectives, tasks };
-  }
-
   /** La ligne de l'objectif seul, au nom du propriétaire. */
   static toPersistence(objective: Objective, userId: string): ObjectiveRow {
     return {

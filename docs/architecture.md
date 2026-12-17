@@ -207,7 +207,7 @@ Deux exemples : `CounterWorkflow`, le plus petit possible
 | Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
 
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
-refus d'écraser la ligne d'un autre, un même id deux fois dans une écriture refusé comme par
+écriture par champ, élément absent introuvable, un même id inséré deux fois refusé comme par
 Postgres, ordre de création) : un cas d'usage qui passe ses tests unitaires se comporte de la
 même façon sur Supabase. Les tests d'intégration le vérifient. Les événements, eux, ne sont pas
 doublés : les tests e2e passent par l'émetteur de NestJS et les vrais handlers, et attendent l'effet

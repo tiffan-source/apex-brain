@@ -29,7 +29,7 @@ describe.skipIf(!integrationEnabled)('Supabase — conversations (intégration)'
 
   it("trouve la conversation créée avec l'objectif, pour sa propriétaire seulement", async () => {
     const objective = new Objective(testId('o'), 'Avec conversation');
-    await objectives.save(objective, alice);
+    await objectives.insert(objective, alice);
 
     const conversation = await query.execute({ externalReferenceId: objective.id, ownerId: alice });
 
@@ -40,7 +40,7 @@ describe.skipIf(!integrationEnabled)('Supabase — conversations (intégration)'
 
   it("ajoute des messages sans doublon, datés par la base, et les rend dans l'ordre", async () => {
     const objective = new Objective(testId('o'), 'Messages');
-    await objectives.save(objective, alice);
+    await objectives.insert(objective, alice);
     const conversation = await query.execute({
       externalReferenceId: objective.id,
       ownerId: alice,
@@ -80,7 +80,7 @@ describe.skipIf(!integrationEnabled)('Supabase — conversations (intégration)'
 
   it("emporte la conversation et ses messages avec l'objectif", async () => {
     const objective = new Objective(testId('o'), 'À supprimer');
-    await objectives.save(objective, alice);
+    await objectives.insert(objective, alice);
     const conversation = await query.execute({ externalReferenceId: objective.id, ownerId: alice });
     if (!conversation) throw new Error('conversation attendue');
     const messageId = testId('m');

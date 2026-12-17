@@ -131,28 +131,6 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
     super();
   }
 
-  async save(objective: Objective, ownerId: string): Promise<boolean> {
-    if (this.db.failWrites) return false;
-
-    const objectiveRows: Array<Omit<ObjectiveRow, 'createdAt'>> = [];
-    const taskRows: Array<Omit<TaskRow, 'createdAt'>> = [];
-    flatten(objective, ownerId, objectiveRows, taskRows);
-
-    // Comme Postgres (« ON CONFLICT DO UPDATE command cannot affect row a second time ») : un même
-    // id deux fois dans une écriture la fait échouer.
-    if (hasDuplicateIds(objectiveRows) || hasDuplicateIds(taskRows)) return false;
-
-    // Comme l'adaptateur Supabase : jamais d'écriture sur la ligne d'un autre propriétaire.
-    const foreign =
-      objectiveRows.some((row) => this.ownedByAnother(this.db.objectives.get(row.id), ownerId)) ||
-      taskRows.some((row) => this.ownedByAnother(this.db.tasks.get(row.id), ownerId));
-    if (foreign) return false;
-
-    objectiveRows.forEach((row) => this.db.upsertObjective(row));
-    taskRows.forEach((row) => this.db.upsertTask(row));
-    return true;
-  }
-
   async insert(objective: Objective, ownerId: string): Promise<Objective> {
     const parentId = objective.parentId ?? null;
     if (parentId && this.db.objectives.get(parentId)?.ownerId !== ownerId) {
@@ -234,9 +212,6 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
     return true;
   }
 
-  private ownedByAnother(row: { ownerId: string } | undefined, ownerId: string): boolean {
-    return row !== undefined && row.ownerId !== ownerId;
-  }
 }
 
 export class InMemoryTaskRepository extends TaskRepository {
@@ -338,23 +313,6 @@ export function createInMemoryObjectiveInfrastructure() {
   };
 }
 
-function flatten(
-  objective: Objective,
-  ownerId: string,
-  objectiveRows: Array<Omit<ObjectiveRow, 'createdAt'>>,
-  taskRows: Array<Omit<TaskRow, 'createdAt'>>,
-): void {
-  objectiveRows.push(toObjectiveRow(objective, ownerId));
-
-  for (const task of objective.tasks) {
-    taskRows.push(toTaskRow(task, objective.id, ownerId));
-  }
-
-  for (const subObjective of objective.subObjectives) {
-    flatten(subObjective, ownerId, objectiveRows, taskRows);
-  }
-}
-
 function toObjectiveRow(objective: Objective, ownerId: string): Omit<ObjectiveRow, 'createdAt'> {
   return {
     id: objective.id,
@@ -380,10 +338,6 @@ function toTaskRow(task: Task, objectiveId: string, ownerId: string): Omit<TaskR
     urgency: task.urgency,
     objectiveId,
   };
-}
-
-function hasDuplicateIds(rows: Array<{ id: string }>): boolean {
-  return new Set(rows.map((row) => row.id)).size !== rows.length;
 }
 
 function collectSubtree(rootId: string, rows: ObjectiveRow[]): Set<string> {
