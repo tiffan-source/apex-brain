@@ -97,6 +97,20 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     });
   });
 
+  it("retrouve l'objectif principal d'un objectif, d'une étape profonde et d'un pas, pour sa propriétaire seulement", async () => {
+    const { root, stage, todo } = await seedTree();
+    const deep = new Objective(testId('s'), 'Sous-étape');
+    const reloadedStage = (await objectives.findById(stage.id, alice)) as Objective;
+    reloadedStage.addSubObjective(deep);
+    expect(await objectives.save(reloadedStage, alice)).toBe(true);
+
+    for (const elementId of [root.id, deep.id, todo.id]) {
+      await expect(objectives.findMainObjectiveId(elementId, alice)).resolves.toBe(root.id);
+      await expect(objectives.findMainObjectiveId(elementId, mallory)).resolves.toBeNull();
+    }
+    await expect(objectives.findMainObjectiveId('inconnu', alice)).resolves.toBeNull();
+  });
+
   it('filtre les pas par propriétaire', async () => {
     const { done } = await seedTree();
 

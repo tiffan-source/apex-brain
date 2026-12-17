@@ -99,8 +99,9 @@ cache sans tout relire :
 - Une commande sans effet réussit (`200` avec l'entité) : `completeTask` sur un pas fait,
   `reopenTask` sur un pas à faire, `removeObjectiveDeadline` sans échéance, `moveTask` vers
   l'objectif qui porte déjà le pas. Un client peut la rejouer après une coupure.
-- `moveTask` déplace le pas vers une autre étape, un objectif, un ancêtre ; un objectif d'une autre
-  personne répond `404 OBJECTIVE_NOT_FOUND`.
+- `moveTask` déplace un pas dans son arbre : vers l'objectif principal ou une de ses étapes, à
+  n'importe quel niveau (ADR 0011). Une destination hors de l'arbre répond `404 OBJECTIVE_NOT_FOUND`,
+  comme une destination inconnue ou appartenant à une autre personne.
 - `deleteObjective` vaut pour un objectif comme pour une étape, et emporte tout ce qui en dépend :
   ses étapes, leurs pas et, pour un objectif principal, sa conversation, ses messages et son
   assistant (arrêté même en plein tour). Supprimer une étape ne touche ni à son objectif, ni à sa
