@@ -14,7 +14,7 @@ export class ReopenTaskUsecase {
 
   execute(input: ReopenTaskInput): Promise<Result<TaskCommandOutput>> {
     return runWithResult<TaskCommandOutput>(
-      () => editTask(this.repository, input.taskId, input.ownerId, (task) => task.setDone(false)),
+      () => editTask(this.repository, input.taskId, input.ownerId, { done: false }),
       TASK_EDITION_ERRORS,
       'Failed to reopen task',
     );

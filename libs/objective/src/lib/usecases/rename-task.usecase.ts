@@ -15,7 +15,7 @@ export class RenameTaskUsecase {
 
   execute(input: RenameTaskInput): Promise<Result<TaskCommandOutput>> {
     return runWithResult<TaskCommandOutput>(
-      () => editTask(this.repository, input.taskId, input.ownerId, (task) => task.setTitle(input.title)),
+      () => editTask(this.repository, input.taskId, input.ownerId, { title: input.title }),
       TASK_EDITION_ERRORS,
       'Failed to rename task',
     );
