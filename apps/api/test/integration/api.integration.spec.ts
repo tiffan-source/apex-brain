@@ -430,10 +430,7 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
       .patch(`/v2/objectives/${objectiveId}/collaborators/${bob.id}/change-right`)
       .set(as(premiumAlice))
       .send({ right: 'read' });
-    expect([changed.status, changed.body]).toEqual([
-      200,
-      { id: bob.id, name: bob.email, email: bob.email, right: 'read' },
-    ]);
+    expect([changed.status, changed.body]).toEqual([200, { id: bob.id, right: 'read' }]);
     const readOnly = await http().patch(`/v2/tasks/${step.body.id}/reopen`).set(as(bob));
     expect([readOnly.status, readOnly.body.error.code]).toEqual([403, 'WRITE_RIGHT_REQUIRED']);
 
