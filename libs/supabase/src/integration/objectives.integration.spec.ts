@@ -32,26 +32,27 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
   });
 
   /**
-   * Un objectif avec une étape et deux pas, dont un fait, ajoutés l'un après l'autre comme le font
-   * les cas d'usage (un `save` par geste). Les lignes écrites par un même `save` partagent leur
-   * `created_at` : leur ordre ne dépend plus que de leur id.
+   * Un objectif avec une étape et deux pas, dont un fait, insérés l'un après l'autre comme le font
+   * les cas d'usage (une insertion par geste).
    */
   async function seedTree() {
     const root = new Objective(testId('o'), 'Courir un marathon');
     root.setWhy('Pour moi');
-    const stage = new Objective(testId('s'), 'Préparer le corps');
-    root.addSubObjective(stage);
+    await objectives.insert(root, alice);
+    const stage = await insertStage(root.id, 'Préparer le corps');
     const done = new Task(testId('t'), 'Acheter des chaussures', 2, 4).setDone(true) as Task;
     done.setDescription('Chez le spécialiste');
-    stage.addTask(done);
-    expect(await objectives.save(root, alice)).toBe(true);
-
+    await tasks.insert(done, stage.id, alice);
     const todo = new Task(testId('t'), 'Courir 5 km', 4, 2);
-    const reloadedStage = (await objectives.findById(stage.id, alice)) as Objective;
-    reloadedStage.addTask(todo);
-    expect(await objectives.save(reloadedStage, alice)).toBe(true);
+    await tasks.insert(todo, stage.id, alice);
 
     return { root, stage, done, todo };
+  }
+
+  async function insertStage(parentId: string, title: string, ownerId = alice) {
+    const stage = new Objective(testId('s'), title);
+    stage.setParentId(parentId);
+    return objectives.insert(stage, ownerId);
   }
 
   it("enregistre et recharge l'arbre complet, dans l'ordre de création", async () => {
@@ -67,14 +68,17 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     ]);
   });
 
-  it("ne rend rien à une autre personne et refuse qu'elle écrase l'objectif", async () => {
+  it("ne rend rien à une autre personne et ne la laisse pas insérer sous l'objectif d'une autre", async () => {
     const { root } = await seedTree();
 
     await expect(objectives.findById(root.id, mallory)).resolves.toBeNull();
 
-    const stolen = new Objective(root.id, 'Volé');
-    await expect(objectives.save(stolen, mallory)).resolves.toBe(false);
-    await expect(objectives.findById(root.id, alice)).resolves.toMatchObject({ title: 'Courir un marathon' });
+    await expect(insertStage(root.id, 'Volée', mallory)).rejects.toBeInstanceOf(ObjectiveNotFoundError);
+    await expect(objectives.insert(new Objective(root.id, 'Volé'), mallory)).rejects.toThrow();
+    await expect(objectives.findById(root.id, alice)).resolves.toMatchObject({
+      title: 'Courir un marathon',
+      subObjectives: [expect.objectContaining({ title: 'Préparer le corps' })],
+    });
   });
 
   it('recharge le pas et ses voisins complets, et déplacer un pas ne remet pas ses voisins à « non faits »', async () => {
@@ -104,10 +108,7 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
 
   it("retrouve l'objectif principal d'un objectif, d'une étape profonde et d'un pas, pour sa propriétaire seulement", async () => {
     const { root, stage, todo } = await seedTree();
-    const deep = new Objective(testId('s'), 'Sous-étape');
-    const reloadedStage = (await objectives.findById(stage.id, alice)) as Objective;
-    reloadedStage.addSubObjective(deep);
-    expect(await objectives.save(reloadedStage, alice)).toBe(true);
+    const deep = await insertStage(stage.id, 'Sous-étape');
 
     for (const elementId of [root.id, deep.id, todo.id]) {
       await expect(objectives.findMainObjectiveId(elementId, alice)).resolves.toBe(root.id);
@@ -219,10 +220,7 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
 
     it('ne fait revenir ni un pas ni une étape effacés', async () => {
       const { root, stage, done } = await seedTree();
-      const direct = new Task(testId('t'), 'Sur l’objectif', 1, 1);
-      const reloaded = (await objectives.findById(root.id, alice)) as Objective;
-      reloaded.addTask(direct);
-      expect(await objectives.save(reloaded, alice)).toBe(true);
+      const direct = await tasks.insert(new Task(testId('t'), 'Sur l’objectif', 1, 1), root.id, alice);
       await tasks.delete(direct.id, alice);
       await objectives.delete(stage.id, alice);
 
@@ -231,6 +229,23 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
       await expect(tasks.findById(direct.id, alice)).resolves.toBeNull();
       await expect(tasks.findById(done.id, alice)).resolves.toBeNull();
       await expect(objectives.findById(stage.id, alice)).resolves.toBeNull();
+    });
+
+    it('ne fait revenir ni un pas ni une étape effacés après un ajout ou un déplacement', async () => {
+      const { root, stage, done, todo } = await seedTree();
+      const other = await insertStage(root.id, 'Autre étape');
+      await tasks.delete(todo.id, alice);
+      await objectives.delete(stage.id, alice);
+
+      const added = await tasks.insert(new Task(testId('t'), 'Nouveau', 1, 1), root.id, alice);
+      await insertStage(root.id, 'Encore une');
+      const moved = await tasks.insert(new Task(testId('t'), 'À déplacer', 1, 1), other.id, alice);
+      await tasks.updateFields(moved.id, { objectiveId: root.id }, alice);
+
+      await expect(tasks.findById(todo.id, alice)).resolves.toBeNull();
+      await expect(tasks.findById(done.id, alice)).resolves.toBeNull();
+      await expect(objectives.findById(stage.id, alice)).resolves.toBeNull();
+      await expect(tasks.findById(added.id, alice)).resolves.not.toBeNull();
     });
   });
 
@@ -251,8 +266,7 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
   it("refuse pour porteur l'objectif d'une autre personne ou un objectif absent, sans rien écrire", async () => {
     const { done } = await seedTree();
     const before = await tasks.findById(done.id, alice);
-    const foreign = new Objective(testId('o'), 'À Mallory');
-    expect(await objectives.save(foreign, mallory)).toBe(true);
+    const foreign = await objectives.insert(new Objective(testId('o'), 'À Mallory'), mallory);
 
     for (const objectiveId of [foreign.id, testId('o')]) {
       await expect(tasks.updateFields(done.id, { objectiveId }, alice)).rejects.toBeInstanceOf(
@@ -283,8 +297,7 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
 
   it("ne déplace rien au nom d'une autre personne, ni vers son objectif", async () => {
     const { root, todo } = await seedTree();
-    const foreign = new Objective(testId('o'), 'À Mallory');
-    expect(await objectives.save(foreign, mallory)).toBe(true);
+    const foreign = await objectives.insert(new Objective(testId('o'), 'À Mallory'), mallory);
     const before = await tasks.findById(todo.id, alice);
     const move = new MoveTaskUsecase(objectives, tasks);
 
@@ -301,11 +314,8 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
 
   it('supprime un objectif avec son sous-arbre, au nom de sa propriétaire seulement', async () => {
     const { root, stage, done, todo } = await seedTree();
-    const subStage = new Objective(testId('s'), 'Sous-étape');
-    const reloadedStage = (await objectives.findById(stage.id, alice)) as Objective;
-    reloadedStage.addSubObjective(subStage);
-    subStage.addTask(new Task(testId('t'), 'Au fond', 1, 1));
-    expect(await objectives.save(reloadedStage, alice)).toBe(true);
+    const subStage = await insertStage(stage.id, 'Sous-étape');
+    const deepTask = await tasks.insert(new Task(testId('t'), 'Au fond', 1, 1), subStage.id, alice);
 
     await expect(objectives.delete(root.id, mallory)).resolves.toBe(false);
     await expect(objectives.delete(stage.id, mallory)).resolves.toBe(false);
@@ -318,16 +328,13 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     await expect(objectives.findById(subStage.id, alice)).resolves.toBeNull();
     await expect(tasks.findById(done.id, alice)).resolves.toBeNull();
     await expect(tasks.findById(todo.id, alice)).resolves.toBeNull();
-    await expect(tasks.findById(subStage.tasks[0].id, alice)).resolves.toBeNull();
+    await expect(tasks.findById(deepTask.id, alice)).resolves.toBeNull();
     await expect(objectives.delete(root.id, alice)).resolves.toBe(false);
   });
 
   it('supprime une étape sans toucher à son objectif', async () => {
     const { root, stage, done } = await seedTree();
-    const direct = new Task(testId('t'), 'Sur l’objectif', 1, 1);
-    const reloadedRoot = (await objectives.findById(root.id, alice)) as Objective;
-    reloadedRoot.addTask(direct);
-    expect(await objectives.save(reloadedRoot, alice)).toBe(true);
+    const direct = await tasks.insert(new Task(testId('t'), 'Sur l’objectif', 1, 1), root.id, alice);
 
     await expect(objectives.delete(stage.id, alice)).resolves.toBe(true);
 
@@ -372,8 +379,8 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
   it("BFF : rend l'arbre de la personne, et seulement le sien, avec `done` tel qu'il est en base", async () => {
     const { root, stage, done, todo } = await seedTree();
     const malloryObjective = new Objective(testId('o'), 'Objectif de Mallory');
-    malloryObjective.addTask(new Task(testId('t'), 'Pas de Mallory', 3, 3));
-    await objectives.save(malloryObjective, mallory);
+    await objectives.insert(malloryObjective, mallory);
+    await tasks.insert(new Task(testId('t'), 'Pas de Mallory', 3, 3), malloryObjective.id, mallory);
 
     const aliceTree = await tree.execute({ ownerId: alice });
     const node = aliceTree.objectives.find((objective) => objective.id === root.id);

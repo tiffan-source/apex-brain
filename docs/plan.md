@@ -108,8 +108,7 @@ document OpenAPI est servi par l'API sur `/docs` et `/docs-json`.
 1. **Propriété explicite** ([ADR 0002](./adr/0002-acces-aux-donnees.md)). Le serveur accède à
    Supabase avec la clé secrète : chaque lecture et chaque écriture des ports du domaine reçoit
    l'`ownerId`, et les adaptateurs filtrent sur `user_id`. Sans cela, un utilisateur pouvait
-   modifier l'objectif d'un autre en connaissant son id, et un `save` aurait même réécrit le
-   `user_id` de tout le sous-arbre. La RLS reste active en base pour tout accès direct.
+   modifier l'objectif d'un autre en connaissant son id. La RLS reste active en base pour tout accès direct.
 2. **Authentification sans état** ([ADR 0003](./adr/0003-authentification.md)). Le port
    `AuthProvider` ne suppose plus une session stockée dans le client : `register`, `login`,
    `refresh`, `logout(accessToken)`, `whoAmI(accessToken)`. Les jetons sont vérifiés par
@@ -272,6 +271,13 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   faire exister une personne (avec ses rôles, [ADR 0008](./adr/0008-roles.md)) : le cas d'usage a
   sa place dans `libs/user`, qui ne porte aujourd'hui que le modèle. Sujet à part, à traiter pour
   lui-même : il touche au port `AuthProvider` et à la dépendance `auth` → `user`, pas aux quotas.
+- **Écritures ciblées** ([ADR 0011](./adr/0011-ecritures-ciblees-et-pas-dans-son-arbre.md),
+  [#28](https://github.com/tiffan-source/apex-brain/issues/28)) : fait (17 décembre 2026). Le port
+  des objectifs n'enregistre plus d'arbre (plus de `save`, ni dans l'adaptateur Supabase, ni dans
+  les doublures) : il insère une ligne, change des champs, lit, efface. Chaque écriture est une
+  seule instruction filtrée sur l'id et sur `user_id`, ce qui remplace la garde contre les lignes
+  d'autrui. Une écriture sur un objectif ne fait donc plus revenir un pas ou une étape effacés ;
+  c'est le prérequis de la collaboration ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)).
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.
@@ -313,10 +319,5 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
 
 - `WhatIsTodayFocusUsecase` garde les pas déjà faits dans les cinq pas du jour (comportement
   d'Apex conservé). S'ils doivent sortir du focus une fois cochés, c'est un filtre à ajouter.
-- `ObjectiveRepository.save` réécrit tout l'arbre chargé : une écriture commencée avant une
-  suppression peut faire réapparaître ce qui vient d'être supprimé. Les ajouts (commandes et Akari)
-  n'en dépendent plus : ils insèrent une seule ligne (`insert`, ADR 0011), et les commandes qui
-  renomment, précisent ou datent un objectif ou une étape n'écrivent que leurs champs
-  (`updateFields`). Reste `moveTask`.
 - Le client web n'utilise plus `WhatIsTodayFocusUsecase` depuis la V1 (pas d'écran Aujourd'hui) :
   l'endpoint est exposé pour le mobile, à retirer s'il n'en a pas l'usage.

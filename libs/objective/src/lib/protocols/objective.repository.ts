@@ -17,12 +17,6 @@ export interface ObjectiveChanges {
  */
 export abstract class ObjectiveRepository {
   /**
-   * Enregistrer l'objectif, ses pas et tout son sous-arbre chargé.
-   * Rend `false` si l'enregistrement n'a pas abouti.
-   */
-  abstract save(objective: Objective, ownerId: string): Promise<boolean>;
-
-  /**
    * Insérer un objectif principal, ou une étape sous son `parentId` : une seule ligne, sans les pas
    * ni les étapes que porterait l'entité donnée. Rend l'élément tel qu'il est enregistré.
    * Lève `ObjectiveNotFoundError` si le porteur n'existe pas (ou plus) pour ce propriétaire,

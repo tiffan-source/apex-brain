@@ -1,4 +1,3 @@
-import { Objective, Task } from '@org/objective';
 import { ObjectiveMapper, ObjectiveRow } from './objective.mapper';
 import { TaskRow } from './task.mapper';
 
@@ -25,47 +24,34 @@ const taskRow = (row: Partial<TaskRow> & { id: string; objective_id: string }): 
 });
 
 describe('ObjectiveMapper', () => {
-  it("met à plat un arbre au nom du propriétaire, et le reconstruit à l'identique", () => {
-    const root = new Objective('o1', 'Courir un marathon');
-    root.setWhy('Pour moi');
-    root.setDueDate(new Date('2027-04-01T00:00:00.000Z'));
-    const stage = new Objective('s1', 'Préparer le corps');
-    root.addSubObjective(stage);
-    const task = new Task('t1', 'Courir 5 km', 4, 2);
-    task.setDescription('Le dimanche');
-    task.setDone(true);
-    stage.addTask(task);
+  it("reconstruit l'arbre à partir des lignes, pas compris", () => {
+    const rebuilt = ObjectiveMapper.toDomain(
+      [
+        objectiveRow({ id: 'o1', title: 'Courir un marathon', why: 'Pour moi' }),
+        objectiveRow({ id: 's1', title: 'Préparer le corps', parent_id: 'o1' }),
+      ],
+      [
+        taskRow({
+          id: 't1',
+          objective_id: 's1',
+          title: 'Courir 5 km',
+          description: 'Le dimanche',
+          done: true,
+          importance: 4,
+        }),
+      ],
+      'o1',
+    );
 
-    const flat = ObjectiveMapper.flatten(root, 'alice');
-
-    expect(flat.objectives).toEqual([
-      objectiveRow({
-        id: 'o1',
-        title: 'Courir un marathon',
-        why: 'Pour moi',
-        due_date: '2027-04-01T00:00:00.000Z',
-      }),
-      objectiveRow({ id: 's1', title: 'Préparer le corps', parent_id: 'o1' }),
-    ]);
-    expect(flat.tasks).toEqual([
-      taskRow({
-        id: 't1',
-        objective_id: 's1',
-        title: 'Courir 5 km',
-        description: 'Le dimanche',
-        done: true,
-        importance: 4,
-      }),
-    ]);
-
-    const rebuilt = ObjectiveMapper.toDomain(flat.objectives, flat.tasks, 'o1');
+    expect(rebuilt?.why).toBe('Pour moi');
+    expect(rebuilt?.subObjectives[0].parentId).toBe('o1');
     expect(rebuilt?.subObjectives[0].tasks[0]).toMatchObject({
       id: 't1',
       done: true,
       description: 'Le dimanche',
+      importance: 4,
       objectiveId: 's1',
     });
-    expect(rebuilt?.subObjectives[0].parentId).toBe('o1');
   });
 
   it('reconstruit une étape demandée comme racine, en gardant son parent', () => {
