@@ -7,7 +7,7 @@ import {
 import { Objective } from '../models/objective';
 import { Task } from '../models/task';
 import { ObjectiveRepository } from '../protocols/objective.repository';
-import { TaskRepository } from '../protocols/task.repository';
+import { TaskChanges, TaskRepository } from '../protocols/task.repository';
 
 export type ObjectiveRow = {
   id: string;
@@ -217,22 +217,21 @@ export class InMemoryTaskRepository extends TaskRepository {
     return row && row.ownerId === ownerId ? this.db.toTask(row) : null;
   }
 
-  async update(task: Task, ownerId: string): Promise<boolean> {
-    if (this.db.failWrites) return false;
+  async updateFields(taskId: string, changes: TaskChanges, ownerId: string): Promise<Task | null> {
+    if (this.db.failWrites) throw new Error(`Failed to update task ${taskId}`);
 
-    const row = this.db.tasks.get(task.id);
-    if (!row || row.ownerId !== ownerId) return false;
+    const row = this.db.tasks.get(taskId);
+    if (!row || row.ownerId !== ownerId) return null;
 
-    this.db.upsertTask({
+    const saved: TaskRow = {
       ...row,
-      title: task.title,
-      description: task.description ?? null,
-      dueDate: task.dueDate ?? null,
-      done: task.done,
-      importance: task.importance,
-      urgency: task.urgency,
-    });
-    return true;
+      title: changes.title ?? row.title,
+      importance: changes.importance ?? row.importance,
+      urgency: changes.urgency ?? row.urgency,
+      done: changes.done ?? row.done,
+    };
+    this.db.upsertTask(saved);
+    return this.db.toTask(saved);
   }
 
   async delete(taskId: string, ownerId: string): Promise<boolean> {

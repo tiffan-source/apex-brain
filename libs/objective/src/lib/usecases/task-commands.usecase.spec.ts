@@ -101,6 +101,68 @@ describe('Commandes sur un pas', () => {
     expect(result).toMatchObject({ success: false, error: { code: 'FAIL_TO_SAVE_TASK' } });
   });
 
+  it('ne change que les champs du geste et laisse le reste du pas tel quel', async () => {
+    const { db, rename, reprioritize, complete, reopen } = setup();
+    const dueDate = new Date('2027-01-15T00:00:00.000Z');
+    seedTask(db, {
+      id: 't4',
+      ownerId: 'alice',
+      objectiveId: 's1',
+      title: 'Nager',
+      description: 'En piscine',
+      dueDate,
+      importance: 4,
+      urgency: 5,
+    });
+    const before = { ...db.tasks.get('t4') };
+
+    await rename.execute({ taskId: 't4', title: 'Nager 1 km', ownerId: 'alice' });
+    expect(db.tasks.get('t4')).toEqual({ ...before, title: 'Nager 1 km' });
+
+    await reprioritize.execute({ taskId: 't4', importance: 1, urgency: 2, ownerId: 'alice' });
+    expect(db.tasks.get('t4')).toEqual({ ...before, title: 'Nager 1 km', importance: 1, urgency: 2 });
+
+    await complete.execute({ taskId: 't4', ownerId: 'alice' });
+    expect(db.tasks.get('t4')).toEqual({
+      ...before,
+      title: 'Nager 1 km',
+      importance: 1,
+      urgency: 2,
+      done: true,
+    });
+
+    await reopen.execute({ taskId: 't4', ownerId: 'alice' });
+    expect(db.tasks.get('t4')).toEqual({ ...before, title: 'Nager 1 km', importance: 1, urgency: 2 });
+  });
+
+  it('ne trouve pas un pas effacé, et ne le recrée pas', async () => {
+    const { db, rename, reprioritize, complete, reopen } = setup();
+    db.tasks.delete('t1');
+
+    for (const result of [
+      await rename.execute({ taskId: 't1', title: 'Revenu', ownerId: 'alice' }),
+      await reprioritize.execute({ taskId: 't1', importance: 1, urgency: 1, ownerId: 'alice' }),
+      await complete.execute({ taskId: 't1', ownerId: 'alice' }),
+      await reopen.execute({ taskId: 't1', ownerId: 'alice' }),
+    ]) {
+      expect(result).toMatchObject({ success: false, error: { code: 'TASK_NOT_FOUND' } });
+    }
+    expect(db.tasks.has('t1')).toBe(false);
+  });
+
+  it('réussit quand la commande ne change rien', async () => {
+    const { rename, reprioritize } = setup();
+    const unchanged = {
+      success: true,
+      data: { id: 't1', title: 'Courir', importance: 3, urgency: 2, done: false, objectiveId: 's1' },
+    };
+
+    expect(await rename.execute({ taskId: 't1', title: 'Courir', ownerId: 'alice' })).toEqual(unchanged);
+    expect(await reprioritize.execute({ taskId: 't1', importance: 3, urgency: 2, ownerId: 'alice' })).toEqual(
+      unchanged,
+    );
+  });
+
   describe('MoveTaskUsecase', () => {
     it('déplace le pas vers une autre étape de son arbre sans toucher à ses voisins', async () => {
       const { db, move } = setup();

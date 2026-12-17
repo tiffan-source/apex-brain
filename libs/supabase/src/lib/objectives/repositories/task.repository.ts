@@ -1,4 +1,4 @@
-import { Task, TaskRepository } from '@org/objective';
+import { Task, TaskChanges, TaskRepository } from '@org/objective';
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { TaskMapper } from '../mapper/task.mapper';
 
@@ -40,20 +40,23 @@ export class SupabaseTaskRepository implements TaskRepository {
     return data ? TaskMapper.toDomain(data) : null;
   }
 
-  async update(task: Task, ownerId: string): Promise<boolean> {
+  async updateFields(taskId: string, changes: TaskChanges, ownerId: string): Promise<Task | null> {
+    // Une seule instruction : deux écritures sur des champs différents du même pas tiennent toutes
+    // les deux, et un pas effacé entre-temps n'est pas recréé.
     const { data, error } = await this.db
       .from('tasks')
-      .update(TaskMapper.toPersistence(task))
-      .eq('id', task.id)
+      .update(TaskMapper.toColumns(changes))
+      .eq('id', taskId)
       .eq('user_id', ownerId)
-      .select('id');
+      .select('*')
+      .maybeSingle();
 
     if (error) {
       console.error('Erreur sauvegarde tâche:', error);
-      return false;
+      throw new Error(`Erreur sauvegarde tâche: ${error.message}`);
     }
 
-    return (data?.length ?? 0) === 1;
+    return data ? TaskMapper.toDomain(data) : null;
   }
 
   async delete(taskId: string, ownerId: string): Promise<boolean> {

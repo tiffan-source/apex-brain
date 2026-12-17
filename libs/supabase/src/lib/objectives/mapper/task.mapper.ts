@@ -1,10 +1,7 @@
-import { Task } from '@org/objective';
+import { Task, TaskChanges } from '@org/objective';
 import { Database } from '../../database.types';
 
 export type TaskRow = Omit<Database['public']['Tables']['tasks']['Row'], 'created_at'>;
-
-/** Les colonnes d'un pas qu'une modification peut changer (ni son propriétaire, ni son objectif). */
-export type TaskUpdateRow = Omit<TaskRow, 'objective_id' | 'user_id'>;
 
 export class TaskMapper {
   static toDomain(row: TaskRow): Task {
@@ -18,7 +15,8 @@ export class TaskMapper {
     return task;
   }
 
-  static toPersistence(task: Task): TaskUpdateRow {
+  /** Toutes les colonnes d'un pas, sauf son propriétaire et son porteur (enregistrement d'un arbre). */
+  static toPersistence(task: Task): Omit<TaskRow, 'objective_id' | 'user_id'> {
     return {
       id: task.id,
       title: task.title,
@@ -27,6 +25,18 @@ export class TaskMapper {
       urgency: task.urgency,
       due_date: task.dueDate ? task.dueDate.toISOString() : null,
       done: task.done,
+    };
+  }
+
+  /** Les colonnes nommées par le changement ; un champ absent (`undefined`) n'est pas envoyé. */
+  static toColumns(
+    changes: TaskChanges,
+  ): Partial<Pick<TaskRow, 'title' | 'importance' | 'urgency' | 'done'>> {
+    return {
+      title: changes.title,
+      importance: changes.importance,
+      urgency: changes.urgency,
+      done: changes.done,
     };
   }
 }
