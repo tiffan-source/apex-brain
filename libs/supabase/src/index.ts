@@ -18,3 +18,12 @@ export * from './lib/auth/auth-error.translator';
 
 export * from './lib/chat/queries/get-conversation.query';
 export * from './lib/chat/commands/add-message.command';
+
+// collaboration
+
+export * from './lib/collaboration/collaboration.repository';
+export * from './lib/collaboration/tree-locator';
+export * from './lib/collaboration/people';
+export * from './lib/collaboration/bff/get-shared-objective-tree.query';
+export * from './lib/collaboration/bff/get-participants.query';
+export * from './lib/collaboration/bff/get-invitations.query';

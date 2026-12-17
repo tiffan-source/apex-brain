@@ -8,6 +8,7 @@ import {
 } from '@supabase/supabase-js';
 import { SupabaseClientDataAccess } from '../supabase-client';
 import { translateAuthError } from './auth-error.translator';
+import { displayNameOf } from './display-name';
 
 type Claims = {
   sub?: string;
@@ -114,11 +115,6 @@ function isClosedSessionError(error: { status?: number; code?: string }): boolea
     error.code === 'session_not_found' ||
     error.code === 'bad_jwt'
   );
-}
-
-function displayNameOf(metadata: Record<string, unknown> | undefined): string | undefined {
-  const candidate = metadata?.['display_name'] ?? metadata?.['full_name'] ?? metadata?.['name'];
-  return typeof candidate === 'string' && candidate.trim() ? candidate.trim() : undefined;
 }
 
 /**

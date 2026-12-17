@@ -24,10 +24,13 @@ export function createIntegrationAccess(): SupabaseClientDataAccess {
   return new SupabaseClientDataAccess(integrationConfig());
 }
 
-/** Créer une personne confirmée (avec des rôles dans `app_metadata`, si besoin) et rendre son id. */
+/**
+ * Créer une personne et rendre son id. Son adresse est confirmée, sauf `emailConfirmed: false` ;
+ * des rôles (dans `app_metadata`) et un nom affiché (dans `user_metadata`) au besoin.
+ */
 export async function createTestUser(
   label: string,
-  options: { roles?: unknown[] } = {},
+  options: { roles?: unknown[]; emailConfirmed?: boolean; displayName?: string } = {},
 ): Promise<{ id: string; email: string; password: string }> {
   const config = integrationConfig();
   const admin = createClient<Database>(config.url, config.secretKey, {
@@ -38,8 +41,9 @@ export async function createTestUser(
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password,
-    email_confirm: true,
+    email_confirm: options.emailConfirmed ?? true,
     ...(options.roles ? { app_metadata: { roles: options.roles } } : {}),
+    ...(options.displayName ? { user_metadata: { display_name: options.displayName } } : {}),
   });
 
   if (error || !data.user) {
@@ -51,3 +55,21 @@ export async function createTestUser(
 
 /** Un id unique pour une ligne de test. */
 export const testId = (prefix: string) => `${prefix}-${globalThis.crypto.randomUUID()}`;
+
+/**
+ * Un client de l'API de données au nom d'une personne connectée (rôle `authenticated`), comme en
+ * aurait un client qui contournerait l'API : pour vérifier ce que la base lui refuse.
+ */
+export async function signedInDataClient(person: { email: string; password: string }) {
+  const config = integrationConfig();
+  const client = createClient<Database>(config.url, config.publishableKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  const { error } = await client.auth.signInWithPassword({ email: person.email, password: person.password });
+
+  if (error) {
+    throw new Error(`Connexion de la personne de test impossible : ${error.message}`);
+  }
+
+  return client;
+}
