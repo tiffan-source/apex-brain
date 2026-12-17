@@ -6,8 +6,8 @@
 import { CollaborationRight } from '../models/right';
 
 export type GetInvitationsInput = {
-  /** La personne qui lit : son adresse confirmée est lue dans l'annuaire, jamais reçue du client. */
-  inviteeId: string;
+  /** L'adresse du compte de la personne connectée, jamais reçue du client. */
+  inviteeEmail: string;
 };
 
 /** Ce qu'un invité voit avant d'accepter : qui l'invite, le titre de l'objectif, le droit proposé. */
@@ -24,10 +24,7 @@ export type GetInvitationsOutput = {
   invitations: ReceivedInvitation[];
 };
 
-/**
- * Les invitations faites à l'adresse confirmée d'une personne. Aucune si elle n'a pas confirmé son
- * adresse.
- */
+/** Les invitations faites à l'adresse du compte d'une personne. */
 export abstract class GetInvitationsQuery {
   abstract execute(input: GetInvitationsInput): Promise<GetInvitationsOutput>;
 }

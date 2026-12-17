@@ -65,7 +65,7 @@ objectif reste intact : il ne sait pas qu'un objectif se partage.
 
 - **Sept gestes**, donc sept commandes ([ADR 0006](./0006-commandes-et-bff.md)). Le propriétaire
   invite, annule, change le droit, retire ; l'invité accepte ou refuse ; le collaborateur quitte.
-- **Elle vise une adresse e-mail, pas un compte.** Le compte dont l'adresse confirmée est
+- **Elle vise une adresse e-mail, pas un compte.** Le compte dont l'adresse est
   celle-là, aujourd'hui ou après son inscription, la voit dans l'application et peut l'accepter :
   la collaboration est alors liée à ce compte. Le propriétaire reçoit la même réponse que
   l'adresse ait un compte ou non : rien ne révèle qui a un compte.
@@ -75,7 +75,7 @@ objectif reste intact : il ne sait pas qu'un objectif se partage.
 - **Sa vie** : elle attend sans expirer. Acceptée, elle devient une collaboration ; refusée ou
   annulée, elle disparaît, et le propriétaire peut inviter de nouveau. Le droit d'une invitation
   en attente ne se change pas : on l'annule et on réinvite.
-- **L'e-mail** part seulement quand aucun compte confirmé n'a l'adresse : il invite à rejoindre
+- **L'e-mail** part seulement quand aucun compte n'a l'adresse : il invite à rejoindre
   Apex. Un compte existant n'est prévenu que dans l'application. L'envoi passe par un port, avec
   un service d'e-mail transactionnel (Resend) et une doublure en mémoire. Il se fait dans le
   geste : s'il échoue, le geste échoue et l'invitation est défaite. Écarté : l'invitation de
@@ -123,10 +123,10 @@ mécanisme qui laisse le domaine intact convient.
   elle seule, pour ne réutiliser que deux types.
 - **Ce qu'elle porte** : les sept gestes, comme cas d'usage ; la place d'une personne sur un arbre
   (propriétaire, écriture, lecture, ou aucune), rendue comme une valeur par un service, à la
-  manière d'`AkariAccess.check` ; ses ports (invitations et collaborations, annuaire des
-  personnes, e-mail) ; ses lectures.
+  manière d'`AkariAccess.check` ; ses ports (invitations et collaborations, compte d'une
+  adresse, e-mail) ; ses lectures.
 - **Accès aux données** : chaque chemin filtre sur une personne (le propriétaire, le
-  collaborateur, ou l'adresse confirmée de l'invité) et a son test d'isolation
+  collaborateur, ou l'adresse du compte de l'invité) et a son test d'isolation
   ([ADR 0002](./0002-acces-aux-donnees.md)).
 
 ### Le contrat
@@ -156,7 +156,9 @@ Trois lectures nouvelles ; `GET /v2/bff/objective-tree` ne change pas :
 
 - **Deux prérequis hors du code** : la confirmation d'e-mail activée sur le projet hébergé (elle
   est désactivée dans la configuration locale), sans quoi n'importe qui accepterait l'invitation
-  d'une adresse qu'il ne possède pas ; un domaine d'envoi vérifié chez le service d'e-mail.
+  d'une adresse qu'il ne possède pas : la collaboration ne vérifie pas elle-même qu'une adresse est
+  confirmée, elle s'en remet à Supabase Auth, qui refuse la connexion d'un compte non confirmé ;
+  un domaine d'envoi vérifié chez le service d'e-mail.
 - **Une faute de frappe dans l'adresse** montre le titre de l'objectif à un inconnu, qui peut
   créer un compte et accepter. Le propriétaire le voit parmi les participants et peut le retirer.
 - **Un échec d'envoi** révèle au propriétaire que l'adresse n'a pas de compte, seulement quand le

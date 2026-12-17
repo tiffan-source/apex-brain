@@ -5,7 +5,7 @@
 --
 -- La collaboration n'existe qu'à travers l'API : la RLS est activée sur les deux tables sans aucune
 -- politique, anon et authenticated n'y ont aucun droit, et le serveur (service_role) y accède en
--- filtrant lui-même sur une personne : le propriétaire, le collaborateur, ou l'adresse confirmée de
+-- filtrant lui-même sur une personne : le propriétaire, le collaborateur, ou l'adresse du compte de
 -- l'invité (docs/adr/0002-acces-aux-donnees.md). La RLS des objectifs et des pas ne change pas : elle
 -- reste celle du propriétaire.
 
@@ -89,8 +89,8 @@ grant select, insert, update, delete on table public.objective_collaborations to
 
 -- 5. Accepter une invitation : elle devient une collaboration en une seule instruction. Deux
 -- acceptations simultanées ne créent pas deux collaborations : la seconde attend la première, ne
--- trouve plus l'invitation et ne rend rien. Filtré sur l'adresse confirmée de l'invité, que le
--- serveur lit dans l'annuaire. Une personne déjà collaboratrice (elle a changé d'adresse depuis)
+-- trouve plus l'invitation et ne rend rien. Filtré sur l'adresse du compte de l'invité, celle de la
+-- personne connectée. Une personne déjà collaboratrice (elle a changé d'adresse depuis)
 -- garde une seule collaboration, avec le droit proposé.
 create or replace function public.accept_objective_invitation(
   p_invitation_id text,
@@ -184,53 +184,52 @@ as $$
   where t.objective_id in (select s.id from public.get_shared_objectives(p_user_id) s);
 $$;
 
--- 8. L'annuaire des personnes. Les comptes vivent dans le schéma auth, que l'API de données n'expose
--- pas, et l'API d'administration de Supabase ne sait pas retrouver un compte par son adresse : ces
--- deux fonctions lisent auth.users avec les droits de leur propriétaire (security definer), et ne
--- rendent que ce que la collaboration montre d'une personne. `user_metadata` porte son nom affiché.
+-- 8. Les comptes. Ils vivent dans le schéma auth, que l'API de données n'expose pas, et l'API
+-- d'administration de Supabase ne sait pas retrouver un compte par son adresse : ces deux fonctions
+-- lisent auth.users avec les droits de leur propriétaire (security definer), et n'en rendent que le
+-- nécessaire. Confirmer une adresse reste l'affaire de Supabase Auth : elles n'en tiennent pas compte.
 
--- Le compte dont l'adresse **confirmée** est celle-ci, sans tenir compte de la casse ni des espaces
--- autour. Aucune ligne si personne n'a cette adresse, ou si son titulaire ne l'a pas confirmée.
-create or replace function public.find_confirmed_account_by_email(p_email text)
-returns table (id uuid, email text, email_confirmed boolean, user_metadata jsonb)
+-- L'id du compte de cette adresse, sans tenir compte de la casse ni des espaces autour. `null` si
+-- aucun compte ne la porte.
+create or replace function public.find_account_id_by_email(p_email text)
+returns uuid
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select u.id, u.email::text, true, coalesce(u.raw_user_meta_data, '{}'::jsonb)
+  select u.id
   from auth.users u
   where lower(u.email) = lower(btrim(p_email))
-    and u.email_confirmed_at is not null
   order by u.created_at, u.id
   limit 1;
 $$;
 
--- Les comptes de ces personnes : leur adresse, si elle est confirmée, et leur nom.
+-- L'adresse et le nom affiché (`user_metadata`) de ces comptes, pour les lectures BFF.
 create or replace function public.get_accounts(p_ids uuid[])
-returns table (id uuid, email text, email_confirmed boolean, user_metadata jsonb)
+returns table (id uuid, email text, user_metadata jsonb)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select u.id, u.email::text, u.email_confirmed_at is not null, coalesce(u.raw_user_meta_data, '{}'::jsonb)
+  select u.id, u.email::text, coalesce(u.raw_user_meta_data, '{}'::jsonb)
   from auth.users u
   where u.id = any (p_ids);
 $$;
 
 -- 9. Ces fonctions sont réservées au serveur. Sans ces `revoke`, toute fonction du schéma public
--- est exécutable par tous : n'importe quel compte lirait l'annuaire par l'API de données.
+-- est exécutable par tous : n'importe quel compte lirait les comptes par l'API de données.
 revoke execute on function public.accept_objective_invitation(text, uuid, text) from public, anon, authenticated;
 revoke execute on function public.locate_objective_tree(text) from public, anon, authenticated;
 revoke execute on function public.get_shared_objectives(uuid) from public, anon, authenticated;
 revoke execute on function public.get_shared_tasks(uuid) from public, anon, authenticated;
-revoke execute on function public.find_confirmed_account_by_email(text) from public, anon, authenticated;
+revoke execute on function public.find_account_id_by_email(text) from public, anon, authenticated;
 revoke execute on function public.get_accounts(uuid[]) from public, anon, authenticated;
 
 grant execute on function public.accept_objective_invitation(text, uuid, text) to service_role;
 grant execute on function public.locate_objective_tree(text) to service_role;
 grant execute on function public.get_shared_objectives(uuid) to service_role;
 grant execute on function public.get_shared_tasks(uuid) to service_role;
-grant execute on function public.find_confirmed_account_by_email(text) to service_role;
+grant execute on function public.find_account_id_by_email(text) to service_role;
 grant execute on function public.get_accounts(uuid[]) to service_role;

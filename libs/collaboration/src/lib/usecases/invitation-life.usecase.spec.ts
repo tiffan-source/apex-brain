@@ -5,18 +5,18 @@ import {
   seedInvitation,
   StandaloneTables,
 } from '../../testing';
-import { AcceptInvitationUsecase } from './accept-invitation.usecase';
+import { AcceptInvitationInput, AcceptInvitationUsecase } from './accept-invitation.usecase';
 import { CancelInvitationUsecase } from './cancel-invitation.usecase';
-import { DeclineInvitationUsecase } from './decline-invitation.usecase';
-import { InviteCollaboratorUsecase } from './invite-collaborator.usecase';
+import { DeclineInvitationInput, DeclineInvitationUsecase } from './decline-invitation.usecase';
+import { InviteCollaboratorInput, InviteCollaboratorUsecase } from './invite-collaborator.usecase';
 
 describe("La vie d'une invitation : annuler, accepter, refuser", () => {
   const setup = () => {
     const tables = new StandaloneTables();
-    tables.addPerson({ id: 'alice', email: 'alice@apex.test', displayName: 'Alice Martin' });
-    tables.addPerson({ id: 'bob', email: 'bob@apex.test' });
-    tables.addPerson({ id: 'dave', email: 'dave@apex.test', confirmed: false });
-    tables.addPerson({ id: 'mallory', email: 'mallory@apex.test' });
+    tables.addAccount({ id: 'alice', email: 'alice@apex.test', displayName: 'Alice Martin' });
+    tables.addAccount({ id: 'bob', email: 'bob@apex.test' });
+    tables.addAccount({ id: 'dave', email: 'dave@apex.test' });
+    tables.addAccount({ id: 'mallory', email: 'mallory@apex.test' });
 
     tables.addObjective({ id: 'o1', ownerId: 'alice', title: 'Courir un marathon' });
     tables.addObjective({ id: 's1', ownerId: 'alice', parentId: 'o1' });
@@ -24,23 +24,42 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
     tables.addObjective({ id: 'm1', ownerId: 'mallory' });
 
     const infra = createInMemoryCollaborationInfrastructure({ tables, accounts: tables.accounts });
-    // Bob est invité en écriture sur o1, Dave (adresse non confirmée) en lecture.
+    // Bob est invité en écriture sur o1, Dave en lecture.
     seedInvitation(infra.db, { id: 'i-bob', objectiveId: 'o1', email: 'bob@apex.test', right: 'write' });
     seedInvitation(infra.db, { id: 'i-dave', objectiveId: 'o1', email: 'dave@apex.test', right: 'read' });
+
+    // Comme l'API : la personne connectée donne son id, et l'adresse et le nom de son compte.
+    const account = (id: string) => {
+      const row = [...tables.accounts.values()].find((candidate) => candidate.id === id);
+      if (!row) throw new Error(`No account ${id}`);
+      return { name: row.displayName ?? row.email, email: row.email };
+    };
+    const invite = new InviteCollaboratorUsecase(
+      infra.treeLocator,
+      infra.repository,
+      infra.accountLookup,
+      infra.mailer,
+      new SequentialIdGenerator('invitation'),
+    );
+    const accept = new AcceptInvitationUsecase(infra.repository);
+    const decline = new DeclineInvitationUsecase(infra.repository);
 
     return {
       ...infra,
       tables,
-      invite: new InviteCollaboratorUsecase(
-        infra.treeLocator,
-        infra.repository,
-        infra.peopleDirectory,
-        infra.mailer,
-        new SequentialIdGenerator('invitation'),
-      ),
+      invite: {
+        execute: (input: Omit<InviteCollaboratorInput, 'invitedBy'>) =>
+          invite.execute({ ...input, invitedBy: account(input.ownerId) }),
+      },
       cancel: new CancelInvitationUsecase(infra.treeLocator, infra.repository),
-      accept: new AcceptInvitationUsecase(infra.repository, infra.peopleDirectory),
-      decline: new DeclineInvitationUsecase(infra.repository, infra.peopleDirectory),
+      accept: {
+        execute: (input: Omit<AcceptInvitationInput, 'inviteeEmail'>) =>
+          accept.execute({ ...input, inviteeEmail: account(input.inviteeId).email }),
+      },
+      decline: {
+        execute: (input: Omit<DeclineInvitationInput, 'inviteeEmail'>) =>
+          decline.execute({ ...input, inviteeEmail: account(input.inviteeId).email }),
+      },
     };
   };
 
@@ -117,7 +136,7 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
       expect(db.collaborationsOf('o1')).toHaveLength(1);
     });
 
-    it("une personne dont l'adresse confirmée n'est pas celle de l'invitation ne la trouve pas (INVITATION_NOT_FOUND)", async () => {
+    it("une personne dont l'adresse n'est pas celle de l'invitation ne la trouve pas (INVITATION_NOT_FOUND)", async () => {
       const { db, accept } = setup();
 
       const result = await accept.execute({ invitationId: 'i-bob', inviteeId: 'mallory' });
@@ -127,28 +146,9 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
       expect(db.invitations.has('i-bob')).toBe(true);
     });
 
-    it("une adresse non confirmée n'accepte rien, même si c'est celle de l'invitation", async () => {
-      const { db, accept } = setup();
-
-      const result = await accept.execute({ invitationId: 'i-dave', inviteeId: 'dave' });
-
-      expect(result).toMatchObject({ success: false, error: { code: 'INVITATION_NOT_FOUND' } });
-      expect(db.collaborationsOf('o1')).toEqual([]);
-      expect(db.invitations.has('i-dave')).toBe(true);
-    });
-
-    it("une fois l'adresse confirmée, l'invité trouve son invitation et l'accepte", async () => {
-      const { accept, tables } = setup();
-      tables.addPerson({ id: 'dave', email: 'dave@apex.test', confirmed: true });
-
-      const result = await accept.execute({ invitationId: 'i-dave', inviteeId: 'dave' });
-
-      expect(result).toEqual({ success: true, data: { objectiveId: 'o1', right: 'read' } });
-    });
-
     it('le compte reconnaît son adresse quelle que soit sa casse', async () => {
       const { accept, tables } = setup();
-      tables.addPerson({ id: 'bob', email: 'Bob@Apex.Test' });
+      tables.addAccount({ id: 'bob', email: 'Bob@Apex.Test' });
 
       const result = await accept.execute({ invitationId: 'i-bob', inviteeId: 'bob' });
 
@@ -181,12 +181,12 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
       expect(db.collaborationsOf('o1')).toEqual([]);
     });
 
-    it("une personne dont l'adresse confirmée n'est pas celle de l'invitation ne la trouve pas (INVITATION_NOT_FOUND)", async () => {
+    it("une personne dont l'adresse n'est pas celle de l'invitation ne la trouve pas (INVITATION_NOT_FOUND)", async () => {
       const { db, decline } = setup();
 
       for (const [invitationId, inviteeId] of [
         ['i-bob', 'mallory'],
-        ['i-dave', 'dave'],
+        ['i-dave', 'bob'],
         ['inconnue', 'bob'],
       ]) {
         const result = await decline.execute({ invitationId, inviteeId });

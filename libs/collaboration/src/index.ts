@@ -12,7 +12,7 @@ export * from './lib/tree-places';
 
 export * from './lib/protocols/collaboration.repository';
 export * from './lib/protocols/tree-locator';
-export * from './lib/protocols/people-directory';
+export * from './lib/protocols/account-lookup';
 export * from './lib/protocols/invitation-mailer';
 
 export * from './lib/models/right';

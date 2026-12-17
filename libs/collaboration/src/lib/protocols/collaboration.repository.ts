@@ -11,10 +11,10 @@ export type NewInvitation = {
   right: CollaborationRight;
 };
 
-/** La personne qui répond à une invitation : son id et son adresse confirmée, lue dans l'annuaire. */
+/** La personne qui répond à une invitation : son id et l'adresse de son compte. */
 export type Invitee = {
   id: string;
-  /** Son adresse confirmée, déjà passée par `normalizeEmail`. */
+  /** L'adresse de son compte, déjà passée par `normalizeEmail`. */
   email: string;
 };
 
@@ -22,7 +22,7 @@ export type Invitee = {
  * Le dépôt des invitations et des collaborations.
  *
  * Chaque chemin filtre sur une personne (ADR 0002) : le propriétaire de l'objectif, l'adresse
- * confirmée de l'invité, ou le collaborateur lui-même. Pour toute autre personne, la ligne est
+ * du compte de l'invité, ou le collaborateur lui-même. Pour toute autre personne, la ligne est
  * introuvable. Une écriture rend ce qui est enregistré, ou dit si elle a trouvé sa ligne.
  */
 export abstract class CollaborationRepository {
@@ -69,7 +69,7 @@ export abstract class CollaborationRepository {
     ownerId: string,
   ): Promise<boolean>;
 
-  // --- L'invité : les invitations faites à son adresse confirmée.
+  // --- L'invité : les invitations faites à l'adresse de son compte.
 
   /**
    * Faire d'une invitation une collaboration, en une seule opération : l'invitation disparaît et

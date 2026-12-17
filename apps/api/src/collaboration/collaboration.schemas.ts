@@ -45,6 +45,12 @@ export const collaboratorResponseSchema = z.object({
   right: rightSchema,
 });
 
+/** Le droit d'un collaborateur, une fois changé : l'id de la personne et son droit. */
+export const collaboratorRightResponseSchema = z.object({
+  id: z.string(),
+  right: rightSchema,
+});
+
 /** Ce que l'invité vient de rejoindre. */
 export const acceptedInvitationResponseSchema = z.object({
   objectiveId: z.string(),
@@ -133,7 +139,7 @@ export const participantsResponseSchema = z.object({
 });
 
 export const invitationsResponseSchema = z.object({
-  /** Les invitations faites à l'adresse confirmée de la personne. */
+  /** Les invitations faites à l'adresse du compte de la personne. */
   invitations: z.array(
     z.object({
       id: z.string(),

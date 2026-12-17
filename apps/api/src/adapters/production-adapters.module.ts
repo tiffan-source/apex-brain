@@ -13,10 +13,10 @@ import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
 import {
+  AccountLookup,
   CollaborationRepository,
   InMemoryInvitationMailer,
   InvitationMailer,
-  PeopleDirectory,
   TreeLocator,
 } from '@org/collaboration';
 import {
@@ -44,8 +44,8 @@ import {
   SupabaseGetObjectiveTreeQuery,
   SupabaseGetParticipantsQuery,
   SupabaseGetSharedObjectiveTreeQuery,
+  SupabaseAccountLookup,
   SupabaseObjectiveRepository,
-  SupabasePeopleDirectory,
   SupabaseTaskRepository,
   SupabaseTreeLocator,
 } from '@org/supabase';
@@ -96,11 +96,11 @@ export class ProductionAdaptersModule {
         fromSupabase(ObjectiveRepository, (client) => new SupabaseObjectiveRepository(client)),
         fromSupabase(TaskRepository, (client) => new SupabaseTaskRepository(client)),
         fromSupabase(GetObjectiveTreeQuery, (client) => new SupabaseGetObjectiveTreeQuery(client)),
-        // La collaboration (docs/adr/0012-collaboration-sur-un-objectif.md) : ses données et l'annuaire
-        // des personnes dans Supabase.
+        // La collaboration (docs/adr/0012-collaboration-sur-un-objectif.md) : ses données, et le compte
+        // d'une adresse, dans Supabase.
         fromSupabase(CollaborationRepository, (client) => new SupabaseCollaborationRepository(client)),
         fromSupabase(TreeLocator, (client) => new SupabaseTreeLocator(client)),
-        fromSupabase(PeopleDirectory, (client) => new SupabasePeopleDirectory(client)),
+        fromSupabase(AccountLookup, (client) => new SupabaseAccountLookup(client)),
         fromSupabase(
           GetSharedObjectiveTreeQuery,
           (client) => new SupabaseGetSharedObjectiveTreeQuery(client),

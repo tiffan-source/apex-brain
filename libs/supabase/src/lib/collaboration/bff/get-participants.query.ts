@@ -6,7 +6,7 @@ import {
 } from '@org/collaboration/bff';
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { toRight } from '../collaboration.mapper';
-import { fetchPeople } from '../people';
+import { fetchAccountNames } from '../accounts';
 
 /**
  * BFF : les participants d'un objectif principal. Filtré sur le propriétaire de l'arbre : pour
@@ -59,29 +59,29 @@ export class SupabaseGetParticipantsQuery implements GetParticipantsQuery {
       throw new Error(`Erreur récupération invitations: ${invitationsResult.error.message}`);
     }
 
-    const people = await fetchPeople(this.supabaseClient, [
+    const accounts = await fetchAccountNames(this.supabaseClient, [
       ownerId,
       ...collaborationsResult.data.map((row) => row.user_id),
     ]);
 
-    const owner = people.get(ownerId);
+    const owner = accounts.get(ownerId);
     if (!owner) return null;
 
     const collaborators: ParticipantCollaborator[] = [];
     for (const row of collaborationsResult.data) {
-      const person = people.get(row.user_id);
-      if (person) {
+      const account = accounts.get(row.user_id);
+      if (account) {
         collaborators.push({
-          id: person.id,
-          name: person.name,
-          email: person.email,
+          id: row.user_id,
+          name: account.name,
+          email: account.email,
           right: toRight(row.right),
         });
       }
     }
 
     return {
-      owner: { id: owner.id, name: owner.name, email: owner.email },
+      owner: { id: ownerId, name: owner.name, email: owner.email },
       collaborators,
       pendingInvitations: (invitationsResult?.data ?? []).map((row) => ({
         id: row.id,

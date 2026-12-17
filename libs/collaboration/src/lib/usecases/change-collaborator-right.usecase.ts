@@ -3,7 +3,6 @@ import { CollaboratorNotFoundError } from '../errors/collaborator-not-found.erro
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { CollaborationRight } from '../models/right';
 import { CollaborationRepository } from '../protocols/collaboration.repository';
-import { PeopleDirectory } from '../protocols/people-directory';
 import { TreeLocator } from '../protocols/tree-locator';
 import { requireOwnedObjective } from './owned-objective';
 
@@ -15,11 +14,9 @@ export interface ChangeCollaboratorRightInput {
   ownerId: string;
 }
 
-/** Un collaborateur tel que le propriétaire le voit : la personne, et son droit sur l'objectif. */
+/** La collaboration modifiée : l'id de la personne qui collabore, et son droit sur l'objectif. */
 export type CollaboratorOutput = {
   id: string;
-  name: string;
-  email: string;
   right: CollaborationRight;
 };
 
@@ -31,7 +28,6 @@ export class ChangeCollaboratorRightUsecase {
   constructor(
     private readonly trees: TreeLocator,
     private readonly repository: CollaborationRepository,
-    private readonly people: PeopleDirectory,
   ) {}
 
   execute(input: ChangeCollaboratorRightInput): Promise<Result<CollaboratorOutput>> {
@@ -42,18 +38,11 @@ export class ChangeCollaboratorRightUsecase {
         await requireOwnedObjective(this.trees, objectiveId, ownerId);
 
         const collaboration = await this.repository.updateRight(objectiveId, collaboratorId, right, ownerId);
-        // Une collaboration tient à un compte : sans lui, elle a disparu entre-temps.
-        const collaborator = collaboration && (await this.people.findById(collaboratorId));
-        if (!collaborator) {
+        if (!collaboration) {
           throw new CollaboratorNotFoundError(collaboratorId);
         }
 
-        return {
-          id: collaborator.id,
-          name: collaborator.name,
-          email: collaborator.email,
-          right: collaboration.right,
-        };
+        return { id: collaboration.collaboratorId, right: collaboration.right };
       },
       [ObjectiveNotFoundError, CollaboratorNotFoundError],
       'Failed to change collaborator right',

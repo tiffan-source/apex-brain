@@ -76,12 +76,12 @@ export class CollaborationBffController {
   @Get('invitations')
   @ApiOperation({
     operationId: 'getInvitations',
-    summary: "Les invitations faites à l'adresse confirmée de la personne",
+    summary: "Les invitations faites à l'adresse du compte de la personne",
     description:
       'Qui invite, le titre de l’objectif et le droit proposé : rien de l’arbre avant d’avoir accepté.',
   })
   @ApiResponse({ status: 200, schema: openApiSchema(invitationsResponseSchema) })
   invitations(@CurrentUser() user: AuthenticatedUserOutput) {
-    return this.getInvitations.execute({ inviteeId: user.id });
+    return this.getInvitations.execute({ inviteeEmail: user.email });
   }
 }

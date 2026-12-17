@@ -10,10 +10,10 @@ import { RemoveCollaboratorUsecase } from './remove-collaborator.usecase';
 describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
   const setup = () => {
     const tables = new StandaloneTables();
-    tables.addPerson({ id: 'alice', email: 'alice@apex.test', displayName: 'Alice Martin' });
-    tables.addPerson({ id: 'bob', email: 'bob@apex.test', displayName: 'Bob' });
-    tables.addPerson({ id: 'carol', email: 'carol@apex.test' });
-    tables.addPerson({ id: 'mallory', email: 'mallory@apex.test' });
+    tables.addAccount({ id: 'alice', email: 'alice@apex.test', displayName: 'Alice Martin' });
+    tables.addAccount({ id: 'bob', email: 'bob@apex.test', displayName: 'Bob' });
+    tables.addAccount({ id: 'carol', email: 'carol@apex.test' });
+    tables.addAccount({ id: 'mallory', email: 'mallory@apex.test' });
 
     tables.addObjective({ id: 'o1', ownerId: 'alice' });
     tables.addObjective({ id: 's1', ownerId: 'alice', parentId: 'o1' });
@@ -28,11 +28,7 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
     return {
       ...infra,
       tables,
-      changeRight: new ChangeCollaboratorRightUsecase(
-        infra.treeLocator,
-        infra.repository,
-        infra.peopleDirectory,
-      ),
+      changeRight: new ChangeCollaboratorRightUsecase(infra.treeLocator, infra.repository),
       remove: new RemoveCollaboratorUsecase(infra.treeLocator, infra.repository),
       leave: new LeaveObjectiveUsecase(infra.treeLocator, infra.repository),
     };
@@ -42,7 +38,7 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
     Object.fromEntries(db.collaborationsOf(objectiveId).map((row) => [row.collaboratorId, row.right]));
 
   describe('changer le droit', () => {
-    it("le propriétaire passe un collaborateur de l'écriture à la lecture, et rend le collaborateur entier", async () => {
+    it("le propriétaire passe un collaborateur de l'écriture à la lecture, et rend la personne et son droit", async () => {
       const { db, changeRight } = setup();
 
       const result = await changeRight.execute({
@@ -54,12 +50,12 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
 
       expect(result).toEqual({
         success: true,
-        data: { id: 'bob', name: 'Bob', email: 'bob@apex.test', right: 'read' },
+        data: { id: 'bob', right: 'read' },
       });
       expect(rightsOn(db, 'o1')).toEqual({ bob: 'read', carol: 'read' });
     });
 
-    it("passe un collaborateur de la lecture à l'écriture ; son nom vaut son adresse quand il n'en a pas donné", async () => {
+    it("passe un collaborateur de la lecture à l'écriture", async () => {
       const { db, changeRight } = setup();
 
       const result = await changeRight.execute({
@@ -71,7 +67,7 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
 
       expect(result).toEqual({
         success: true,
-        data: { id: 'carol', name: 'carol@apex.test', email: 'carol@apex.test', right: 'write' },
+        data: { id: 'carol', right: 'write' },
       });
       expect(rightsOn(db, 'o1')).toEqual({ bob: 'write', carol: 'write' });
     });

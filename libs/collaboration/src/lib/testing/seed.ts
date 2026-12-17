@@ -44,9 +44,9 @@ export class StandaloneTables {
     });
   }
 
-  /** Créer un compte : son adresse est confirmée, sauf mention contraire. */
-  addPerson(row: Partial<AccountRow> & { id: string; email: string }): void {
-    this.accounts.set(row.id, { confirmed: true, ...row });
+  /** Créer un compte. */
+  addAccount(row: AccountRow): void {
+    this.accounts.set(row.id, { ...row });
   }
 
   /**

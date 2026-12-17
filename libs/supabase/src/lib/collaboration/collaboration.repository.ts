@@ -10,7 +10,7 @@ import {
 } from '@org/collaboration';
 import { SupabaseClientDataAccess } from '../supabase-client';
 import { toCollaboration, toInvitation } from './collaboration.mapper';
-import { isPersonId } from './people';
+import { isAccountId } from './accounts';
 
 /**
  * Les invitations et les collaborations, dans Supabase.
@@ -105,7 +105,7 @@ export class SupabaseCollaborationRepository implements CollaborationRepository 
     right: CollaborationRight,
     ownerId: string,
   ): Promise<Collaboration | null> {
-    if (!isPersonId(collaboratorId) || !(await this.owns(objectiveId, ownerId))) return null;
+    if (!isAccountId(collaboratorId) || !(await this.owns(objectiveId, ownerId))) return null;
 
     const { data, error } = await this.db
       .from('objective_collaborations')
@@ -123,7 +123,7 @@ export class SupabaseCollaborationRepository implements CollaborationRepository 
   }
 
   async deleteCollaboration(objectiveId: string, collaboratorId: string, ownerId: string): Promise<boolean> {
-    if (!isPersonId(collaboratorId) || !(await this.owns(objectiveId, ownerId))) return false;
+    if (!isAccountId(collaboratorId) || !(await this.owns(objectiveId, ownerId))) return false;
 
     return this.deleteCollaborationRow(objectiveId, collaboratorId);
   }
@@ -161,7 +161,7 @@ export class SupabaseCollaborationRepository implements CollaborationRepository 
   }
 
   async findCollaboration(objectiveId: string, collaboratorId: string): Promise<Collaboration | null> {
-    if (!isPersonId(collaboratorId)) return null;
+    if (!isAccountId(collaboratorId)) return null;
 
     const { data, error } = await this.db
       .from('objective_collaborations')
@@ -178,7 +178,7 @@ export class SupabaseCollaborationRepository implements CollaborationRepository 
   }
 
   async deleteOwnCollaboration(objectiveId: string, collaboratorId: string): Promise<boolean> {
-    if (!isPersonId(collaboratorId)) return false;
+    if (!isAccountId(collaboratorId)) return false;
 
     return this.deleteCollaborationRow(objectiveId, collaboratorId);
   }

@@ -264,20 +264,14 @@ export type Database = {
           isSetofReturn: true
         }
       }
-      find_confirmed_account_by_email: {
+      find_account_id_by_email: {
         Args: { p_email: string }
-        Returns: {
-          email: string
-          email_confirmed: boolean
-          id: string
-          user_metadata: Json
-        }[]
+        Returns: string
       }
       get_accounts: {
         Args: { p_ids: string[] }
         Returns: {
           email: string
-          email_confirmed: boolean
           id: string
           user_metadata: Json
         }[]

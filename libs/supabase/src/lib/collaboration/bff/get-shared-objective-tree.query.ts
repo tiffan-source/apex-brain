@@ -7,7 +7,7 @@ import {
 } from '@org/collaboration/bff';
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { toRight } from '../collaboration.mapper';
-import { fetchPeople } from '../people';
+import { fetchAccountNames } from '../accounts';
 
 /**
  * BFF : les objectifs partagés avec une personne, chacun avec tout son arbre, son droit et son
@@ -42,7 +42,7 @@ export class SupabaseGetSharedObjectiveTreeQuery implements GetSharedObjectiveTr
 
     const objectives = objectivesResult.data ?? [];
     const ownerOf = new Map(objectives.filter((row) => !row.parent_id).map((row) => [row.id, row.user_id]));
-    const owners = await fetchPeople(this.supabaseClient, [...ownerOf.values()]);
+    const owners = await fetchAccountNames(this.supabaseClient, [...ownerOf.values()]);
 
     const shares = new Map<string, SharedObjectiveShare>();
     for (const collaboration of collaborationsResult.data) {

@@ -19,7 +19,7 @@ import {
   acceptedInvitationResponseSchema,
   changeCollaboratorRightSchema,
   collaboratorIdParam,
-  collaboratorResponseSchema,
+  collaboratorRightResponseSchema,
   invitationIdParam,
   invitationResponseSchema,
   inviteCollaboratorSchema,
@@ -60,7 +60,7 @@ export class ObjectiveCollaborationController {
     summary: 'Inviter une adresse e-mail à collaborer à son objectif principal, avec un droit',
     description:
       'Réservé aux rôles `premium` et `admin`. La réponse est la même que l’adresse ait un compte ou ' +
-      'non : sans compte confirmé, son titulaire reçoit un e-mail ; sinon il voit l’invitation dans ' +
+      'non : sans compte, son titulaire reçoit un e-mail ; sinon il voit l’invitation dans ' +
       'l’application. Personne ne devient collaborateur avant d’avoir accepté.',
   })
   @ApiResponse({ status: 201, schema: openApiSchema(invitationResponseSchema) })
@@ -84,6 +84,7 @@ export class ObjectiveCollaborationController {
         email: body.email,
         right: body.right,
         ownerId: user.id,
+        invitedBy: { name: user.name, email: user.email },
       }),
     );
   }
@@ -115,7 +116,7 @@ export class ObjectiveCollaborationController {
       '`collaboratorId` est l’id de la personne. Le changement compte dès sa requête suivante ; ' +
       'redonner le même droit réussit.',
   })
-  @ApiResponse({ status: 200, schema: openApiSchema(collaboratorResponseSchema) })
+  @ApiResponse({ status: 200, schema: openApiSchema(collaboratorRightResponseSchema) })
   @ApiResponse(invalidBody)
   @ApiResponse(ownerOnly)
   @ApiResponse(notFound('OBJECTIVE_NOT_FOUND, COLLABORATOR_NOT_FOUND'))
@@ -175,8 +176,8 @@ export class ObjectiveCollaborationController {
 }
 
 /**
- * Les gestes de l'invité : répondre à une invitation faite à son adresse confirmée, lue dans
- * l'annuaire et jamais dans la requête. Toute autre invitation lui est introuvable.
+ * Les gestes de l'invité : répondre à une invitation faite à l'adresse de son compte, celle de la
+ * personne connectée, jamais lue dans la requête. Toute autre invitation lui est introuvable.
  */
 @ApiTags('collaboration')
 @ApiBearerAuth()
@@ -199,7 +200,7 @@ export class InvitationsController {
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('invitationId', { schema: invitationIdParam }) invitationId: string,
   ) {
-    return unwrap(await this.acceptInvitation.execute({ invitationId, inviteeId: user.id }));
+    return unwrap(await this.acceptInvitation.execute({ invitationId, inviteeId: user.id, inviteeEmail: user.email }));
   }
 
   @Post(':invitationId/decline')
@@ -211,6 +212,6 @@ export class InvitationsController {
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('invitationId', { schema: invitationIdParam }) invitationId: string,
   ): Promise<void> {
-    unwrap(await this.declineInvitation.execute({ invitationId, inviteeId: user.id }));
+    unwrap(await this.declineInvitation.execute({ invitationId, inviteeId: user.id, inviteeEmail: user.email }));
   }
 }

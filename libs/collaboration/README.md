@@ -20,10 +20,11 @@ personnes par leur id, n'importe ni `objective` ni `user`, et ne voit jamais les
   (`owner`, `write`, `read` ou `none`), rendue comme une valeur. Un service, sans `Result` : l'API
   s'en sert à son entrée pour vérifier le droit d'un collaborateur (`TreeAccessGuard`).
 - **Ports** (`protocols/`) : `CollaborationRepository` (les invitations et les collaborations ;
-  chaque chemin filtre sur le propriétaire, le collaborateur ou l'adresse confirmée de l'invité),
+  chaque chemin filtre sur le propriétaire, le collaborateur ou l'adresse du compte de l'invité),
   `TreeLocator` (ce qu'il faut savoir d'un objectif : l'objectif principal de l'arbre d'un élément,
-  son titre, son propriétaire), `PeopleDirectory` (une personne par son id, ou par son adresse
-  confirmée), `InvitationMailer` (l'e-mail d'invitation).
+  son titre, son propriétaire), `AccountLookup` (l'id du compte d'une adresse, s'il y en a
+  un), `InvitationMailer` (l'e-mail d'invitation). L'adresse et le nom de la personne connectée
+  arrivent dans l'entrée des cas d'usage.
 - **Lectures BFF** (`@org/collaboration/bff`) : les objectifs partagés avec une personne, les
   participants d'un objectif, les invitations faites à son adresse.
 - **En mémoire** : `InMemoryInvitationMailer`, une boîte d'envoi pour le développement

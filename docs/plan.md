@@ -298,8 +298,8 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   domaine objectif n'a pas changé : il ne sait pas qu'un objectif se partage. En base : deux tables
   (`objective_invitations`, `objective_collaborations`) fermées à tout ce qui n'est pas le serveur,
   et des fonctions SQL réservées à `service_role` (accepter en une instruction, situer un élément
-  dans son arbre, lire les arbres partagés, retrouver un compte par son adresse confirmée).
-  L'e-mail d'invitation part par Resend (`libs/resend`), seulement quand aucun compte confirmé n'a
+  dans son arbre, lire les arbres partagés, retrouver le compte d'une adresse).
+  L'e-mail d'invitation part par Resend (`libs/resend`), seulement quand aucun compte n'a
   l'adresse ; `INVITATION_MAILER=memory` le garde dans une boîte d'envoi en mémoire. Seul inviter
   est réservé à `premium` et `admin`.
   **Deux prérequis hors du code avant la mise en production**, à faire par une personne :

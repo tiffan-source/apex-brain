@@ -3,8 +3,8 @@ import { Objective, Task } from '@org/objective';
 import { SupabaseGetInvitationsQuery } from '../lib/collaboration/bff/get-invitations.query';
 import { SupabaseGetParticipantsQuery } from '../lib/collaboration/bff/get-participants.query';
 import { SupabaseGetSharedObjectiveTreeQuery } from '../lib/collaboration/bff/get-shared-objective-tree.query';
+import { fetchAccountNames, SupabaseAccountLookup } from '../lib/collaboration/accounts';
 import { SupabaseCollaborationRepository } from '../lib/collaboration/collaboration.repository';
-import { SupabasePeopleDirectory } from '../lib/collaboration/people';
 import { SupabaseTreeLocator } from '../lib/collaboration/tree-locator';
 import { SupabaseGetObjectiveTreeQuery } from '../lib/objectives/bff/get-objective-tree.query';
 import { SupabaseObjectiveRepository } from '../lib/objectives/repositories/objective.repository';
@@ -28,19 +28,20 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
   let ownTree: SupabaseGetObjectiveTreeQuery;
   let repository: SupabaseCollaborationRepository;
   let trees: SupabaseTreeLocator;
-  let people: SupabasePeopleDirectory;
+  let access: ReturnType<typeof createIntegrationAccess>;
+  let accounts: SupabaseAccountLookup;
   let sharedTree: SupabaseGetSharedObjectiveTreeQuery;
   let participants: SupabaseGetParticipantsQuery;
   let invitations: SupabaseGetInvitationsQuery;
 
   beforeAll(async () => {
-    const access = createIntegrationAccess();
+    access = createIntegrationAccess();
     objectives = new SupabaseObjectiveRepository(access);
     tasks = new SupabaseTaskRepository(access);
     ownTree = new SupabaseGetObjectiveTreeQuery(access);
     repository = new SupabaseCollaborationRepository(access);
     trees = new SupabaseTreeLocator(access);
-    people = new SupabasePeopleDirectory(access);
+    accounts = new SupabaseAccountLookup(access);
     sharedTree = new SupabaseGetSharedObjectiveTreeQuery(access);
     participants = new SupabaseGetParticipantsQuery(access);
     invitations = new SupabaseGetInvitationsQuery(access);
@@ -183,7 +184,7 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
       const objective = await mainObjective(alice);
       const invitation = await invite(objective.id, alice, bob.email, 'write');
 
-      // Une autre adresse confirmée : rien ne se passe.
+      // Une autre adresse : rien ne se passe.
       await expect(
         repository.acceptInvitation(invitation.id, { id: mallory.id, email: mallory.email }),
       ).resolves.toBeNull();
@@ -339,7 +340,7 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
       ).resolves.toBeNull();
       // Ce qui tenait à l'autre objectif reste.
       await expect(repository.findCollaboration(kept.id, bob.id)).resolves.toMatchObject({ right: 'read' });
-      const received = await invitations.execute({ inviteeId: mallory.id });
+      const received = await invitations.execute({ inviteeEmail: mallory.email });
       expect(received.invitations.filter((invitation) => invitation.id === pending.id)).toEqual([]);
       expect(received.invitations.map((invitation) => invitation.objectiveTitle)).toContain(
         'Apprendre le piano',
@@ -369,40 +370,27 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
     });
   });
 
-  describe("l'annuaire des personnes", () => {
-    it("retrouve le compte d'une adresse confirmée, sans la casse ni les espaces autour", async () => {
-      const expected = { id: alice.id, name: 'Alice Martin', email: alice.email, emailConfirmed: true };
-
-      await expect(people.findConfirmedByEmail(alice.email)).resolves.toEqual(expected);
-      await expect(people.findConfirmedByEmail(`  ${alice.email.toUpperCase()} `)).resolves.toEqual(expected);
-      await expect(people.findConfirmedByEmail(`inconnue-${testId('x')}@apex.test`)).resolves.toBeNull();
+  describe('les comptes', () => {
+    it("retrouve l'id du compte d'une adresse, sans la casse ni les espaces autour", async () => {
+      await expect(accounts.findIdByEmail(alice.email)).resolves.toBe(alice.id);
+      await expect(accounts.findIdByEmail(`  ${alice.email.toUpperCase()} `)).resolves.toBe(alice.id);
+      await expect(accounts.findIdByEmail(`inconnue-${testId('x')}@apex.test`)).resolves.toBeNull();
     });
 
-    it("ne retrouve pas par son adresse un compte qui ne l'a pas confirmée", async () => {
-      const unconfirmed = await createTestUser('pas-confirmee', { emailConfirmed: false });
+    it("rend le nom et l'adresse de comptes par leur id : l'adresse pour nom quand il n'y en a pas", async () => {
+      const names = await fetchAccountNames(access, [
+        alice.id,
+        bob.id,
+        globalThis.crypto.randomUUID(),
+        'pas-un-uuid',
+      ]);
 
-      await expect(people.findConfirmedByEmail(unconfirmed.email)).resolves.toBeNull();
-      await expect(people.findById(unconfirmed.id)).resolves.toMatchObject({
-        id: unconfirmed.id,
-        emailConfirmed: false,
-      });
-    });
-
-    it("rend une personne par son id : son nom, ou son adresse si elle n'en a pas donné", async () => {
-      await expect(people.findById(alice.id)).resolves.toEqual({
-        id: alice.id,
-        name: 'Alice Martin',
-        email: alice.email,
-        emailConfirmed: true,
-      });
-      await expect(people.findById(bob.id)).resolves.toEqual({
-        id: bob.id,
-        name: bob.email,
-        email: bob.email,
-        emailConfirmed: true,
-      });
-      await expect(people.findById(globalThis.crypto.randomUUID())).resolves.toBeNull();
-      await expect(people.findById('pas-un-uuid')).resolves.toBeNull();
+      expect(names).toEqual(
+        new Map([
+          [alice.id, { name: 'Alice Martin', email: alice.email }],
+          [bob.id, { name: bob.email, email: bob.email }],
+        ]),
+      );
     });
   });
 
@@ -535,15 +523,11 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
       ).resolves.toBeNull();
     });
 
-    it("ne rend que les invitations faites à l'adresse confirmée de la personne", async () => {
+    it("ne rend que les invitations faites à l'adresse de la personne, quelle que soit sa casse", async () => {
       const objective = await mainObjective(alice);
-      const unconfirmed = await createTestUser('pas-confirmee', { emailConfirmed: false });
       const forBob = await invite(objective.id, alice, bob.email, 'write');
-      await invite(objective.id, alice, unconfirmed.email);
 
-      const received = await invitations.execute({ inviteeId: bob.id });
-
-      expect(received.invitations.filter((invitation) => invitation.id === forBob.id)).toEqual([
+      const expected = [
         {
           id: forBob.id,
           objectiveTitle: 'Courir un marathon',
@@ -551,16 +535,17 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
           invitedBy: { name: 'Alice Martin', email: alice.email },
           createdAt: forBob.createdAt,
         },
-      ]);
+      ];
+      for (const inviteeEmail of [bob.email, `  ${bob.email.toUpperCase()} `]) {
+        const received = await invitations.execute({ inviteeEmail });
+        expect(received.invitations.filter((invitation) => invitation.id === forBob.id)).toEqual(expected);
+      }
 
-      // Ni une autre personne, ni la propriétaire, ni un compte à l'adresse non confirmée.
-      const others = await Promise.all(
-        [mallory.id, alice.id, unconfirmed.id].map((inviteeId) => invitations.execute({ inviteeId })),
-      );
-      for (const { invitations: seen } of others) {
+      // Ni une autre personne, ni la propriétaire.
+      for (const other of [mallory, alice]) {
+        const { invitations: seen } = await invitations.execute({ inviteeEmail: other.email });
         expect(seen.filter((invitation) => invitation.id === forBob.id)).toEqual([]);
       }
-      expect(others[2]).toEqual({ invitations: [] });
     });
   });
 
@@ -588,7 +573,7 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
         expect(added.error?.code).toBe('42501');
 
         const calls = await Promise.all([
-          client.rpc('find_confirmed_account_by_email', { p_email: alice.email }),
+          client.rpc('find_account_id_by_email', { p_email: alice.email }),
           client.rpc('get_accounts', { p_ids: [alice.id, bob.id] }),
           client.rpc('accept_objective_invitation', {
             p_invitation_id: pending.id,

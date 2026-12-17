@@ -25,7 +25,7 @@ import { normalizeEmail } from '../models/email-address';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 import { CollaborationRepository, Invitee, NewInvitation } from '../protocols/collaboration.repository';
-import { PeopleDirectory, Person } from '../protocols/people-directory';
+import { AccountLookup } from '../protocols/account-lookup';
 import { TreeElementKind, TreeLocation, TreeLocator } from '../protocols/tree-locator';
 
 /** Un objectif ou une étape, tel que la base le tient : ce que la collaboration en lit. */
@@ -67,8 +67,6 @@ export type AccountRow = {
   id: string;
   email: string;
   displayName?: string;
-  /** L'adresse est confirmée. */
-  confirmed: boolean;
 };
 
 /** Les comptes : dans l'application de test, ceux de la doublure du fournisseur d'identité. */
@@ -291,42 +289,33 @@ export class InMemoryTreeLocator extends TreeLocator {
   }
 }
 
-/** Comme l'adaptateur Supabase : le nom affiché vaut l'adresse quand la personne n'en a pas donné. */
-export class InMemoryPeopleDirectory extends PeopleDirectory {
+/** Comme l'adaptateur Supabase : une adresse retrouve son compte sans la casse ni les espaces autour. */
+export class InMemoryAccountLookup extends AccountLookup {
   constructor(private readonly accounts: AccountsTable) {
     super();
   }
 
-  async findById(personId: string): Promise<Person | null> {
-    for (const account of this.accounts.values()) {
-      if (account.id === personId) return toPerson(account);
-    }
-    return null;
-  }
-
-  async findConfirmedByEmail(email: string): Promise<Person | null> {
+  async findIdByEmail(email: string): Promise<string | null> {
     const wanted = normalizeEmail(email);
     for (const account of this.accounts.values()) {
-      if (account.confirmed && normalizeEmail(account.email) === wanted) return toPerson(account);
+      if (normalizeEmail(account.email) === wanted) return account.id;
     }
     return null;
   }
 }
 
-function toPerson(account: AccountRow): Person {
-  return {
-    id: account.id,
-    name: account.displayName ?? account.email,
-    email: account.email,
-    emailConfirmed: account.confirmed,
-  };
+/** Ce que les lectures BFF montrent d'un compte : son nom affiché, ou son adresse s'il n'en a pas. */
+function shownAccount(accounts: AccountsTable, id: string): { id: string; name: string; email: string } | null {
+  // Les comptes ne sont pas forcément rangés par id (la doublure du fournisseur d'identité les range par adresse).
+  const account = [...accounts.values()].find((row) => row.id === id);
+  return account ? { id: account.id, name: account.displayName ?? account.email, email: account.email } : null;
 }
 
 /** Comme l'adaptateur Supabase du BFF : seuls les arbres où la personne est collaboratrice. */
 export class InMemoryGetSharedObjectiveTreeQuery extends GetSharedObjectiveTreeQuery {
   constructor(
     private readonly db: InMemoryCollaborationDatabase,
-    private readonly people: PeopleDirectory,
+    private readonly accounts: AccountsTable,
   ) {
     super();
   }
@@ -339,7 +328,7 @@ export class InMemoryGetSharedObjectiveTreeQuery extends GetSharedObjectiveTreeQ
       if (collaboration.collaboratorId !== input.collaboratorId) continue;
 
       const main = objectives.get(collaboration.objectiveId);
-      const owner = main && (await this.people.findById(main.ownerId));
+      const owner = main && shownAccount(this.accounts, main.ownerId);
       if (owner) {
         shares.set(main.id, { right: collaboration.right, owner: { name: owner.name, email: owner.email } });
       }
@@ -380,7 +369,7 @@ export class InMemoryGetSharedObjectiveTreeQuery extends GetSharedObjectiveTreeQ
 export class InMemoryGetParticipantsQuery extends GetParticipantsQuery {
   constructor(
     private readonly db: InMemoryCollaborationDatabase,
-    private readonly people: PeopleDirectory,
+    private readonly accounts: AccountsTable,
   ) {
     super();
   }
@@ -389,12 +378,12 @@ export class InMemoryGetParticipantsQuery extends GetParticipantsQuery {
     const objective = this.db.ownedObjective(input.objectiveId, input.ownerId);
     if (!objective || objective.parentId) return null;
 
-    const owner = await this.people.findById(input.ownerId);
+    const owner = shownAccount(this.accounts, input.ownerId);
     if (!owner) return null;
 
     const collaborators: ParticipantCollaborator[] = [];
     for (const collaboration of this.db.collaborationsOf(objective.id)) {
-      const person = await this.people.findById(collaboration.collaboratorId);
+      const person = shownAccount(this.accounts, collaboration.collaboratorId);
       if (person) {
         collaborators.push({
           id: person.id,
@@ -418,26 +407,23 @@ export class InMemoryGetParticipantsQuery extends GetParticipantsQuery {
   }
 }
 
-/** Comme l'adaptateur Supabase du BFF : filtré sur l'adresse confirmée de la personne. */
+/** Comme l'adaptateur Supabase du BFF : filtré sur l'adresse du compte de la personne. */
 export class InMemoryGetInvitationsQuery extends GetInvitationsQuery {
   constructor(
     private readonly db: InMemoryCollaborationDatabase,
-    private readonly people: PeopleDirectory,
+    private readonly accounts: AccountsTable,
   ) {
     super();
   }
 
   async execute(input: GetInvitationsInput): Promise<GetInvitationsOutput> {
-    const invitee = await this.people.findById(input.inviteeId);
-    if (!invitee?.emailConfirmed) return { invitations: [] };
-
-    const email = normalizeEmail(invitee.email);
+    const email = normalizeEmail(input.inviteeEmail);
     const invitations: ReceivedInvitation[] = [];
     for (const invitation of this.db.allInvitations()) {
       if (invitation.email !== email) continue;
 
       const objective = this.db.tables.objectives.get(invitation.objectiveId);
-      const owner = objective && (await this.people.findById(objective.ownerId));
+      const owner = objective && shownAccount(this.accounts, objective.ownerId);
       if (owner) {
         invitations.push({
           id: invitation.id,
@@ -478,16 +464,15 @@ export function createInMemoryCollaborationInfrastructure(sources: {
   accounts: AccountsTable;
 }) {
   const db = new InMemoryCollaborationDatabase(sources.tables);
-  const peopleDirectory = new InMemoryPeopleDirectory(sources.accounts);
 
   return {
     db,
     repository: new InMemoryCollaborationRepository(db),
     treeLocator: new InMemoryTreeLocator(sources.tables),
-    peopleDirectory,
+    accountLookup: new InMemoryAccountLookup(sources.accounts),
     mailer: new InMemoryInvitationMailer(),
-    getSharedObjectiveTreeQuery: new InMemoryGetSharedObjectiveTreeQuery(db, peopleDirectory),
-    getParticipantsQuery: new InMemoryGetParticipantsQuery(db, peopleDirectory),
-    getInvitationsQuery: new InMemoryGetInvitationsQuery(db, peopleDirectory),
+    getSharedObjectiveTreeQuery: new InMemoryGetSharedObjectiveTreeQuery(db, sources.accounts),
+    getParticipantsQuery: new InMemoryGetParticipantsQuery(db, sources.accounts),
+    getInvitationsQuery: new InMemoryGetInvitationsQuery(db, sources.accounts),
   };
 }

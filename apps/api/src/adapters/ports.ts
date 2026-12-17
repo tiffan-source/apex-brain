@@ -3,7 +3,7 @@ import { AkariRuleSource, AkariUsageJournal, Clock } from '@org/akari-access';
 import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
-import { CollaborationRepository, InvitationMailer, PeopleDirectory, TreeLocator } from '@org/collaboration';
+import { AccountLookup, CollaborationRepository, InvitationMailer, TreeLocator } from '@org/collaboration';
 import {
   GetInvitationsQuery,
   GetParticipantsQuery,
@@ -25,7 +25,7 @@ export const PORTS = [
   GetObjectiveTreeQuery,
   CollaborationRepository,
   TreeLocator,
-  PeopleDirectory,
+  AccountLookup,
   InvitationMailer,
   GetSharedObjectiveTreeQuery,
   GetParticipantsQuery,

@@ -101,10 +101,12 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `LeaveObjective`, `AcceptInvitation`, `DeclineInvitation`), ses trois lectures des ports BFF
   (`@org/collaboration/bff`). Ses ports : `CollaborationRepository` (les invitations et les
   collaborations), `TreeLocator` (ce qu'elle doit savoir d'un objectif : l'objectif principal de
-  l'arbre d'un élément, son titre, son propriétaire), `PeopleDirectory` (retrouver une personne par
-  son id ou par son adresse confirmée) et `InvitationMailer` (l'e-mail d'invitation). Chaque chemin
-  du repository filtre sur une personne : le propriétaire, le collaborateur, ou l'adresse confirmée
-  de l'invité. `TreeLocator.locate` est le seul port sans filtre : il dit à qui est un arbre, et
+  l'arbre d'un élément, son titre, son propriétaire), `AccountLookup` (l'id du compte d'une adresse,
+  s'il y en a un) et `InvitationMailer` (l'e-mail d'invitation). Ce qu'il faut savoir de la personne
+  connectée (son adresse, son nom pour l'e-mail d'invitation) vient de l'entrée de l'API, qui le
+  passe au cas d'usage : la collaboration n'a pas de type pour une personne. Chaque chemin du
+  repository filtre sur une personne : le propriétaire, le collaborateur, ou l'adresse du compte de
+  l'invité. `TreeLocator.locate` est le seul port sans filtre : il dit à qui est un arbre, et
   c'est qui l'appelle (`TreePlaces`, les cas d'usage) qui applique la règle.
 - **Le droit d'un collaborateur** se vérifie à l'entrée de l'API, jamais dans le domaine objectif,
   qui ne sait pas qu'un objectif se partage. `TreePlaces.of(personne, élément)`

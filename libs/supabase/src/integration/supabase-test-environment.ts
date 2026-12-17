@@ -25,12 +25,12 @@ export function createIntegrationAccess(): SupabaseClientDataAccess {
 }
 
 /**
- * Créer une personne et rendre son id. Son adresse est confirmée, sauf `emailConfirmed: false` ;
- * des rôles (dans `app_metadata`) et un nom affiché (dans `user_metadata`) au besoin.
+ * Créer une personne confirmée et rendre son id ; des rôles (dans `app_metadata`) et un nom affiché
+ * (dans `user_metadata`) au besoin.
  */
 export async function createTestUser(
   label: string,
-  options: { roles?: unknown[]; emailConfirmed?: boolean; displayName?: string } = {},
+  options: { roles?: unknown[]; displayName?: string } = {},
 ): Promise<{ id: string; email: string; password: string }> {
   const config = integrationConfig();
   const admin = createClient<Database>(config.url, config.secretKey, {
@@ -41,7 +41,7 @@ export async function createTestUser(
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password,
-    email_confirm: options.emailConfirmed ?? true,
+    email_confirm: true,
     ...(options.roles ? { app_metadata: { roles: options.roles } } : {}),
     ...(options.displayName ? { user_metadata: { display_name: options.displayName } } : {}),
   });

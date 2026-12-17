@@ -2,7 +2,7 @@ import { seedCollaboration, seedInvitation } from '@org/collaboration/testing';
 import { seedObjective, seedTask } from '@org/objective/testing';
 import {
   acceptedInvitationResponseSchema,
-  collaboratorResponseSchema,
+  collaboratorRightResponseSchema,
   invitationResponseSchema,
   invitationsResponseSchema,
   participantsResponseSchema,
@@ -266,12 +266,7 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
       right: 'write',
     });
     expect(changed.status).toBe(200);
-    expect(collaboratorResponseSchema.parse(changed.body)).toEqual({
-      id: bob.id,
-      name: 'bob@apex.test',
-      email: 'bob@apex.test',
-      right: 'write',
-    });
+    expect(collaboratorRightResponseSchema.strict().parse(changed.body)).toEqual({ id: bob.id, right: 'write' });
 
     const invalid = await as(alice).patch(`/v2/objectives/o1/collaborators/${bob.id}/change-right`, {
       right: 'owner',

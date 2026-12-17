@@ -185,7 +185,7 @@ arbre avant le geste :
 |---|---|---|---|---|
 | `POST /v2/objectives/{objectiveId}/invitations` | `inviteCollaborator` | `{ email, right }` | `201 Invitation` | le propriétaire, rôle `premium` ou `admin` |
 | `DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` | `cancelInvitation` | — | `204` | le propriétaire |
-| `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` | `changeCollaboratorRight` | `{ right }` | `200 Collaborator` | le propriétaire |
+| `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` | `changeCollaboratorRight` | `{ right }` | `200 { id, right }` | le propriétaire |
 | `DELETE /v2/objectives/{objectiveId}/collaborators/{collaboratorId}` | `removeCollaborator` | — | `204` | le propriétaire |
 | `POST /v2/objectives/{objectiveId}/leave` | `leaveObjective` | — | `204` | le collaborateur lui-même |
 | `POST /v2/invitations/{invitationId}/accept` | `acceptInvitation` | — | `200 { objectiveId, right }` | l'invité |
@@ -196,7 +196,7 @@ arbre avant le geste :
   routes) et `name` son nom affiché, à défaut son adresse.
 - **Inviter** vise une adresse e-mail, pas un compte. L'adresse est nettoyée (espaces autour,
   minuscules) et se compare partout sans tenir compte de la casse. La réponse est la même que
-  l'adresse ait un compte ou non : rien ne dit qui a un compte. Sans compte confirmé à cette adresse,
+  l'adresse ait un compte ou non : rien ne dit qui a un compte. Sans compte à cette adresse,
   son titulaire reçoit un e-mail qui l'invite à rejoindre Apex ; sinon il n'est prévenu que dans
   l'application. Si l'e-mail ne part pas, le geste échoue (`500 FAIL_TO_SEND_INVITATION`) et aucune
   invitation ne reste : le propriétaire peut recommencer.
@@ -211,10 +211,11 @@ arbre avant le geste :
 - **Une invitation attend sans expirer.** Acceptée, elle devient une collaboration ; refusée ou
   annulée, elle disparaît, et le propriétaire peut inviter de nouveau. Son droit ne se change pas :
   on l'annule et on réinvite.
-- **Accepter et refuser** valent pour l'adresse **confirmée** de la personne connectée, que le
-  serveur lit dans son compte, jamais dans la requête. Toute autre invitation (faite à une autre
-  adresse, annulée, déjà acceptée, ou dont l'objectif a été effacé) répond
-  `404 INVITATION_NOT_FOUND`, comme pour une personne qui n'a pas confirmé son adresse. Accepter
+- **Accepter et refuser** valent pour l'adresse du compte de la personne connectée, jamais pour une
+  adresse lue dans la requête. Toute autre invitation (faite à une autre adresse, annulée, déjà
+  acceptée, ou dont l'objectif a été effacé) répond `404 INVITATION_NOT_FOUND`. Qu'une adresse
+  appartienne bien à son titulaire, c'est Supabase Auth qui le garantit (confirmation d'e-mail,
+  sans laquelle on ne se connecte pas). Accepter
   est une seule opération : deux requêtes simultanées ne créent qu'une collaboration, et la seconde
   répond `404`.
 - `changeCollaboratorRight` et `removeCollaborator` sur une personne qui ne collabore pas à cet
@@ -242,7 +243,7 @@ arbre avant le geste :
   voient le propriétaire et les collaborateurs, donc leurs adresses ; `pendingInvitations` n'est
   rempli que pour le propriétaire, et vaut `[]` pour un collaborateur.
 - `ReceivedInvitation` : `{ id, objectiveTitle, right, invitedBy: { name, email }, createdAt }`,
-  pour les invitations faites à l'adresse confirmée de la personne. Avant d'accepter, l'invité ne
+  pour les invitations faites à l'adresse du compte de la personne. Avant d'accepter, l'invité ne
   voit rien d'autre de l'objectif que son titre.
 - Les listes sont triées par création (date d'invitation, date d'acceptation), pour un affichage
   stable.

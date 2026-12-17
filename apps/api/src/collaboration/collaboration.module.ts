@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { IdGenerator } from '@org/chore';
 import {
+  AccountLookup,
   AcceptInvitationUsecase,
   CancelInvitationUsecase,
   ChangeCollaboratorRightUsecase,
@@ -9,7 +10,6 @@ import {
   InvitationMailer,
   InviteCollaboratorUsecase,
   LeaveObjectiveUsecase,
-  PeopleDirectory,
   RemoveCollaboratorUsecase,
   TreeLocator,
   TreePlaces,
@@ -38,11 +38,11 @@ import { InvitationsController, ObjectiveCollaborationController } from './colla
       useFactory: (
         trees: TreeLocator,
         repository: CollaborationRepository,
-        people: PeopleDirectory,
+        accounts: AccountLookup,
         mailer: InvitationMailer,
         ids: IdGenerator,
-      ) => new InviteCollaboratorUsecase(trees, repository, people, mailer, ids),
-      inject: [TreeLocator, CollaborationRepository, PeopleDirectory, InvitationMailer, IdGenerator],
+      ) => new InviteCollaboratorUsecase(trees, repository, accounts, mailer, ids),
+      inject: [TreeLocator, CollaborationRepository, AccountLookup, InvitationMailer, IdGenerator],
     },
     {
       provide: CancelInvitationUsecase,
@@ -52,9 +52,9 @@ import { InvitationsController, ObjectiveCollaborationController } from './colla
     },
     {
       provide: ChangeCollaboratorRightUsecase,
-      useFactory: (trees: TreeLocator, repository: CollaborationRepository, people: PeopleDirectory) =>
-        new ChangeCollaboratorRightUsecase(trees, repository, people),
-      inject: [TreeLocator, CollaborationRepository, PeopleDirectory],
+      useFactory: (trees: TreeLocator, repository: CollaborationRepository) =>
+        new ChangeCollaboratorRightUsecase(trees, repository),
+      inject: [TreeLocator, CollaborationRepository],
     },
     {
       provide: RemoveCollaboratorUsecase,
@@ -70,15 +70,13 @@ import { InvitationsController, ObjectiveCollaborationController } from './colla
     },
     {
       provide: AcceptInvitationUsecase,
-      useFactory: (repository: CollaborationRepository, people: PeopleDirectory) =>
-        new AcceptInvitationUsecase(repository, people),
-      inject: [CollaborationRepository, PeopleDirectory],
+      useFactory: (repository: CollaborationRepository) => new AcceptInvitationUsecase(repository),
+      inject: [CollaborationRepository],
     },
     {
       provide: DeclineInvitationUsecase,
-      useFactory: (repository: CollaborationRepository, people: PeopleDirectory) =>
-        new DeclineInvitationUsecase(repository, people),
-      inject: [CollaborationRepository, PeopleDirectory],
+      useFactory: (repository: CollaborationRepository) => new DeclineInvitationUsecase(repository),
+      inject: [CollaborationRepository],
     },
   ],
   exports: [TreePlaces],

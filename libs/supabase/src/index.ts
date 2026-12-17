@@ -23,7 +23,7 @@ export * from './lib/chat/commands/add-message.command';
 
 export * from './lib/collaboration/collaboration.repository';
 export * from './lib/collaboration/tree-locator';
-export * from './lib/collaboration/people';
+export * from './lib/collaboration/accounts';
 export * from './lib/collaboration/bff/get-shared-objective-tree.query';
 export * from './lib/collaboration/bff/get-participants.query';
 export * from './lib/collaboration/bff/get-invitations.query';

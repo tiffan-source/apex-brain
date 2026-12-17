@@ -4,16 +4,15 @@ import {
   seedCollaboration,
   StandaloneTables,
 } from '../../testing';
-import { InviteCollaboratorUsecase } from './invite-collaborator.usecase';
+import { InviteCollaboratorInput, InviteCollaboratorUsecase } from './invite-collaborator.usecase';
 
 describe('Inviter un collaborateur', () => {
   const setup = () => {
     const tables = new StandaloneTables();
-    tables.addPerson({ id: 'alice', email: 'alice@apex.test', displayName: 'Alice Martin' });
-    tables.addPerson({ id: 'bob', email: 'bob@apex.test' });
-    tables.addPerson({ id: 'carol', email: 'carol@apex.test', displayName: 'Carol' });
-    tables.addPerson({ id: 'dave', email: 'dave@apex.test', confirmed: false });
-    tables.addPerson({ id: 'mallory', email: 'mallory@apex.test' });
+    tables.addAccount({ id: 'alice', email: 'alice@apex.test', displayName: 'Alice Martin' });
+    tables.addAccount({ id: 'bob', email: 'bob@apex.test' });
+    tables.addAccount({ id: 'carol', email: 'carol@apex.test', displayName: 'Carol' });
+    tables.addAccount({ id: 'mallory', email: 'mallory@apex.test' });
 
     tables.addObjective({ id: 'o1', ownerId: 'alice', title: 'Courir un marathon' });
     tables.addObjective({ id: 's1', ownerId: 'alice', parentId: 'o1', title: 'Préparer le corps' });
@@ -24,16 +23,28 @@ describe('Inviter un collaborateur', () => {
     // Carol collabore déjà à l'objectif d'Alice.
     seedCollaboration(infra.db, { objectiveId: 'o1', collaboratorId: 'carol', right: 'read' });
 
+    const usecase = new InviteCollaboratorUsecase(
+      infra.treeLocator,
+      infra.repository,
+      infra.accountLookup,
+      infra.mailer,
+      new SequentialIdGenerator('invitation'),
+    );
+
     return {
       ...infra,
       tables,
-      invite: new InviteCollaboratorUsecase(
-        infra.treeLocator,
-        infra.repository,
-        infra.peopleDirectory,
-        infra.mailer,
-        new SequentialIdGenerator('invitation'),
-      ),
+      // Comme l'API : le propriétaire est la personne connectée, avec son nom et son adresse.
+      invite: {
+        execute: (input: Omit<InviteCollaboratorInput, 'invitedBy'>) => {
+          const owner = tables.accounts.get(input.ownerId);
+          if (!owner) throw new Error(`No account ${input.ownerId}`);
+          return usecase.execute({
+            ...input,
+            invitedBy: { name: owner.displayName ?? owner.email, email: owner.email },
+          });
+        },
+      },
     };
   };
 
@@ -261,15 +272,7 @@ describe('Inviter un collaborateur', () => {
       ]);
     });
 
-    it("part aussi quand le compte de l'adresse ne l'a pas confirmée", async () => {
-      const { invite, mailer } = setup();
-
-      await invite.execute({ objectiveId: 'o1', email: 'dave@apex.test', right: 'read', ownerId: 'alice' });
-
-      expect(mailer.outbox.map((email) => email.to)).toEqual(['dave@apex.test']);
-    });
-
-    it("ne part pas quand un compte confirmé a l'adresse : il verra l'invitation dans l'application", async () => {
+    it("ne part pas quand un compte a l'adresse : il verra l'invitation dans l'application", async () => {
       const { db, invite, mailer } = setup();
 
       const result = await invite.execute({
@@ -322,21 +325,6 @@ describe('Inviter un collaborateur', () => {
       });
     });
 
-    it("donne l'adresse du propriétaire pour nom quand il n'en a pas donné", async () => {
-      const { invite, mailer, tables } = setup();
-      tables.addObjective({ id: 'b1', ownerId: 'bob', title: 'Apprendre le piano' });
-
-      await invite.execute({ objectiveId: 'b1', email: 'nouveau@apex.test', right: 'read', ownerId: 'bob' });
-
-      expect(mailer.outbox).toEqual([
-        {
-          to: 'nouveau@apex.test',
-          invitedBy: { name: 'bob@apex.test', email: 'bob@apex.test' },
-          objectiveTitle: 'Apprendre le piano',
-        },
-      ]);
-    });
-
     it("s'il ne part pas, le geste échoue et l'invitation est défaite : le propriétaire peut recommencer", async () => {
       const { db, invite, mailer } = setup();
       mailer.failure = new Error("Le service d'e-mail est en panne");
@@ -364,7 +352,7 @@ describe('Inviter un collaborateur', () => {
       expect(mailer.outbox).toHaveLength(1);
     });
 
-    it("une panne du service d'e-mail ne gêne pas l'invitation d'un compte confirmé, qui n'en reçoit pas", async () => {
+    it("une panne du service d'e-mail ne gêne pas l'invitation d'un compte, qui n'en reçoit pas", async () => {
       const { db, invite, mailer } = setup();
       mailer.failure = new Error("Le service d'e-mail est en panne");
 

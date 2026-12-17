@@ -9,9 +9,9 @@ import { normalizeEmail } from '../models/email-address';
 import { InvitationOutput, toInvitationOutput } from '../mappers/invitation-output.mapper';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
+import { AccountLookup } from '../protocols/account-lookup';
 import { CollaborationRepository } from '../protocols/collaboration.repository';
 import { InvitationEmail, InvitationMailer } from '../protocols/invitation-mailer';
-import { PeopleDirectory } from '../protocols/people-directory';
 import { TreeLocator } from '../protocols/tree-locator';
 import { requireOwnedObjective } from './owned-objective';
 
@@ -23,6 +23,8 @@ export interface InviteCollaboratorInput {
   /** Le droit proposé. */
   right: CollaborationRight;
   ownerId: string;
+  /** Le propriétaire tel qu'il est connecté : son nom et son adresse, que l'e-mail d'invitation montre. */
+  invitedBy: { name: string; email: string };
 }
 
 /**
@@ -30,7 +32,7 @@ export interface InviteCollaboratorInput {
  *
  * Dans l'ordre : l'objectif doit être à la personne, être principal, et l'adresse ne doit être ni la
  * sienne, ni déjà invitée sur cet objectif, ni celle d'un collaborateur. L'invitation est alors
- * enregistrée. Si aucun compte confirmé n'a l'adresse, un e-mail l'invite à rejoindre Apex ; s'il
+ * enregistrée. Si aucun compte n'a l'adresse, un e-mail l'invite à rejoindre Apex ; s'il
  * ne part pas, l'invitation est défaite et le geste échoue. Un compte existant ne reçoit pas
  * d'e-mail : il voit l'invitation dans l'application.
  *
@@ -41,7 +43,7 @@ export class InviteCollaboratorUsecase {
   constructor(
     private readonly trees: TreeLocator,
     private readonly repository: CollaborationRepository,
-    private readonly people: PeopleDirectory,
+    private readonly accounts: AccountLookup,
     private readonly mailer: InvitationMailer,
     private readonly idGenerator: IdGenerator,
   ) {}
@@ -49,7 +51,7 @@ export class InviteCollaboratorUsecase {
   execute(input: InviteCollaboratorInput): Promise<Result<InvitationOutput>> {
     return runWithResult<InvitationOutput>(
       async () => {
-        const { objectiveId, right, ownerId } = input;
+        const { objectiveId, right, ownerId, invitedBy } = input;
         const email = normalizeEmail(input.email);
 
         const tree = await requireOwnedObjective(this.trees, objectiveId, ownerId);
@@ -57,11 +59,7 @@ export class InviteCollaboratorUsecase {
           throw new NotAMainObjectiveError(objectiveId);
         }
 
-        const owner = await this.people.findById(ownerId);
-        if (!owner) {
-          throw new Error(`No account found for the owner ${ownerId}`);
-        }
-        if (normalizeEmail(owner.email) === email) {
+        if (normalizeEmail(invitedBy.email) === email) {
           throw new CannotInviteYourselfError();
         }
 
@@ -69,8 +67,8 @@ export class InviteCollaboratorUsecase {
           throw new AlreadyInvitedError(objectiveId);
         }
 
-        const account = await this.people.findConfirmedByEmail(email);
-        if (account && (await this.repository.findCollaboration(objectiveId, account.id))) {
+        const accountId = await this.accounts.findIdByEmail(email);
+        if (accountId && (await this.repository.findCollaboration(objectiveId, accountId))) {
           throw new AlreadyCollaboratorError(objectiveId);
         }
 
@@ -79,10 +77,10 @@ export class InviteCollaboratorUsecase {
           ownerId,
         );
 
-        if (!account) {
+        if (!accountId) {
           await this.sendOrUndo(invitation, ownerId, {
             to: email,
-            invitedBy: { name: owner.name, email: owner.email },
+            invitedBy: { name: invitedBy.name, email: invitedBy.email },
             objectiveTitle: tree.mainObjectiveTitle,
           });
         }
