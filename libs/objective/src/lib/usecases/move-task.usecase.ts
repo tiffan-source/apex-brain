@@ -7,14 +7,15 @@ import { ObjectiveRepository } from '../protocols/objective.repository';
 
 export interface MoveTaskInput {
   taskId: string;
-  /** L'objectif ou l'étape qui doit porter le pas : une autre étape, un objectif, un ancêtre… */
+  /** L'objectif ou l'étape de l'arbre du pas qui doit le porter. */
   objectiveId: string;
   ownerId: string;
 }
 
 /**
- * Déplacer un pas vers un autre objectif ou une autre étape de la personne. Vers l'objectif qui le
- * porte déjà, la commande réussit sans effet.
+ * Déplacer un pas dans son arbre : vers l'objectif principal ou une de ses étapes, à n'importe quel
+ * niveau. Vers l'élément qui le porte déjà, la commande réussit sans effet. Une destination hors de
+ * l'arbre est introuvable (ADR 0011) : rien ne dit à la personne si elle existe ailleurs.
  */
 export class MoveTaskUsecase {
   constructor(private readonly repository: ObjectiveRepository) {}
@@ -35,7 +36,12 @@ export class MoveTaskUsecase {
           return toTaskCommandOutput(task, objectiveId);
         }
 
-        const targetObjective = await this.repository.findById(objectiveId, ownerId);
+        const [sourceTree, targetTree] = await Promise.all([
+          this.repository.findMainObjectiveId(taskId, ownerId),
+          this.repository.findMainObjectiveId(objectiveId, ownerId),
+        ]);
+        const targetObjective =
+          sourceTree === targetTree ? await this.repository.findById(objectiveId, ownerId) : null;
 
         if (!targetObjective) {
           throw new ObjectiveNotFoundError(objectiveId);

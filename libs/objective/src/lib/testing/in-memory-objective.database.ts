@@ -183,6 +183,15 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
     return objective;
   }
 
+  async findMainObjectiveId(elementId: string, ownerId: string): Promise<string | null> {
+    const rows = new Map(this.db.objectivesOf(ownerId).map((row) => [row.id, row]));
+    const task = this.db.tasks.get(elementId);
+
+    let row = rows.get(task?.ownerId === ownerId ? task.objectiveId : elementId);
+    while (row?.parentId) row = rows.get(row.parentId);
+    return row?.id ?? null;
+  }
+
   async delete(id: string, ownerId: string): Promise<boolean> {
     if (this.db.failWrites) throw new Error(`Failed to delete objective ${id}`);
 

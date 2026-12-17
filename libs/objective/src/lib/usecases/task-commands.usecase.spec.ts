@@ -102,17 +102,30 @@ describe('Commandes sur un pas', () => {
   });
 
   describe('MoveTaskUsecase', () => {
-    it('déplace le pas vers un autre objectif sans toucher à ses voisins', async () => {
+    it('déplace le pas vers une autre étape de son arbre sans toucher à ses voisins', async () => {
       const { db, move } = setup();
+      seedObjective(db, { id: 's2', ownerId: 'alice', parentId: 'o1' });
 
-      const result = await move.execute({ taskId: 't2', objectiveId: 'o2', ownerId: 'alice' });
+      const result = await move.execute({ taskId: 't2', objectiveId: 's2', ownerId: 'alice' });
 
       expect(result).toEqual({
         success: true,
-        data: { id: 't2', title: 'Pas t2', importance: 3, urgency: 2, done: true, objectiveId: 'o2' },
+        data: { id: 't2', title: 'Pas t2', importance: 3, urgency: 2, done: true, objectiveId: 's2' },
       });
-      expect(db.tasks.get('t2')).toMatchObject({ objectiveId: 'o2', done: true });
+      expect(db.tasks.get('t2')).toMatchObject({ objectiveId: 's2', done: true });
       expect(db.tasks.get('t1')).toMatchObject({ objectiveId: 's1', title: 'Courir' });
+    });
+
+    it('ne sort pas le pas de son arbre : autre objectif principal ou une de ses étapes', async () => {
+      const { db, move } = setup();
+      seedObjective(db, { id: 's2', ownerId: 'alice', parentId: 'o2' });
+
+      for (const objectiveId of ['o2', 's2']) {
+        const result = await move.execute({ taskId: 't1', objectiveId, ownerId: 'alice' });
+
+        expect(result).toMatchObject({ success: false, error: { code: 'OBJECTIVE_NOT_FOUND' } });
+      }
+      expect(db.tasks.get('t1')?.objectiveId).toBe('s1');
     });
 
     it("remonte le pas vers un ancêtre sans l'enregistrer deux fois", async () => {
@@ -140,11 +153,26 @@ describe('Commandes sur un pas', () => {
         success: false,
         error: { code: 'TASK_NOT_FOUND' },
       });
-      expect(await move.execute({ taskId: 't1', objectiveId: 'm1', ownerId: 'alice' })).toMatchObject({
-        success: false,
-        error: { code: 'OBJECTIVE_NOT_FOUND' },
-      });
+      for (const objectiveId of ['m1', 'inconnu']) {
+        expect(await move.execute({ taskId: 't1', objectiveId, ownerId: 'alice' })).toMatchObject({
+          success: false,
+          error: { code: 'OBJECTIVE_NOT_FOUND' },
+        });
+      }
       expect(db.tasks.get('t1')?.objectiveId).toBe('s1');
+    });
+
+    it('atteint une étape profonde, et en remonte vers une étape ancêtre', async () => {
+      const { db, move } = setup();
+      seedObjective(db, { id: 's11', ownerId: 'alice', parentId: 's1' });
+      seedObjective(db, { id: 's111', ownerId: 'alice', parentId: 's11' });
+
+      for (const objectiveId of ['s111', 's1']) {
+        const result = await move.execute({ taskId: 't1', objectiveId, ownerId: 'alice' });
+
+        expect(result).toMatchObject({ success: true, data: { objectiveId } });
+        expect(db.tasks.get('t1')?.objectiveId).toBe(objectiveId);
+      }
     });
 
     it("descend un pas d'un objectif vers l'une de ses étapes", async () => {
@@ -162,7 +190,7 @@ describe('Commandes sur un pas', () => {
       const { db, move } = setup();
       db.failWrites = true;
 
-      const result = await move.execute({ taskId: 't1', objectiveId: 'o2', ownerId: 'alice' });
+      const result = await move.execute({ taskId: 't1', objectiveId: 'o1', ownerId: 'alice' });
 
       expect(result).toMatchObject({ success: false, error: { code: 'FAIL_TO_SAVE_OBJECTIVE' } });
       expect(db.tasks.get('t1')?.objectiveId).toBe('s1');

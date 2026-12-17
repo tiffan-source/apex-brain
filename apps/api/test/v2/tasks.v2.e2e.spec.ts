@@ -90,6 +90,16 @@ describe('v2 — commandes sur un pas (e2e)', () => {
     expect(t.objectives.db.tasks.get('t1')?.objectiveId).toBe('s1');
   });
 
+  it('ne sort pas un pas de son arbre (OBJECTIVE_NOT_FOUND)', async () => {
+    seedObjective(t.objectives.db, { id: 'o2', ownerId: alice.id });
+
+    const response = await patch(alice, '/v2/tasks/t1/move', { objectiveId: 'o2' });
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: { code: 'OBJECTIVE_NOT_FOUND', message: expect.any(String) } });
+    expect(t.objectives.db.tasks.get('t1')?.objectiveId).toBe('s1');
+  });
+
   it("ne laisse personne d'autre toucher au pas (TASK_NOT_FOUND)", async () => {
     const attempts = [
       await patch(mallory, '/v2/tasks/t1/rename', { title: 'Volé' }),
