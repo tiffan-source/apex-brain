@@ -16,6 +16,13 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
+import { CollaborationRepository, InvitationMailer, PeopleDirectory, TreeLocator } from '@org/collaboration';
+import {
+  GetInvitationsQuery,
+  GetParticipantsQuery,
+  GetSharedObjectiveTreeQuery,
+} from '@org/collaboration/bff';
+import { createInMemoryCollaborationInfrastructure } from '@org/collaboration/testing';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
@@ -36,6 +43,7 @@ export const TEST_ENVIRONMENT = {
   GEMINI_API_KEY: 'gemini',
   WORKFLOW_STATE_STORE: 'memory',
   AKARI_ACCESS_STORE: 'memory',
+  INVITATION_MAILER: 'memory',
   CORS_ORIGINS: 'http://localhost:4200',
   // Assez haut pour que les tests ne butent pas sur la limitation de débit (testée à part).
   THROTTLE_DEFAULT_LIMIT: '10000',
@@ -48,7 +56,7 @@ class InMemoryAdaptersModule {}
 
 /**
  * L'application complète (modules, gardes, validation, filtre d'erreurs, configuration HTTP, événements),
- * branchée sur des doublures en mémoire à la place de Supabase, Gemini et Firestore. `modules`
+ * branchée sur des doublures en mémoire à la place de Supabase, Gemini, Firestore et Resend. `modules`
  * ajoute des modules propres à un test (des routes qui n'existent que pour lui).
  */
 export async function createTestApp(
@@ -63,13 +71,22 @@ export async function createTestApp(
   const akariRules = new InMemoryAkariRuleSource();
   const akariJournal = new InMemoryAkariUsageJournal();
   const clock = new ControllableClock();
+  // La collaboration lit les tables des objectifs et les comptes, comme son adaptateur Supabase.
+  const collaboration = createInMemoryCollaborationInfrastructure({
+    tables: objectives.db,
+    accounts: auth.accounts,
+  });
 
   // Comme le trigger de la base : chaque objectif principal reçoit sa conversation.
   objectives.db.onObjectiveCreated((row) => {
     if (!row.parentId) chat.db.createConversation(row.id, row.ownerId);
   });
-  // Comme la cascade de la base : la conversation disparaît avec son objectif.
-  objectives.db.onObjectiveDeleted((row) => chat.db.deleteConversation(row.id));
+  // Comme la cascade de la base : la conversation disparaît avec son objectif, ses invitations et
+  // ses collaborations aussi.
+  objectives.db.onObjectiveDeleted((row) => {
+    chat.db.deleteConversation(row.id);
+    collaboration.db.deleteObjective(row.id);
+  });
 
   const adapters: DynamicModule = {
     module: InMemoryAdaptersModule,
@@ -79,6 +96,13 @@ export async function createTestApp(
       { provide: ObjectiveRepository, useValue: objectives.objectiveRepository },
       { provide: TaskRepository, useValue: objectives.taskRepository },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
+      { provide: CollaborationRepository, useValue: collaboration.repository },
+      { provide: TreeLocator, useValue: collaboration.treeLocator },
+      { provide: PeopleDirectory, useValue: collaboration.peopleDirectory },
+      { provide: InvitationMailer, useValue: collaboration.mailer },
+      { provide: GetSharedObjectiveTreeQuery, useValue: collaboration.getSharedObjectiveTreeQuery },
+      { provide: GetParticipantsQuery, useValue: collaboration.getParticipantsQuery },
+      { provide: GetInvitationsQuery, useValue: collaboration.getInvitationsQuery },
       { provide: AuthProvider, useValue: auth },
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },
       { provide: AddMessageCommand, useValue: chat.addMessageCommand },
@@ -111,10 +135,11 @@ export async function createTestApp(
 
   /**
    * Créer une personne et rendre de quoi appeler l'API en son nom. Sans `roles`, elle a `standard`
-   * comme tout nouveau compte ; `[]` donne un compte sans rôle.
+   * comme tout nouveau compte ; `[]` donne un compte sans rôle. Sans `displayName`, son nom affiché
+   * est son adresse.
    */
-  const signIn = (email: string, roles?: readonly Role[]) => {
-    const { id, accessToken } = auth.seedAccount(email, 'secret123', { roles });
+  const signIn = (email: string, roles?: readonly Role[], profile: { displayName?: string } = {}) => {
+    const { id, accessToken } = auth.seedAccount(email, 'secret123', { ...profile, roles });
     // Le trigger de la base ne crée jamais de compte sans rôle : on les lui retire ensuite.
     if (roles?.length === 0) auth.setRoles(email, []);
     return { id, accessToken, authorization: `Bearer ${accessToken}` };
@@ -125,6 +150,7 @@ export async function createTestApp(
     http,
     signIn,
     objectives,
+    collaboration,
     chat,
     auth,
     ai,

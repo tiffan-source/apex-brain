@@ -13,6 +13,18 @@ import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
 import {
+  CollaborationRepository,
+  InMemoryInvitationMailer,
+  InvitationMailer,
+  PeopleDirectory,
+  TreeLocator,
+} from '@org/collaboration';
+import {
+  GetInvitationsQuery,
+  GetParticipantsQuery,
+  GetSharedObjectiveTreeQuery,
+} from '@org/collaboration/bff';
+import {
   FirebaseAkariRuleSource,
   FirebaseAkariUsageJournal,
   FirebaseClientDataAccess,
@@ -21,14 +33,21 @@ import {
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
+import { ResendInvitationMailer } from '@org/resend';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
   SupabaseClientDataAccess,
+  SupabaseCollaborationRepository,
   SupabaseGetAllMessagesQuery,
+  SupabaseGetInvitationsQuery,
   SupabaseGetObjectiveTreeQuery,
+  SupabaseGetParticipantsQuery,
+  SupabaseGetSharedObjectiveTreeQuery,
   SupabaseObjectiveRepository,
+  SupabasePeopleDirectory,
   SupabaseTaskRepository,
+  SupabaseTreeLocator,
 } from '@org/supabase';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
@@ -36,7 +55,7 @@ import { PORTS } from './ports';
 
 @Module({})
 export class ProductionAdaptersModule {
-  /** Les ports branchés sur Supabase, Gemini et Firestore, d'après la configuration. */
+  /** Les ports branchés sur Supabase, Gemini, Firestore et Resend, d'après la configuration. */
   static register(environment: Environment): DynamicModule {
     const supabase: Provider = {
       provide: SupabaseClientDataAccess,
@@ -77,6 +96,30 @@ export class ProductionAdaptersModule {
         fromSupabase(ObjectiveRepository, (client) => new SupabaseObjectiveRepository(client)),
         fromSupabase(TaskRepository, (client) => new SupabaseTaskRepository(client)),
         fromSupabase(GetObjectiveTreeQuery, (client) => new SupabaseGetObjectiveTreeQuery(client)),
+        // La collaboration (docs/adr/0012-collaboration-sur-un-objectif.md) : ses données et l'annuaire
+        // des personnes dans Supabase.
+        fromSupabase(CollaborationRepository, (client) => new SupabaseCollaborationRepository(client)),
+        fromSupabase(TreeLocator, (client) => new SupabaseTreeLocator(client)),
+        fromSupabase(PeopleDirectory, (client) => new SupabasePeopleDirectory(client)),
+        fromSupabase(
+          GetSharedObjectiveTreeQuery,
+          (client) => new SupabaseGetSharedObjectiveTreeQuery(client),
+        ),
+        fromSupabase(GetParticipantsQuery, (client) => new SupabaseGetParticipantsQuery(client)),
+        fromSupabase(GetInvitationsQuery, (client) => new SupabaseGetInvitationsQuery(client)),
+        // L'e-mail d'invitation : Resend, ou une boîte d'envoi en mémoire pour le développement (rien
+        // ne part). La configuration a vérifié au démarrage que l'envoi réel a tout ce qu'il lui faut.
+        {
+          provide: InvitationMailer,
+          useFactory: () =>
+            environment.INVITATION_MAILER === 'memory'
+              ? new InMemoryInvitationMailer()
+              : new ResendInvitationMailer({
+                  apiKey: environment.RESEND_API_KEY as string,
+                  from: environment.INVITATION_EMAIL_FROM as string,
+                  webClientUrl: environment.WEB_CLIENT_URL as string,
+                }),
+        },
         fromSupabase(AuthProvider, (client) => new SupabaseAuthServices(client)),
         fromSupabase(GetConversationsQuery, (client) => new SupabaseGetAllMessagesQuery(client)),
         fromSupabase(AddMessageCommand, (client) => new SupabaseAddMessageCommand(client)),

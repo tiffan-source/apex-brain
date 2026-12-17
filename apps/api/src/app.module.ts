@@ -6,6 +6,8 @@ import { AssistantModule } from './assistant/assistant.module';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthModule } from './auth/auth.module';
 import { RolesGuard } from './auth/roles.guard';
+import { CollaborationModule } from './collaboration/collaboration.module';
+import { TreeAccessGuard } from './collaboration/tree-access.guard';
 import { ConfigurationModule } from './config/configuration.module';
 import type { Environment } from './config/environment';
 import { APP_ENVIRONMENT } from './config/environment';
@@ -20,7 +22,7 @@ import { throttlerOptions } from './rate-limit/rate-limit';
 export type AppModuleOptions = {
   environment: Environment;
   /**
-   * Le module qui fournit les ports (`adapters/ports.ts`) : Supabase, Gemini et Firestore en
+   * Le module qui fournit les ports (`adapters/ports.ts`) : Supabase, Gemini, Firestore et Resend en
    * production (`ProductionAdaptersModule`), des doublures en mémoire dans les tests.
    */
   adapters: DynamicModule;
@@ -41,6 +43,7 @@ export class AppModule {
         }),
         AuthModule,
         ObjectivesModule,
+        CollaborationModule,
         ConversationModule,
         AssistantModule,
       ],
@@ -48,10 +51,12 @@ export class AppModule {
       providers: [
         // L'ordre compte : la garde d'authentification identifie la personne, la garde des rôles
         // vérifie qu'elle peut ouvrir la route, puis la limitation de débit compte ses requêtes (par
-        // personne plutôt que par adresse IP).
+        // personne plutôt que par adresse IP). Vient enfin le droit sur l'arbre visé, qui coûte une
+        // lecture : une requête déjà refusée ne la paie pas.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
+        { provide: APP_GUARD, useClass: TreeAccessGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
         { provide: APP_PIPE, useFactory: createValidationPipe },
       ],

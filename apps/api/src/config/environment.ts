@@ -42,6 +42,17 @@ export const environmentSchema = z
 
     ASSISTANT_IDLE_TIMEOUT_MINUTES: z.coerce.number().positive().default(30),
 
+    /**
+     * L'envoi des e-mails d'invitation (docs/adr/0012-collaboration-sur-un-objectif.md) : `resend`,
+     * ou `memory` pour le développement et les tests (rien ne part, tout reste dans une boîte d'envoi).
+     */
+    INVITATION_MAILER: z.enum(['resend', 'memory']).default('resend'),
+    RESEND_API_KEY: z.string().optional(),
+    /** L'adresse d'expédition, sur un domaine vérifié chez Resend : `Apex <invitations@exemple.fr>`. */
+    INVITATION_EMAIL_FROM: z.string().optional(),
+    /** L'adresse publique du client web, où l'e-mail d'invitation propose de rejoindre Apex. */
+    WEB_CLIENT_URL: z.url({ protocol: /^https?$/ }).optional(),
+
     THROTTLE_DEFAULT_LIMIT: z.coerce.number().int().positive().default(300),
     THROTTLE_AUTH_LIMIT: z.coerce.number().int().positive().default(10),
     THROTTLE_ASSISTANT_MESSAGE_LIMIT: z.coerce.number().int().positive().default(20),
@@ -58,6 +69,19 @@ export const environmentSchema = z
         path: ['FIREBASE_PROJECT_ID'],
         message: `requis quand ${inFirestore.map((store) => `${store}=firestore`).join(' ou ')}`,
       });
+    }
+
+    // Un vrai envoi a besoin de la clé, de l'expéditeur et du lien vers le client web.
+    if (environment.INVITATION_MAILER === 'resend') {
+      for (const variable of ['RESEND_API_KEY', 'INVITATION_EMAIL_FROM', 'WEB_CLIENT_URL'] as const) {
+        if (!environment[variable]) {
+          context.addIssue({
+            code: 'custom',
+            path: [variable],
+            message: 'requis quand INVITATION_MAILER=resend',
+          });
+        }
+      }
     }
   });
 
