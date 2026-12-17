@@ -8,7 +8,7 @@ describe('Invitation', () => {
     expect(invitation.email).toBe('bob@apex.test');
   });
 
-  it("vise une adresse quelle que soit la façon dont elle est écrite, et aucune autre", () => {
+  it('vise une adresse quelle que soit la façon dont elle est écrite, et aucune autre', () => {
     const invitation = new Invitation('i1', 'o1', 'bob@apex.test', 'read', new Date());
 
     expect(invitation.isSentTo(' BOB@apex.test')).toBe(true);
