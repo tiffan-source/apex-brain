@@ -35,26 +35,8 @@ export class Objective extends TodoBase {
     task.setObjectiveId(this.id);
   }
 
-  removeTask(taskId: string): void {
-    this._tasks = this._tasks.filter((task) => task.id !== taskId);
-  }
-
   getTaskById(taskId: string): Task | undefined {
     return this._tasks.find((task) => task.id === taskId);
-  }
-
-  /** L'objectif ou l'étape de cet arbre (lui compris) qui porte ce pas. */
-  findTaskHolder(taskId: string): Objective | undefined {
-    if (this.getTaskById(taskId)) {
-      return this;
-    }
-
-    for (const subObjective of this._subObjectives) {
-      const holder = subObjective.findTaskHolder(taskId);
-      if (holder) return holder;
-    }
-
-    return undefined;
   }
 
   get subObjectives(): Objective[] {

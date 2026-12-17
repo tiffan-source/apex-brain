@@ -1,7 +1,10 @@
-import { Task, TaskChanges, TaskRepository } from '@org/objective';
+import { ObjectiveNotFoundError, Task, TaskChanges, TaskRepository } from '@org/objective';
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { TaskMapper } from '../mapper/task.mapper';
 import { insertError, requireOwnedHolder } from './insert-under-holder';
+
+/** Code Postgres d'une clé étrangère qui ne désigne aucune ligne. */
+const FOREIGN_KEY_VIOLATION = '23503';
 
 export class SupabaseTaskRepository implements TaskRepository {
   constructor(private readonly supabaseClient: SupabaseClientDataAccess) {}
@@ -58,6 +61,13 @@ export class SupabaseTaskRepository implements TaskRepository {
   }
 
   async updateFields(taskId: string, changes: TaskChanges, ownerId: string): Promise<Task | null> {
+    const { objectiveId } = changes;
+    // La clé étrangère ne regarde pas à qui est l'objectif. Il ne change jamais de propriétaire :
+    // le vérifier avant d'écrire suffit.
+    if (objectiveId !== undefined) {
+      await this.assertOwnedObjective(objectiveId, ownerId);
+    }
+
     // Une seule instruction : deux écritures sur des champs différents du même pas tiennent toutes
     // les deux, et un pas effacé entre-temps n'est pas recréé.
     const { data, error } = await this.db
@@ -68,12 +78,32 @@ export class SupabaseTaskRepository implements TaskRepository {
       .select('*')
       .maybeSingle();
 
+    // Le porteur a été effacé entre la vérification et l'écriture.
+    if (error?.code === FOREIGN_KEY_VIOLATION && objectiveId !== undefined) {
+      throw new ObjectiveNotFoundError(objectiveId);
+    }
     if (error) {
       console.error('Erreur sauvegarde tâche:', error);
       throw new Error(`Erreur sauvegarde tâche: ${error.message}`);
     }
 
     return data ? TaskMapper.toDomain(data) : null;
+  }
+
+  private async assertOwnedObjective(objectiveId: string, ownerId: string): Promise<void> {
+    const { data, error } = await this.db
+      .from('objectives')
+      .select('id')
+      .eq('id', objectiveId)
+      .eq('user_id', ownerId)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Erreur vérification objectif: ${error.message}`);
+    }
+    if (!data) {
+      throw new ObjectiveNotFoundError(objectiveId);
+    }
   }
 
   async delete(taskId: string, ownerId: string): Promise<boolean> {

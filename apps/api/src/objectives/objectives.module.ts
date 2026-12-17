@@ -61,7 +61,12 @@ const onPort = <T, P>(
       ObjectiveRepository,
       (repository) => new RemoveObjectiveDeadlineUsecase(repository),
     ),
-    onPort(MoveTaskUsecase, ObjectiveRepository, (repository) => new MoveTaskUsecase(repository)),
+    {
+      provide: MoveTaskUsecase,
+      useFactory: (objectives: ObjectiveRepository, tasks: TaskRepository) =>
+        new MoveTaskUsecase(objectives, tasks),
+      inject: [ObjectiveRepository, TaskRepository],
+    },
     onPort(RenameTaskUsecase, TaskRepository, (repository) => new RenameTaskUsecase(repository)),
     onPort(ReprioritizeTaskUsecase, TaskRepository, (repository) => new ReprioritizeTaskUsecase(repository)),
     onPort(CompleteTaskUsecase, TaskRepository, (repository) => new CompleteTaskUsecase(repository)),

@@ -31,12 +31,13 @@ export class TaskMapper {
   /** Les colonnes nommées par le changement ; un champ absent (`undefined`) n'est pas envoyé. */
   static toColumns(
     changes: TaskChanges,
-  ): Partial<Pick<TaskRow, 'title' | 'importance' | 'urgency' | 'done'>> {
+  ): Partial<Pick<TaskRow, 'title' | 'importance' | 'urgency' | 'done' | 'objective_id'>> {
     return {
       title: changes.title,
       importance: changes.importance,
       urgency: changes.urgency,
       done: changes.done,
+      objective_id: changes.objectiveId,
     };
   }
 }

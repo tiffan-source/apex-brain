@@ -1,4 +1,10 @@
-import { MoveTaskUsecase, Objective, Task } from '@org/objective';
+import {
+  MoveTaskUsecase,
+  Objective,
+  ObjectiveNotFoundError,
+  RenameTaskUsecase,
+  Task,
+} from '@org/objective';
 import { SupabaseObjectiveRepository } from '../lib/objectives/repositories/objective.repository';
 import { SupabaseTaskRepository } from '../lib/objectives/repositories/task.repository';
 import { SupabaseGetObjectiveTreeQuery } from '../lib/objectives/bff/get-objective-tree.query';
@@ -79,8 +85,7 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     expect(holder?.getTaskById(done.id)).toMatchObject({ done: true, description: 'Chez le spécialiste' });
     await expect(objectives.findObjectiveWithASpecificTaskId(todo.id, mallory)).resolves.toBeNull();
 
-    // Remonter le pas vers l'objectif : tout l'arbre de l'objectif est réenregistré, voisins compris.
-    const result = await new MoveTaskUsecase(objectives).execute({
+    const result = await new MoveTaskUsecase(objectives, tasks).execute({
       taskId: todo.id,
       objectiveId: root.id,
       ownerId: alice,
@@ -227,6 +232,71 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
       await expect(tasks.findById(done.id, alice)).resolves.toBeNull();
       await expect(objectives.findById(stage.id, alice)).resolves.toBeNull();
     });
+  });
+
+  it("ne change que le porteur d'un pas déplacé, et laisse ses voisins intacts", async () => {
+    const { root, stage, done, todo } = await seedTree();
+    const before = await tasks.findById(done.id, alice);
+    const neighbour = await tasks.findById(todo.id, alice);
+
+    const saved = await tasks.updateFields(done.id, { objectiveId: root.id }, alice);
+
+    before?.setObjectiveId(root.id);
+    expect(saved).toEqual(before);
+    await expect(tasks.findById(done.id, alice)).resolves.toEqual(saved);
+    await expect(tasks.findById(todo.id, alice)).resolves.toEqual(neighbour);
+    expect(neighbour?.objectiveId).toBe(stage.id);
+  });
+
+  it("refuse pour porteur l'objectif d'une autre personne ou un objectif absent, sans rien écrire", async () => {
+    const { done } = await seedTree();
+    const before = await tasks.findById(done.id, alice);
+    const foreign = new Objective(testId('o'), 'À Mallory');
+    expect(await objectives.save(foreign, mallory)).toBe(true);
+
+    for (const objectiveId of [foreign.id, testId('o')]) {
+      await expect(tasks.updateFields(done.id, { objectiveId }, alice)).rejects.toBeInstanceOf(
+        ObjectiveNotFoundError,
+      );
+    }
+    await expect(tasks.findById(done.id, alice)).resolves.toEqual(before);
+  });
+
+  it('garde un déplacement et un renommage du même pas lancés en parallèle', async () => {
+    const { root, todo } = await seedTree();
+
+    const [moved, renamed] = await Promise.all([
+      new MoveTaskUsecase(objectives, tasks).execute({
+        taskId: todo.id,
+        objectiveId: root.id,
+        ownerId: alice,
+      }),
+      new RenameTaskUsecase(tasks).execute({ taskId: todo.id, title: 'Courir 10 km', ownerId: alice }),
+    ]);
+
+    expect([moved.success, renamed.success]).toEqual([true, true]);
+    await expect(tasks.findById(todo.id, alice)).resolves.toMatchObject({
+      title: 'Courir 10 km',
+      objectiveId: root.id,
+    });
+  });
+
+  it("ne déplace rien au nom d'une autre personne, ni vers son objectif", async () => {
+    const { root, todo } = await seedTree();
+    const foreign = new Objective(testId('o'), 'À Mallory');
+    expect(await objectives.save(foreign, mallory)).toBe(true);
+    const before = await tasks.findById(todo.id, alice);
+    const move = new MoveTaskUsecase(objectives, tasks);
+
+    expect(await move.execute({ taskId: todo.id, objectiveId: root.id, ownerId: mallory })).toMatchObject({
+      success: false,
+      error: { code: 'TASK_NOT_FOUND' },
+    });
+    expect(await move.execute({ taskId: todo.id, objectiveId: foreign.id, ownerId: alice })).toMatchObject({
+      success: false,
+      error: { code: 'OBJECTIVE_NOT_FOUND' },
+    });
+    await expect(tasks.findById(todo.id, alice)).resolves.toEqual(before);
   });
 
   it('supprime un objectif avec son sous-arbre, au nom de sa propriétaire seulement', async () => {
