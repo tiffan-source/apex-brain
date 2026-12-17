@@ -14,20 +14,9 @@ export function toRight(value: string): CollaborationRight {
 }
 
 export function toInvitation(row: InvitationRow): Invitation {
-  return {
-    id: row.id,
-    objectiveId: row.objective_id,
-    email: row.email,
-    right: toRight(row.right),
-    createdAt: new Date(row.created_at),
-  };
+  return new Invitation(row.id, row.objective_id, row.email, toRight(row.right), new Date(row.created_at));
 }
 
 export function toCollaboration(row: CollaborationRow): Collaboration {
-  return {
-    objectiveId: row.objective_id,
-    collaboratorId: row.user_id,
-    right: toRight(row.right),
-    createdAt: new Date(row.created_at),
-  };
+  return new Collaboration(row.objective_id, row.user_id, toRight(row.right), new Date(row.created_at));
 }

@@ -1,3 +1,5 @@
+import { Collaboration } from '../models/collaboration';
+import { Invitation } from '../models/invitation';
 import {
   AccountRow,
   InMemoryCollaborationDatabase,
@@ -82,7 +84,7 @@ export function seedCollaboration(
   db: InMemoryCollaborationDatabase,
   row: { objectiveId: string; collaboratorId: string; right: 'read' | 'write' },
 ): void {
-  db.putCollaboration({ ...row, createdAt: db.now() });
+  db.putCollaboration(new Collaboration(row.objectiveId, row.collaboratorId, row.right, db.now()));
 }
 
 /** Poser une invitation en attente directement en base pour préparer un test. */
@@ -90,5 +92,5 @@ export function seedInvitation(
   db: InMemoryCollaborationDatabase,
   row: { id: string; objectiveId: string; email: string; right: 'read' | 'write' },
 ): void {
-  db.invitations.set(row.id, { ...row, createdAt: db.now() });
+  db.invitations.set(row.id, new Invitation(row.id, row.objectiveId, row.email, row.right, db.now()));
 }

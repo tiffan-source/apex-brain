@@ -3,7 +3,13 @@ import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 
 /** Une invitation à enregistrer : sa date est celle de l'enregistrement. */
-export type NewInvitation = Omit<Invitation, 'createdAt'>;
+export type NewInvitation = {
+  id: string;
+  objectiveId: string;
+  /** Déjà passée par `normalizeEmail`. */
+  email: string;
+  right: CollaborationRight;
+};
 
 /** La personne qui répond à une invitation : son id et son adresse confirmée, lue dans l'annuaire. */
 export type Invitee = {

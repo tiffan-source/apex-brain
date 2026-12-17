@@ -57,7 +57,7 @@ describe('Inviter un collaborateur', () => {
         createdAt: expect.any(Date),
       },
     });
-    expect(db.invitationsOf('o1')).toEqual([
+    expect(db.invitationsOf('o1')).toMatchObject([
       {
         id: 'invitation-1',
         objectiveId: 'o1',

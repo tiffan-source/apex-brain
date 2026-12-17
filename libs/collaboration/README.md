@@ -11,6 +11,11 @@ personnes par leur id, n'importe ni `objective` ni `user`, et ne voit jamais les
 - **Sept gestes**, des cas d'usage (`usecases/`) : `InviteCollaborator`, `CancelInvitation`,
   `ChangeCollaboratorRight`, `RemoveCollaborator` (le propriétaire), `AcceptInvitation`,
   `DeclineInvitation` (l'invité), `LeaveObjective` (le collaborateur).
+- **Modèles** (`models/`) : `Invitation` et `Collaboration`, des classes comme celles du domaine
+  objectif. Une invitation tient son adresse sous sa forme normale (`normalizeEmail`), dit si elle
+  vise une adresse (`isSentTo`) et, acceptée, devient la collaboration de la personne avec le droit
+  proposé (`accept`) ; une collaboration change de droit (`changeRight`). `InviteCollaborator`
+  rend l'invitation en `InvitationOutput` (`mappers/`), jamais la classe.
 - **`TreePlaces`** : la place d'une personne sur l'arbre d'un objectif, d'une étape ou d'un pas
   (`owner`, `write`, `read` ou `none`), rendue comme une valeur. Un service, sans `Result` : l'API
   s'en sert à son entrée pour vérifier le droit d'un collaborateur (`TreeAccessGuard`).

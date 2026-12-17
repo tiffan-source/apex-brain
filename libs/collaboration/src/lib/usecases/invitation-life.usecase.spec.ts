@@ -98,7 +98,7 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
       const result = await accept.execute({ invitationId: 'i-bob', inviteeId: 'bob' });
 
       expect(result).toEqual({ success: true, data: { objectiveId: 'o1', right: 'write' } });
-      expect(db.collaborationsOf('o1')).toEqual([
+      expect(db.collaborationsOf('o1')).toMatchObject([
         { objectiveId: 'o1', collaboratorId: 'bob', right: 'write', createdAt: expect.any(Date) },
       ]);
       expect(db.invitations.has('i-bob')).toBe(false);

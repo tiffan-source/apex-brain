@@ -6,6 +6,7 @@ import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.err
 import { NotAMainObjectiveError } from '../errors/not-a-main-objective.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { normalizeEmail } from '../models/email-address';
+import { InvitationOutput, toInvitationOutput } from '../mappers/invitation-output.mapper';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 import { CollaborationRepository } from '../protocols/collaboration.repository';
@@ -45,8 +46,8 @@ export class InviteCollaboratorUsecase {
     private readonly idGenerator: IdGenerator,
   ) {}
 
-  execute(input: InviteCollaboratorInput): Promise<Result<Invitation>> {
-    return runWithResult<Invitation>(
+  execute(input: InviteCollaboratorInput): Promise<Result<InvitationOutput>> {
+    return runWithResult<InvitationOutput>(
       async () => {
         const { objectiveId, right, ownerId } = input;
         const email = normalizeEmail(input.email);
@@ -86,7 +87,7 @@ export class InviteCollaboratorUsecase {
           });
         }
 
-        return invitation;
+        return toInvitationOutput(invitation);
       },
       [
         ObjectiveNotFoundError,

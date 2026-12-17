@@ -158,6 +158,16 @@ export class InMemoryCollaborationDatabase {
   }
 }
 
+/** Ce qu'une lecture rend n'est pas la ligne en base : la changer ne change pas la base. */
+function copyOf(collaboration: Collaboration): Collaboration {
+  return new Collaboration(
+    collaboration.objectiveId,
+    collaboration.collaboratorId,
+    collaboration.right,
+    collaboration.createdAt,
+  );
+}
+
 /** Comme l'adaptateur Supabase : chaque chemin filtre sur une personne. */
 export class InMemoryCollaborationRepository extends CollaborationRepository {
   constructor(private readonly db: InMemoryCollaborationDatabase) {
@@ -182,9 +192,15 @@ export class InMemoryCollaborationRepository extends CollaborationRepository {
       throw new AlreadyInvitedError(invitation.objectiveId);
     }
 
-    const saved: Invitation = { ...invitation, createdAt: this.db.now() };
+    const saved = new Invitation(
+      invitation.id,
+      invitation.objectiveId,
+      invitation.email,
+      invitation.right,
+      this.db.now(),
+    );
     this.db.invitations.set(saved.id, saved);
-    return { ...saved };
+    return saved;
   }
 
   async findInvitationByEmail(
@@ -194,8 +210,7 @@ export class InMemoryCollaborationRepository extends CollaborationRepository {
   ): Promise<Invitation | null> {
     if (!this.db.ownedObjective(objectiveId, ownerId)) return null;
 
-    const invitation = this.db.invitationsOf(objectiveId).find((row) => row.email === email);
-    return invitation ? { ...invitation } : null;
+    return this.db.invitationsOf(objectiveId).find((row) => row.isSentTo(email)) ?? null;
   }
 
   async deleteInvitation(invitationId: string, objectiveId: string, ownerId: string): Promise<boolean> {
@@ -216,9 +231,8 @@ export class InMemoryCollaborationRepository extends CollaborationRepository {
     const collaboration = this.db.findCollaboration(objectiveId, collaboratorId);
     if (!collaboration) return null;
 
-    const saved: Collaboration = { ...collaboration, right };
-    this.db.putCollaboration(saved);
-    return { ...saved };
+    collaboration.changeRight(right);
+    return copyOf(collaboration);
   }
 
   async deleteCollaboration(objectiveId: string, collaboratorId: string, ownerId: string): Promise<boolean> {
@@ -229,31 +243,26 @@ export class InMemoryCollaborationRepository extends CollaborationRepository {
 
   async acceptInvitation(invitationId: string, invitee: Invitee): Promise<Collaboration | null> {
     const invitation = this.db.invitations.get(invitationId);
-    if (!invitation || invitation.email !== invitee.email) return null;
+    if (!invitation?.isSentTo(invitee.email)) return null;
 
     this.db.invitations.delete(invitationId);
     // Comme `on conflict do update` en base : une personne déjà collaboratrice garde sa date d'entrée
     // et prend le droit proposé.
     const existing = this.db.findCollaboration(invitation.objectiveId, invitee.id);
-    const collaboration: Collaboration = {
-      objectiveId: invitation.objectiveId,
-      collaboratorId: invitee.id,
-      right: invitation.right,
-      createdAt: existing?.createdAt ?? this.db.now(),
-    };
+    const collaboration = invitation.accept(invitee.id, existing?.createdAt ?? this.db.now());
     this.db.putCollaboration(collaboration);
-    return { ...collaboration };
+    return copyOf(collaboration);
   }
 
   async deleteInvitationSentTo(invitationId: string, email: string): Promise<boolean> {
-    if (this.db.invitations.get(invitationId)?.email !== email) return false;
+    if (!this.db.invitations.get(invitationId)?.isSentTo(email)) return false;
 
     return this.db.invitations.delete(invitationId);
   }
 
   async findCollaboration(objectiveId: string, collaboratorId: string): Promise<Collaboration | null> {
     const collaboration = this.db.findCollaboration(objectiveId, collaboratorId);
-    return collaboration ? { ...collaboration } : null;
+    return collaboration ? copyOf(collaboration) : null;
   }
 
   async deleteOwnCollaboration(objectiveId: string, collaboratorId: string): Promise<boolean> {
