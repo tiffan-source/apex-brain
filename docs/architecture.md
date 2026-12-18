@@ -20,18 +20,18 @@ l'application NestJS `apps/api`.
 │   handlers d'événements (@OnEvent) : ce qu'un workflow publie        │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
 └──────────────────────────────────────────────────────────────────────┘
-     │ connexion, rôles    │ cas d'usage, queries   │ workflow
+     │ connexion, rôles    │ cas d'usage, queries   │ workflows
      ▼                     ▼                        ▼
 ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────────┐
 │ libs/user  auth  │  │ libs/objective   │◄─│ workflows/ai-assistant   │
-│ (type:identity)  │  │ chat  ai         │  │ (type:workflow)          │
-│ la personne,     │  │ collaboration    │  │ machine XState, outils,  │
-│ ses rôles, la    │  │ (type:domain)    │  │ acteurs ; hébergé par    │
-│ connexion        │  │ ne voit que des  │  │ workflows/runtime        │
-│                  │  │ ids de personnes │  │                          │
+│ (type:identity)  │  │ chat  ai         │  │ collaboration-invitation │
+│ la personne,     │  │ collaboration    │  │ (type:workflow)          │
+│ ses rôles, la    │  │ (type:domain)    │  │ une machine XState et    │
+│ connexion        │  │ ne voit que des  │  │ ses ports ; hébergés par │
+│                  │  │ ids de personnes │  │ workflows/runtime        │
 └──────────────────┘  └──────────────────┘  └──────────────────────────┘
-     ▲                     ▲                        ▲ WorkflowStateStore
-     │ AuthProvider        │ ports du domaine       │
+     ▲                     ▲                        ▲ WorkflowStateStore,
+     │ AuthProvider        │ ports du domaine       │ ports des workflows
 ┌──────────────────────────────────────────────────────────────────────┐
 │ libs/supabase   libs/gemini   libs/firebase   libs/resend            │
 │ (type:infra)                                                         │
@@ -49,7 +49,7 @@ l'application NestJS `apps/api`.
 | `type:domain` | `objective`, `chat`, `ai`, `collaboration` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
 | `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
-| `type:workflow` | `ai-assistant` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
+| `type:workflow` | `ai-assistant`, `collaboration-invitation` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
 | `type:infra` | `supabase`, `gemini`, `firebase`, `resend` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
@@ -57,8 +57,10 @@ Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du 
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
 (les droits Akari de chaque rôle) aussi. `collaboration` désigne son objectif et ses personnes par
-leur id : elle n'importe ni `objective` ni `user`, et déclare ses propres ports pour ce qu'elle doit
-en savoir ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)).
+leur id : elle n'importe ni `objective` ni `user`, et déclare son propre port pour ce qu'elle doit
+savoir d'un objectif ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)). Un workflow est le
+seul endroit où deux domaines se rencontrent : il les compose par leurs ports, et déclare lui-même
+les ports qui ne sont à aucun d'eux (pour l'invitation : le compte d'une adresse, l'e-mail).
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -75,6 +77,12 @@ domaine, rien hors du dossier `bff/` ne les lit.
   métier**, aux gestes des personnes qui utilisent Apex : un mécanisme du système qui contrôle ou
   compte ce qu'elles font (droits, quotas, journal d'usage) n'en a pas. Il expose un service et des
   ports, et rend ses refus comme des décisions, pas comme des erreurs (`libs/akari-access`).
+- **Cas d'usage ou workflow ?** Un geste est un cas d'usage tant qu'il n'écrit que dans le dépôt de
+  son domaine, même s'il lit d'abord à qui est l'objectif. Il devient un workflow quand il enchaîne
+  plusieurs domaines ou services dans un ordre, avec quelque chose à défaire si une étape échoue
+  (inviter un collaborateur, envoyer un message à l'IA). Un cas d'usage qui accumule des ports vers
+  ce qui n'est pas son domaine est le signe qu'il faut un workflow
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)).
 - **Lectures BFF** : `libs/<domaine>/src/lib/bff/*.query.ts`, exportées par `src/bff.ts`
   (`@org/<domaine>/bff`). Des ports pour les clients web et mobile, sans cas d'usage ni logique
   métier, implémentés directement par l'infrastructure et exposés sous `/v2/bff` (tag `bff`).
@@ -102,19 +110,29 @@ domaine, rien hors du dossier `bff/` ne les lit.
   le journal demande un index composite déclaré dans `libs/firebase/firestore.indexes.json`
   ([ADR 0009](./adr/0009-droits-akari.md)). `AKARI_ACCESS_STORE=memory` les garde en mémoire.
 - **Collaboration** : `libs/collaboration`, un domaine
-  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)). Ses sept gestes sont des cas d'usage
-  (`InviteCollaborator`, `CancelInvitation`, `ChangeCollaboratorRight`, `RemoveCollaborator`,
-  `LeaveObjective`, `AcceptInvitation`, `DeclineInvitation`), ses trois lectures des ports BFF
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)). Six de ses sept gestes sont des cas
+  d'usage (`CancelInvitation`, `ChangeCollaboratorRight`, `RemoveCollaborator`, `LeaveObjective`,
+  `AcceptInvitation`, `DeclineInvitation`), ses trois lectures des ports BFF
   (`@org/collaboration/bff`). Ses ports : `CollaborationRepository` (les invitations et les
-  collaborations), `TreeLocator` (ce qu'elle doit savoir d'un objectif : l'objectif principal de
-  l'arbre d'un élément, son titre, son propriétaire), `AccountLookup` (l'id du compte d'une adresse,
-  s'il y en a un), `InvitationEmailComposer` (l'e-mail d'invitation, rédigé) et `EmailSender`
-  (l'envoi d'un e-mail déjà rédigé). Ce qu'il faut savoir de la personne
-  connectée (son adresse, son nom pour l'e-mail d'invitation) vient de l'entrée de l'API, qui le
-  passe au cas d'usage : la collaboration n'a pas de type pour une personne. Chaque chemin du
-  repository filtre sur une personne : le propriétaire, le collaborateur, ou l'adresse du compte de
-  l'invité. `TreeLocator.locate` est le seul port sans filtre : il dit à qui est un arbre, et
-  c'est qui l'appelle (`TreePlaces`, les cas d'usage) qui applique la règle.
+  collaborations) et `TreeLocator` (ce qu'elle doit savoir d'un objectif pour dire la place d'une
+  personne : l'objectif principal de l'arbre d'un élément, son titre, son propriétaire). Ce qu'il
+  faut savoir de la personne connectée (son adresse) vient de l'entrée de l'API, qui le passe au
+  cas d'usage : la collaboration n'a pas de type pour une personne. Chaque chemin du repository
+  filtre sur une personne : le propriétaire, le collaborateur, ou l'adresse du compte de l'invité.
+  `TreeLocator.locate` est le seul port sans filtre : il dit à qui est un arbre, et c'est qui
+  l'appelle (`TreePlaces`, les cas d'usage) qui applique la règle.
+- **Inviter un collaborateur** : `workflows/collaboration-invitation`, un workflow
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)).
+  `InviteCollaboratorWorkflow` et sa machine enchaînent, une étape par appel : l'objectif (lu par
+  `ObjectiveRepository` : à la personne, et principal), l'adresse (ni la sienne, ni déjà invitée, ni
+  celle d'un collaborateur ; un compte la porte-t-il ?), la rédaction de l'e-mail, l'enregistrement
+  de l'invitation (`CollaborationRepository`), l'envoi, et la défaite de l'invitation quand
+  l'e-mail ne part pas. Ses ports à lui : `AccountLookup` (l'id du compte d'une adresse, s'il y en
+  a un), `InvitationEmailComposer` (l'e-mail d'invitation, rédigé) et `EmailSender` (l'envoi d'un
+  e-mail déjà rédigé). Son geste, `invite`, lance une instance, attend sa fin et rend un `Result` :
+  un refus sort avec l'erreur de la collaboration (`ALREADY_INVITED`…), toute autre erreur est une
+  panne. Le nom et l'adresse de la personne connectée, que l'e-mail montre, viennent de l'entrée de
+  l'API. Une instance par invitation, qui finit avec elle : son état reste en mémoire.
 - **Le droit d'un collaborateur** se vérifie à l'entrée de l'API, jamais dans le domaine objectif,
   qui ne sait pas qu'un objectif se partage. `TreePlaces.of(personne, élément)`
   (`libs/collaboration`) rend la place de la personne sur l'arbre de l'élément, comme une valeur :
@@ -134,7 +152,7 @@ domaine, rien hors du dossier `bff/` ne les lit.
   relu à chaque invitation : l'adaptateur le remplit et neutralise ce que les personnes ont écrit),
   `libs/resend` (l'envoi seul, par l'API HTTP de Resend, sans rien de la rédaction ;
   `INVITATION_MAILER=memory` remplace les deux par une rédaction fixe et une boîte d'envoi en
-  mémoire).
+  mémoire). Ils implémentent les ports des domaines comme ceux qu'un workflow déclare lui-même.
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
   (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner
@@ -150,8 +168,11 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il ne sait ni à qui appartient
   une instance, ni ce que deviennent les faits que la machine annonce (`emit`) : seul à écouter les
   acteurs, il les remet au workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui
-  les a produits. Il ne publie rien. La lib porte aussi `ApplicationWorkflow`, la classe mère des
-  workflows : chacun y bâtit son runtime (`buildRuntime`), l'API n'en construit jamais.
+  les a produits. Il ne publie rien. Une machine peut ne jamais finir (l'assistant) ou atteindre un
+  état final (l'invitation) : l'instance a alors fini, son état stocké est effacé, elle quitte la
+  mémoire, et le geste qui l'attendait (`whenDone`) reçoit son dernier état. La lib porte aussi
+  `ApplicationWorkflow`, la classe mère des workflows : chacun y bâtit son runtime (`buildRuntime`),
+  l'API n'en construit jamais.
 - **Événements** ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) :
   - *Publier* : `libs/event-bus` ne porte que le contrat, `EventPublisher.publish(event)`, et
     l'enveloppe `BusEvent`, trois champs (`id`, `type`, `payload`). Chaque workflow déclare ses
@@ -178,7 +199,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
   workflow publie), puis NestJS retire les handlers, en dernier.
 - **Racine de composition** : `apps/api/src/adapters/production-adapters.module.ts` (ports →
   adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports ; pour un
-  workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`).
+  workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`,
+  `new InviteCollaboratorWorkflow({ … })`).
 - **Contrat HTTP** : `apps/api/src/<contexte>/*.schemas.ts` (zod) ; les mêmes schémas valident
   les requêtes, documentent l'API (OpenAPI) et vérifient les réponses dans les tests e2e.
 
@@ -232,9 +254,9 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
    annonce ses faits avec `emit`, sans savoir qui écoute.
 2. **Workflow** : une classe `…Workflow extends ApplicationWorkflow<SaMachine>`.
    - Ses dépendances tiennent dans un type (`…WorkflowDependencies`) : les ports de sa machine, où
-     garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`), les options de son
-     runtime. Le constructeur de la classe mère les reçoit et les garde dans `this.deps` : la
-     classe du workflow n'a ni constructeur ni champs à elle.
+     garder l'état (`WorkflowStateStore`), où publier s'il a des événements (`EventPublisher`), les
+     options de son runtime. Le constructeur de la classe mère les reçoit et les garde dans
+     `this.deps` : la classe du workflow n'a ni constructeur ni champs à elle.
    - `buildRuntime()`, imposée par la classe mère, bâtit sa machine et rend son `WorkflowRuntime` :
      sa définition (son nom, sa machine, `isResting`, `recover`, `onAnnouncement`), son stockage,
      ses options. Le constructeur de la classe mère l'appelle : le runtime existe dès que le
@@ -243,22 +265,30 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
    - Ses gestes (`sendMessage`…) demandent leur instance à `this.runtime`
      (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`. Ils vérifient
      d'abord à qui est l'instance : le runtime ne le sait pas.
-   - Ses événements : `onAnnouncement` reçoit les faits de la machine ; le workflow en fait ses
-     événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce qu'il faut
-     pour les comprendre : la personne, l'objectif), et les publie par `EventPublisher`. Ils sont
-     déclarés dans `events/`.
+   - Deux formes de workflow. Celui dont l'instance dure (l'assistant : une par objectif, au repos
+     entre deux tours) répond aussitôt, et son état se lit ensuite. Celui dont l'instance mène un
+     geste à son terme (l'invitation : une par geste, sous une clé à elle) a une machine qui finit :
+     le geste attend sa fin par `this.runtime.whenDone(clé)` et rend son issue. Dans les deux cas,
+     le workflow n'écoute jamais l'acteur lui-même.
+   - Ses événements, s'il en a : `onAnnouncement` reçoit les faits de la machine ; le workflow en
+     fait ses événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce
+     qu'il faut pour les comprendre : la personne, l'objectif), et les publie par `EventPublisher`.
+     Ils sont déclarés dans `events/`.
 3. **Tests** : à côté du workflow, avec `InMemoryWorkflowStateStore`, un `EventPublisher` qui garde
    ce qu'il reçoit, et les doublures des domaines (voir `workflow.harness.ts`).
 4. **Composition** : un seul provider dans le module du contexte (`useFactory` →
    `new …Workflow({ … })`), qui lui doit son cycle de vie : `evictIdle()` régulièrement,
-   `shutdown()` à l'arrêt (voir `AssistantModule`). Ni machine, ni définition, ni runtime ne se
-   câblent dans l'API.
+   `shutdown()` à l'arrêt (voir `AssistantModule`). Un workflow dont les instances finissent n'a
+   rien à libérer : son module ne lui doit que `shutdown()` (voir `CollaborationModule`). Ni
+   machine, ni définition, ni runtime ne se câblent dans l'API.
 5. **Réactions** : ce que l'API fait des événements du workflow, dans des handlers `@OnEvent` qui
    confient le travail à un service (`assistant.event-handlers.ts`), jamais par un rappel dans la
    machine. Ce qu'un client doit en apprendre, un handler le décide et l'adresse au flux SSE.
 
-Deux exemples : `CounterWorkflow`, le plus petit possible
-(`workflows/runtime/src/lib/application-workflow.spec.ts`), et `SendMessageToAIWorkflow`.
+Trois exemples : `CounterWorkflow`, le plus petit possible
+(`workflows/runtime/src/lib/application-workflow.spec.ts`) ; `SendMessageToAIWorkflow`, dont une
+instance dure et publie des événements ; `InviteCollaboratorWorkflow`, dont une instance mène un
+geste à son terme.
 
 ## Les tests
 

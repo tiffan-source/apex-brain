@@ -5,7 +5,8 @@
   2026-12-01 : le runtime ne connaît ni propriétaire ni bus, le workflow publie lui-même ses
   événements, l'état n'est plus publié ; un workflow bâtit lui-même son runtime ; et le 2026-12-14 :
   `event-bus` réduit au contrat de publication, les consommateurs en handlers NestJS, l'enveloppe
-  à trois champs, le système d'abonnement, le bus Redis et la livraison par instance retirés)
+  à trois champs, le système d'abonnement, le bus Redis et la livraison par instance retirés ; le
+  2026-12-19 : le runtime héberge aussi des workflows qui finissent)
 
 ## Contexte
 
@@ -37,6 +38,16 @@ machine. Et les clients interrogent l'état chaque seconde pour suivre un tour.
    workflow doit à qui l'héberge (`evictIdle`, `shutdown`). L'application ne câble ni machine, ni
    définition, ni runtime : elle construit le workflow avec ses dépendances. Tout ce qui fait un
    workflow se lit ainsi dans sa classe.
+
+   **Une machine peut finir.** Celle de l'assistant ne finit jamais : elle revient au repos entre
+   deux tours. Celle d'un geste mené jusqu'à son terme (inviter un collaborateur,
+   [ADR 0012](./0012-collaboration-sur-un-objectif.md)) atteint un état final. L'instance a alors
+   fini : le runtime remet ses derniers faits au workflow, efface son état stocké et la retire de
+   la mémoire ; sa clé est de nouveau libre. Sans cela, le dernier état stocké, celui d'avant la
+   fin, relançait sa dernière étape à la prochaine demande de sa clé. Un geste qui doit rendre
+   l'issue de son instance l'attend par `whenDone(clé)`, que le runtime résout avec le dernier
+   état : le workflow n'écoute pas l'acteur, le runtime reste seul à le faire. L'attente échoue
+   si l'instance s'arrête avant d'avoir fini (arrêt du serveur, oubli, erreur inattendue).
 2. **La machine annonce des faits ; le workflow en fait ses événements et les publie.** La machine
    déclare ses faits avec l'action `emit` d'XState, sans dépendance. Le runtime est le seul à
    écouter les acteurs, parce que lui seul sait quand il en crée, en restaure ou en libère un. Mais
@@ -151,4 +162,9 @@ l'[ADR 0005](./0005-activite-de-l-assistant.md) pour `activity` vaut pour ses co
   est à régler avant d'en lancer plusieurs : le transport des événements, qui reçoit quoi (une
   réaction du serveur une seule fois, un flux SSE sur chaque instance), et le routage ou le
   verrou d'une conversation.
-- Le runtime hébergera les prochains workflows.
+- Le runtime héberge un deuxième workflow, l'invitation d'un collaborateur
+  ([ADR 0012](./0012-collaboration-sur-un-objectif.md)). Il ne répète rien de l'assistant au-delà
+  de `buildRuntime` (ni événements, ni appartenance d'une instance) : rien n'est remonté dans la
+  classe mère. Une instance n'y vit que le temps d'une requête, et son état reste en mémoire : un
+  workflow dont l'instance devrait survivre à un redémarrage aura besoin d'un stockage durable à
+  lui, celui de Firestore étant aujourd'hui taillé pour l'assistant.

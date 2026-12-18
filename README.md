@@ -42,7 +42,8 @@ Tout passe par Nx (`npx nx …`), comme dans Apex.
 | Intégration contre le Supabase local | `npx nx run api:test-integration` (variables de `supabase status -o env`) |
 
 Projets : `api`, `chore`, `objective`, `collaboration`, `user`, `auth`, `akari-access`, `chat`,
-`ai`, `supabase`, `gemini`, `firebase`, `resend`, `ai-assistant`, `workflow-runtime`, `event-bus`.
+`ai`, `supabase`, `gemini`, `firebase`, `resend`, `ai-assistant`, `collaboration-invitation`,
+`workflow-runtime`, `event-bus`.
 
 ## Structure
 
@@ -50,11 +51,12 @@ Projets : `api`, `chore`, `objective`, `collaboration`, `user`, `auth`, `akari-a
 apps/api/                 Application NestJS : racine de composition et adaptateurs HTTP
 libs/chore/               Noyau partagé (Result, CoreError, IdGenerator)
 libs/objective|chat/      Domaines : cas d'usage, ports, modèles, queries, erreurs
-libs/collaboration/       Domaine : invitations, droits, objectifs partagés
+libs/collaboration/       Domaine : invitations, droits, objectifs partagés (six gestes)
 libs/user|auth/           Identité : la personne, ses rôles, la connexion
 libs/ai/                  Capacité générique de génération IA
 libs/supabase|gemini|firebase|resend/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant
+workflows/collaboration-invitation/  Orchestrateur XState de l'invitation d'un collaborateur
 supabase/                 Schéma de la base (migrations)
 docs/                     Plan, architecture, décisions, contrat de l'API
 ```

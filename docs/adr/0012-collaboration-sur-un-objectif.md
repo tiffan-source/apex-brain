@@ -1,7 +1,8 @@
 # ADR 0012 — Collaboration sur un objectif : le droit à l'entrée de l'API, le métier intact
 
 - Statut : accepté
-- Date : 2026-12-16
+- Date : 2026-12-16 (révisée le 2026-12-19 : inviter est un workflow, les six autres gestes restent
+  des cas d'usage)
 
 ## Contexte
 
@@ -65,6 +66,8 @@ objectif reste intact : il ne sait pas qu'un objectif se partage.
 
 - **Sept gestes**, donc sept commandes ([ADR 0006](./0006-commandes-et-bff.md)). Le propriétaire
   invite, annule, change le droit, retire ; l'invité accepte ou refuse ; le collaborateur quitte.
+  Six sont des cas d'usage de la collaboration ; inviter est un workflow
+  ([plus bas](#inviter-est-un-workflow)).
 - **Elle vise une adresse e-mail, pas un compte.** Le compte dont l'adresse est
   celle-là, aujourd'hui ou après son inscription, la voit dans l'application et peut l'accepter :
   la collaboration est alors liée à ce compte. Le propriétaire reçoit la même réponse que
@@ -76,8 +79,8 @@ objectif reste intact : il ne sait pas qu'un objectif se partage.
   annulée, elle disparaît, et le propriétaire peut inviter de nouveau. Le droit d'une invitation
   en attente ne se change pas : on l'annule et on réinvite.
 - **L'e-mail** part seulement quand aucun compte n'a l'adresse : il invite à rejoindre
-  Apex. Un compte existant n'est prévenu que dans l'application. Deux ports : la rédaction et
-  l'envoi. Le texte de l'e-mail change souvent : il vit hors du code, dans un modèle Firestore
+  Apex. Un compte existant n'est prévenu que dans l'application. Deux ports, ceux du workflow
+  d'invitation : la rédaction et l'envoi. Le texte de l'e-mail change souvent : il vit hors du code, dans un modèle Firestore
   (`email-templates/collaboration-invitation`, sujet, texte et HTML, lien vers le client web
   compris), réglé à la main dans la console et relu à chaque invitation, comme les règles d'Akari
   ([ADR 0009](./0009-droits-akari.md)). L'adaptateur de la rédaction remplit ses variables en une
@@ -96,6 +99,47 @@ objectif reste intact : il ne sait pas qu'un objectif se partage.
   (`409 ALREADY_COLLABORATOR`), une étape au lieu d'un objectif principal
   (`409 NOT_A_MAIN_OBJECTIVE`). Une invitation annulée, ou dont l'objectif a été effacé, répond
   `404 INVITATION_NOT_FOUND`.
+
+### Inviter est un workflow
+
+Écrit comme un cas d'usage, inviter était devenu un orchestrateur. Il lisait l'objectif, cherchait
+le compte de l'adresse, rédigeait l'e-mail, enregistrait l'invitation, envoyait l'e-mail, et
+défaisait l'invitation quand il ne partait pas. Trois de ses ports (le compte d'une adresse, la
+rédaction, l'envoi) n'avaient rien de la collaboration : le domaine ne restait « pur » qu'en
+déclarant chez lui ce qui appartient à d'autres.
+
+La règle retenue : **un geste est un cas d'usage tant qu'il n'écrit que dans le dépôt de son
+domaine. Il devient un workflow quand il enchaîne plusieurs domaines ou services dans un ordre, avec
+quelque chose à défaire si une étape échoue.**
+
+- **Inviter** est donc un workflow, écrit comme celui de l'assistant
+  ([ADR 0010](./0010-runtime-des-workflows-et-bus-d-evenements.md)) : `InviteCollaboratorWorkflow`
+  (`workflows/collaboration-invitation`), un `ApplicationWorkflow` et sa machine XState. Une étape
+  par appel, dans l'ordre : l'objectif, l'adresse, la rédaction, l'enregistrement, l'envoi ; et une
+  étape qui défait l'invitation quand l'e-mail ne part pas.
+- **Il compose deux domaines** par leurs ports, `ObjectiveRepository` (l'objectif à partager : à
+  qui il est, s'il est principal, son titre) et `CollaborationRepository` (qui est déjà invité,
+  qui collabore déjà ; enregistrer, défaire). Il déclare lui-même les trois ports qui ne sont à
+  aucun domaine : le compte d'une adresse, la rédaction de l'e-mail, son envoi. Les refus gardent
+  les erreurs de la collaboration, avec leurs codes.
+- **Le geste attend la fin de l'invitation**, e-mail compris, et rend le même résultat qu'avant :
+  le contrat ne change pas. Une instance par invitation, qui finit avec elle ; son état reste en
+  mémoire, puisqu'elle ne vit que le temps de la requête qui l'attend.
+- **Les six autres gestes restent des cas d'usage.** Accepter et refuser ne dépendent que du dépôt.
+  Annuler, changer le droit, retirer et quitter lisent d'abord à qui est l'arbre (`TreeLocator`,
+  le port qui sert aussi à dire la place d'une personne), puis font une seule écriture : il n'y a
+  rien à enchaîner ni à défaire.
+
+Écarté :
+
+- **garder le cas d'usage et ses ports** : la bibliothèque du domaine continuait de porter des
+  dépendances qui ne sont pas les siennes, et chaque nouveau besoin de l'invitation (une variable
+  de l'e-mail, un autre canal) en ajoutait une ;
+- **un service d'application sans machine**, qui appellerait les mêmes ports l'un après l'autre :
+  une seconde façon d'orchestrer à côté des workflows, sans leurs étapes nommées ;
+- **envoyer l'e-mail après avoir répondu** : le propriétaire n'apprendrait plus que l'e-mail n'est
+  pas parti, et il faudrait garder l'état d'une invitation pour la reprendre après un redémarrage.
+  Le workflow rend ce choix possible plus tard, sans toucher au domaine.
 
 ### Le droit, à l'entrée de l'API
 
@@ -124,14 +168,15 @@ mécanisme qui laisse le domaine intact convient.
   collaboration désigne son objectif et sa personne par leur id, et la base porte les clés
   étrangères. Elle n'importe ni `objective` ni `user` : la règle de lint « un domaine ne connaît
   que le noyau » tient sans exception, et elle ne voit jamais les rôles
-  ([ADR 0008](./0008-roles.md)). Elle déclare ses propres ports pour ce qu'elle doit savoir d'un
-  objectif (son propriétaire, son titre, son objectif principal) et d'une personne (la retrouver
-  par son adresse, son nom). Écarté : de vrais imports, qui demandaient d'ouvrir la règle pour
-  elle seule, pour ne réutiliser que deux types.
-- **Ce qu'elle porte** : les sept gestes, comme cas d'usage ; la place d'une personne sur un arbre
+  ([ADR 0008](./0008-roles.md)). Elle déclare son propre port pour ce qu'elle doit savoir d'un
+  objectif afin de dire la place d'une personne (son propriétaire, son titre, son objectif
+  principal). Écarté : de vrais imports, qui demandaient d'ouvrir la règle pour elle seule, pour
+  ne réutiliser que deux types. Ce qu'il faut savoir d'une personne (la retrouver par son adresse)
+  ne sert qu'à inviter : ce port-là est au workflow.
+- **Ce qu'elle porte** : six gestes, comme cas d'usage ; la place d'une personne sur un arbre
   (propriétaire, écriture, lecture, ou aucune), rendue comme une valeur par un service, à la
-  manière d'`AkariAccess.check` ; ses ports (invitations et collaborations, compte d'une
-  adresse, e-mail) ; ses lectures.
+  manière d'`AkariAccess.check` ; ses ports (invitations et collaborations, l'arbre d'un
+  élément) ; ses lectures. Du septième geste, elle porte les modèles, le dépôt et les erreurs.
 - **Accès aux données** : chaque chemin filtre sur une personne (le propriétaire, le
   collaborateur, ou l'adresse du compte de l'invité) et a son test d'isolation
   ([ADR 0002](./0002-acces-aux-donnees.md)).
@@ -185,6 +230,12 @@ Trois lectures nouvelles ; `GET /v2/bff/objective-tree` ne change pas :
   pour l'arbre de son propriétaire, `collaboration` pour la place d'une personne et pour les
   objectifs partagés avec elle. Cette dernière lecture déclare son propre type de nœud, de même
   forme que celui d'`objective-tree`.
+- **Inviter lit l'objectif par le domaine objectif**, dont le port charge tout l'arbre (deux
+  requêtes) alors que le geste n'en lit que le titre et s'il est principal. C'est accepté sur un
+  geste rare ; une lecture plus légère du domaine objectif l'éviterait.
+- **Une invitation interrompue par un arrêt du serveur n'est pas reprise** : son état ne vit qu'en
+  mémoire. Enregistrée sans que son e-mail soit parti, elle reste en attente, et le propriétaire
+  peut l'annuler et réinviter. C'était déjà le cas avec le cas d'usage.
 - **Rien ne dit au propriétaire**, dans sa liste, lesquels de ses objectifs sont partagés : il le
   voit en ouvrant l'objectif. Une lecture légère pourra s'ajouter sans toucher à `objective-tree`.
 - **Tant qu'Akari n'est pas livré par participant** ([ADR 0013](./0013-akari-par-participant.md)),

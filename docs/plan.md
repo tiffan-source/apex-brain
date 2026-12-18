@@ -37,6 +37,7 @@ apex-brain/
 ├── libs/firebase/            Adaptateurs Firestore (état des workflows, règles et journal d'usage d'Akari)
 ├── libs/resend/              Adaptateur Resend (e-mail d'invitation)
 ├── workflows/ai-assistant/   Orchestrateur XState « envoyer un message à l'IA »
+├── workflows/collaboration-invitation/  Orchestrateur XState « inviter un collaborateur »
 └── supabase/                 Schéma de la base (migrations), désormais source de vérité
 ```
 
@@ -98,7 +99,8 @@ Ce tableau est celui de la **v1**, retirée le 8 novembre 2026
 | `DeleteObjectiveUsecase`, `DeleteTaskUsecase` | commandes | `DELETE /v2/objectives/{objectiveId}`, `DELETE /v2/tasks/{taskId}` |
 | `WhatIsTodayFocusUsecase` | cas d'usage | `GET /v2/tasks/today-focus` |
 | `GetObjectiveTreeQuery` *(remplace `GetMyObjectivesUsecase`)* | lecture BFF | `GET /v2/bff/objective-tree` |
-| `InviteCollaboratorUsecase`, `CancelInvitationUsecase` *(nouveaux)* | commandes | `POST /v2/objectives/{objectiveId}/invitations`, `DELETE …/invitations/{invitationId}` |
+| `InviteCollaboratorWorkflow.invite` *(nouveau)* | workflow | `POST /v2/objectives/{objectiveId}/invitations` |
+| `CancelInvitationUsecase` *(nouveau)* | commande | `DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` |
 | `ChangeCollaboratorRightUsecase`, `RemoveCollaboratorUsecase`, `LeaveObjectiveUsecase` *(nouveaux)* | commandes | `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right`, `DELETE …/collaborators/{collaboratorId}`, `POST …/leave` |
 | `AcceptInvitationUsecase`, `DeclineInvitationUsecase` *(nouveaux)* | commandes | `POST /v2/invitations/{invitationId}/accept`, `/decline` |
 | `GetSharedObjectiveTreeQuery`, `GetParticipantsQuery`, `GetInvitationsQuery` *(nouveaux)* | lectures BFF | `GET /v2/bff/shared-objective-tree`, `/v2/bff/objectives/{objectiveId}/participants`, `/v2/bff/invitations` |
@@ -244,10 +246,12 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   handlers NestJS (`@OnEvent`, `@nestjs/event-emitter`) : le comptage d'usage d'Akari, la
   journalisation des pannes, et la notification du client, qu'un handler adresse au flux SSE de la
   propriétaire de l'objectif. Le système d'abonnement que nous avions écrit, le bus Redis et la
-  livraison par instance sont retirés (14 décembre 2026). Restent : **plusieurs instances** (un
-  événement ne quitte pas l'instance qui le publie ; lire l'état d'une conversation sur une autre
-  instance la restaure et relance l'étape en cours, voir l'ADR) ; une boîte d'envoi si un
-  consommateur ne doit jamais perdre un événement.
+  livraison par instance sont retirés (14 décembre 2026). Depuis le 19 décembre 2026, le runtime
+  héberge aussi des workflows qui finissent (l'invitation d'un collaborateur) : une instance dont la
+  machine atteint un état final est effacée, et son geste attend sa fin par `whenDone`. Restent :
+  **plusieurs instances** (un événement ne quitte pas l'instance qui le publie ; lire l'état d'une
+  conversation sur une autre instance la restaure et relance l'étape en cours, voir l'ADR) ; une
+  boîte d'envoi si un consommateur ne doit jamais perdre un événement.
 - **Rôles** ([ADR 0008](./adr/0008-roles.md)) : `standard`, `premium` et `admin`, lus dans
   `app_metadata.roles`, rendus par `/v2/auth/me`, vérifiés par `@Roles` et `RolesGuard`. Tout
   nouveau compte reçoit `standard` (trigger SQL), les comptes existants l'ont reçu par migration ;
@@ -289,14 +293,18 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   [#20](https://github.com/tiffan-source/apex-brain/issues/20)) : fait (17 décembre 2026). Un
   propriétaire ouvre un objectif principal, avec tout son arbre, à des collaborateurs qui ont chacun
   un droit, lecture ou écriture. `libs/collaboration` (un domaine, qui ne désigne son objectif et
-  ses personnes que par leur id) porte les sept gestes (inviter, annuler, changer le droit, retirer,
-  quitter, accepter, refuser), la place d'une personne sur un arbre (`TreePlaces`) et trois lectures
-  BFF (les objectifs partagés avec la personne, les participants d'un objectif, les invitations
-  reçues). Le droit se vérifie à l'entrée de l'API : chaque route qui vise un arbre déclare ce
-  qu'elle exige (`@TreeAccess`), et `TreeAccessGuard` donne à la commande le propriétaire de l'arbre
-  quand le droit du collaborateur suffit (`403 WRITE_RIGHT_REQUIRED` ou `403 OWNER_ONLY` sinon). Le
-  domaine objectif n'a pas changé : il ne sait pas qu'un objectif se partage. En base : deux tables
-  (`objective_invitations`, `objective_collaborations`) fermées à tout ce qui n'est pas le serveur,
+  ses personnes que par leur id) porte six gestes (annuler, changer le droit, retirer, quitter,
+  accepter, refuser), la place d'une personne sur un arbre (`TreePlaces`) et trois lectures BFF (les
+  objectifs partagés avec la personne, les participants d'un objectif, les invitations reçues). Le
+  septième geste, inviter, enchaîne l'objectif, le compte de l'adresse et l'e-mail : c'est un
+  workflow, `InviteCollaboratorWorkflow` (`workflows/collaboration-invitation`, 19 décembre 2026),
+  qui compose les domaines objectif et collaboration et porte lui-même les ports du compte, de la
+  rédaction et de l'envoi. Le droit se vérifie à l'entrée de l'API : chaque route qui vise un arbre
+  déclare ce qu'elle exige (`@TreeAccess`), et `TreeAccessGuard` donne à la commande le propriétaire
+  de l'arbre quand le droit du collaborateur suffit (`403 WRITE_RIGHT_REQUIRED` ou `403 OWNER_ONLY`
+  sinon). Le domaine objectif n'a pas changé : il ne sait pas qu'un objectif se partage. En base :
+  deux tables (`objective_invitations`, `objective_collaborations`) fermées à tout ce qui n'est pas
+  le serveur,
   et des fonctions SQL réservées à `service_role` (accepter en une instruction, situer un élément
   dans son arbre, lire les arbres partagés, retrouver le compte d'une adresse).
   L'e-mail d'invitation part seulement quand aucun compte n'a l'adresse. Sa rédaction (sujet, texte,
@@ -304,8 +312,8 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   `email-templates/collaboration-invitation`, réglé à la main et relu à chaque invitation
   (`FirebaseInvitationEmailComposer`, qui neutralise le nom et le titre) ; Resend (`libs/resend`)
   ne fait que l'envoyer. `INVITATION_MAILER=memory` remplace les deux par une rédaction fixe et une
-  boîte d'envoi en mémoire. Seul inviter
-  est réservé à `premium` et `admin`.
+  boîte d'envoi en mémoire. Le geste attend l'e-mail : s'il ne part pas, l'invitation est défaite.
+  Seul inviter est réservé à `premium` et `admin`.
   **Deux prérequis hors du code avant la mise en production**, à faire par une personne :
   activer la confirmation d'e-mail sur le projet Supabase hébergé (désactivée en local ; sans elle,
   n'importe qui accepterait l'invitation d'une adresse qu'il ne possède pas), et faire vérifier un
@@ -321,7 +329,8 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   mobile, à partir de [`docs/api.md`](./api.md). Laissé pour plus tard : le focus du jour (calculé
   sur les seuls objectifs dont on est propriétaire), le transfert de propriété, des droits plus
   fins, un plafond et l'expiration des invitations, dire au propriétaire lesquels de ses objectifs
-  sont partagés, les notifications push.
+  sont partagés, les notifications push, et envoyer l'e-mail d'invitation après avoir répondu (il
+  faudrait alors garder l'état d'une invitation pour la reprendre après un redémarrage).
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.
