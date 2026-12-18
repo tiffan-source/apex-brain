@@ -1,6 +1,6 @@
 import { Result, runWithResult } from '@org/chore';
 import { InvitationNotFoundError } from '../errors/invitation-not-found.error';
-import { normalizeEmail } from '../models/email-address';
+import { normalizeEmail } from '../utils/email-address';
 import { CollaborationRepository } from '../protocols/collaboration.repository';
 
 export interface DeclineInvitationInput {

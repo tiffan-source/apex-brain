@@ -1,5 +1,5 @@
 import { Collaboration } from './collaboration';
-import { normalizeEmail } from './email-address';
+import { normalizeEmail } from '../utils/email-address';
 import { CollaborationRight } from './right';
 
 /**

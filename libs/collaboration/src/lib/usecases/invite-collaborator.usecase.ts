@@ -5,7 +5,7 @@ import { CannotInviteYourselfError } from '../errors/cannot-invite-yourself.erro
 import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.error';
 import { NotAMainObjectiveError } from '../errors/not-a-main-objective.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
-import { normalizeEmail } from '../models/email-address';
+import { normalizeEmail } from '../utils/email-address';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 import { AccountLookup } from '../protocols/account-lookup';
