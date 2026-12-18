@@ -1,4 +1,4 @@
-import { EmailSender, OutgoingEmail } from '../protocols/email-sender';
+import { EmailSender, OutgoingEmail } from '../workflow/actors.protocols';
 
 /**
  * Une boîte d'envoi en mémoire : les e-mails y restent au lieu de partir. Pour le développement

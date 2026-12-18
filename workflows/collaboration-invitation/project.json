@@ -1,0 +1,10 @@
+{
+  "name": "collaboration-invitation",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "workflows/collaboration-invitation/src",
+  "projectType": "library",
+  "tags": ["type:workflow"],
+  "targets": {
+    "typecheck": {}
+  }
+}

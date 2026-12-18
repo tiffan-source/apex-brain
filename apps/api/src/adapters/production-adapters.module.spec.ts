@@ -5,7 +5,7 @@ import {
   InMemoryEmailSender,
   InMemoryInvitationEmailComposer,
   InvitationEmailComposer,
-} from '@org/collaboration';
+} from '@org/collaboration-invitation';
 import {
   FirebaseAkariRuleSource,
   FirebaseAkariUsageJournal,

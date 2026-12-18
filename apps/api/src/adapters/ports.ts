@@ -3,13 +3,8 @@ import { AkariRuleSource, AkariUsageJournal, Clock } from '@org/akari-access';
 import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
-import {
-  AccountLookup,
-  CollaborationRepository,
-  EmailSender,
-  InvitationEmailComposer,
-  TreeLocator,
-} from '@org/collaboration';
+import { CollaborationRepository, TreeLocator } from '@org/collaboration';
+import { AccountLookup, EmailSender, InvitationEmailComposer } from '@org/collaboration-invitation';
 import {
   GetInvitationsQuery,
   GetParticipantsQuery,
@@ -20,9 +15,10 @@ import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 
 /**
- * Les ports que les modules métier attendent de l'infrastructure. Un module d'adaptateurs (Supabase,
- * Gemini, Firestore, Resend en production ; doublures en mémoire dans les tests) fournit chacun d'eux :
- * c'est le seul endroit où les abstractions du domaine rencontrent une implémentation.
+ * Les ports que les modules métier attendent de l'infrastructure : ceux des domaines, et ceux que les
+ * workflows déclarent eux-mêmes. Un module d'adaptateurs (Supabase, Gemini, Firestore, Resend en
+ * production ; doublures en mémoire dans les tests) fournit chacun d'eux : c'est le seul endroit où ces
+ * abstractions rencontrent une implémentation.
  */
 export const PORTS = [
   IdGenerator,

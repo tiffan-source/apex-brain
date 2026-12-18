@@ -16,13 +16,9 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
-import {
-  AccountLookup,
-  CollaborationRepository,
-  EmailSender,
-  InvitationEmailComposer,
-  TreeLocator,
-} from '@org/collaboration';
+import { CollaborationRepository, TreeLocator } from '@org/collaboration';
+import { AccountLookup, EmailSender, InvitationEmailComposer } from '@org/collaboration-invitation';
+import { createInMemoryInvitationInfrastructure } from '@org/collaboration-invitation/testing';
 import {
   GetInvitationsQuery,
   GetParticipantsQuery,
@@ -82,6 +78,8 @@ export async function createTestApp(
     tables: objectives.db,
     accounts: auth.accounts,
   });
+  // Les ports du workflow d'invitation : le compte d'une adresse, la rédaction et la boîte d'envoi.
+  const invitation = createInMemoryInvitationInfrastructure({ accounts: auth.accounts });
 
   // Comme le trigger de la base : chaque objectif principal reçoit sa conversation.
   objectives.db.onObjectiveCreated((row) => {
@@ -104,9 +102,9 @@ export async function createTestApp(
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
       { provide: CollaborationRepository, useValue: collaboration.repository },
       { provide: TreeLocator, useValue: collaboration.treeLocator },
-      { provide: AccountLookup, useValue: collaboration.accountLookup },
-      { provide: InvitationEmailComposer, useValue: collaboration.emailComposer },
-      { provide: EmailSender, useValue: collaboration.emailSender },
+      { provide: AccountLookup, useValue: invitation.accountLookup },
+      { provide: InvitationEmailComposer, useValue: invitation.emailComposer },
+      { provide: EmailSender, useValue: invitation.emailSender },
       { provide: GetSharedObjectiveTreeQuery, useValue: collaboration.getSharedObjectiveTreeQuery },
       { provide: GetParticipantsQuery, useValue: collaboration.getParticipantsQuery },
       { provide: GetInvitationsQuery, useValue: collaboration.getInvitationsQuery },
@@ -158,6 +156,7 @@ export async function createTestApp(
     signIn,
     objectives,
     collaboration,
+    invitation,
     chat,
     auth,
     ai,

@@ -46,6 +46,8 @@
       "@org/resend": ["./libs/resend/src/index.ts"],
       "@org/firebase": ["./libs/firebase/src/index.ts"],
       "@org/ai-assistant": ["./workflows/ai-assistant/src/index.ts"],
+      "@org/collaboration-invitation": ["./workflows/collaboration-invitation/src/index.ts"],
+      "@org/collaboration-invitation/testing": ["./workflows/collaboration-invitation/src/testing.ts"],
       "@org/workflow-runtime": ["./workflows/runtime/src/index.ts"],
       "@org/event-bus": ["./libs/event-bus/src/index.ts"]
     }

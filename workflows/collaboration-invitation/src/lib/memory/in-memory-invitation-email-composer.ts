@@ -1,8 +1,4 @@
-import {
-  ComposedEmail,
-  InvitationEmailComposer,
-  InvitationEmailContent,
-} from '../protocols/invitation-email-composer';
+import { ComposedEmail, InvitationEmailComposer, InvitationEmailContent } from '../workflow/actors.protocols';
 
 /**
  * Une rédaction fixe, sans modèle à régler : pour le développement (`INVITATION_MAILER=memory`) et

@@ -1,4 +1,4 @@
-import { AccountLookup } from '@org/collaboration';
+import { AccountLookup } from '@org/collaboration-invitation';
 import { displayNameOf } from '../auth/display-name';
 import { SupabaseClientDataAccess } from '../supabase-client';
 
@@ -42,7 +42,7 @@ export async function fetchAccountNames(
   );
 }
 
-/** Le compte d'une adresse, lu dans Supabase Auth. */
+/** Le compte d'une adresse, lu dans Supabase Auth : le port du workflow d'invitation. */
 export class SupabaseAccountLookup implements AccountLookup {
   constructor(private readonly supabaseClient: SupabaseClientDataAccess) {}
 

@@ -1,4 +1,8 @@
-import { ComposedEmail, InvitationEmailComposer, InvitationEmailContent } from '@org/collaboration';
+import {
+  ComposedEmail,
+  InvitationEmailComposer,
+  InvitationEmailContent,
+} from '@org/collaboration-invitation';
 
 const COLLECTION = 'email-templates';
 const DOCUMENT = 'collaboration-invitation';

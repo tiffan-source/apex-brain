@@ -75,7 +75,7 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
       right: 'write',
       createdAt: expect.any(String),
     });
-    expect(t.collaboration.emailSender.outbox).toEqual([]);
+    expect(t.invitation.emailSender.outbox).toEqual([]);
 
     // Bob voit qui l'invite, le titre et le droit proposé, et rien de l'arbre.
     const received = await as(bob).get('/v2/bff/invitations');
@@ -154,11 +154,11 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
         right: 'read',
         createdAt: expect.any(String),
       });
-      const composed = await t.collaboration.emailComposer.compose({
+      const composed = await t.invitation.emailComposer.compose({
         invitedBy: { name: 'Alice Martin', email: 'alice@apex.test' },
         objectiveTitle: 'Courir un marathon',
       });
-      expect(t.collaboration.emailSender.outbox).toEqual([{ to: 'nouveau@apex.test', ...composed }]);
+      expect(t.invitation.emailSender.outbox).toEqual([{ to: 'nouveau@apex.test', ...composed }]);
     });
 
     it('est réservé aux comptes premium et admin (403 FORBIDDEN), sur leur propre objectif', async () => {
@@ -324,7 +324,7 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
     });
 
     it("500 FAIL_TO_SEND_INVITATION quand l'e-mail ne part pas : aucune invitation ne reste", async () => {
-      t.collaboration.emailSender.failure = new Error("Le service d'e-mail est en panne");
+      t.invitation.emailSender.failure = new Error("Le service d'e-mail est en panne");
 
       const response = await invite(alice, 'o1', { email: 'nouveau@apex.test', right: 'read' });
 

@@ -12,15 +12,14 @@ import {
 import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
+import { CollaborationRepository, TreeLocator } from '@org/collaboration';
 import {
   AccountLookup,
-  CollaborationRepository,
   EmailSender,
   InMemoryEmailSender,
   InMemoryInvitationEmailComposer,
   InvitationEmailComposer,
-  TreeLocator,
-} from '@org/collaboration';
+} from '@org/collaboration-invitation';
 import {
   GetInvitationsQuery,
   GetParticipantsQuery,
@@ -100,20 +99,20 @@ export class ProductionAdaptersModule {
         fromSupabase(ObjectiveRepository, (client) => new SupabaseObjectiveRepository(client)),
         fromSupabase(TaskRepository, (client) => new SupabaseTaskRepository(client)),
         fromSupabase(GetObjectiveTreeQuery, (client) => new SupabaseGetObjectiveTreeQuery(client)),
-        // La collaboration (docs/adr/0012-collaboration-sur-un-objectif.md) : ses données, et le compte
-        // d'une adresse, dans Supabase.
+        // La collaboration (docs/adr/0012-collaboration-sur-un-objectif.md) : ses données, dans Supabase.
         fromSupabase(CollaborationRepository, (client) => new SupabaseCollaborationRepository(client)),
         fromSupabase(TreeLocator, (client) => new SupabaseTreeLocator(client)),
-        fromSupabase(AccountLookup, (client) => new SupabaseAccountLookup(client)),
         fromSupabase(
           GetSharedObjectiveTreeQuery,
           (client) => new SupabaseGetSharedObjectiveTreeQuery(client),
         ),
         fromSupabase(GetParticipantsQuery, (client) => new SupabaseGetParticipantsQuery(client)),
         fromSupabase(GetInvitationsQuery, (client) => new SupabaseGetInvitationsQuery(client)),
-        // L'e-mail d'invitation : rédigé d'après son modèle dans Firestore et envoyé tel quel par
-        // Resend, ou une rédaction fixe et une boîte d'envoi en mémoire pour le développement (rien ne
-        // part). La configuration a vérifié au démarrage que l'envoi réel a tout ce qu'il lui faut.
+        // Les ports du workflow d'invitation. Le compte d'une adresse, dans Supabase. L'e-mail : rédigé
+        // d'après son modèle dans Firestore et envoyé tel quel par Resend, ou une rédaction fixe et une
+        // boîte d'envoi en mémoire pour le développement (rien ne part). La configuration a vérifié au
+        // démarrage que l'envoi réel a tout ce qu'il lui faut.
+        fromSupabase(AccountLookup, (client) => new SupabaseAccountLookup(client)),
         {
           provide: InvitationEmailComposer,
           useFactory: () =>

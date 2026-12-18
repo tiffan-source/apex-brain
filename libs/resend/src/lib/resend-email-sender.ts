@@ -1,4 +1,4 @@
-import { EmailSender, OutgoingEmail } from '@org/collaboration';
+import { EmailSender, OutgoingEmail } from '@org/collaboration-invitation';
 
 export type ResendConfig = {
   /** La clé de l'API Resend. Elle ne part que dans l'en-tête `Authorization`, jamais dans un journal. */
@@ -23,9 +23,9 @@ const MAX_DETAIL_LENGTH = 300;
  * `EmailSender`. Rien de métier ici : ni texte, ni mise en forme, ni lien ; seulement la clé,
  * l'expéditeur et l'appel. Aucun SDK : un seul appel HTTP, avec le `fetch` de la plateforme.
  *
- * Un envoi qui échoue lève une erreur (pour une invitation, la collaboration la défait alors). La
- * cause (refus de Resend, panne du réseau, délai dépassé) est journalisée ici : le cas d'usage ne
- * rend qu'un code, `FAIL_TO_SEND_INVITATION`.
+ * Un envoi qui échoue lève une erreur (le workflow d'invitation défait alors l'invitation). La cause
+ * (refus de Resend, panne du réseau, délai dépassé) est journalisée ici : le geste ne rend qu'un code,
+ * `FAIL_TO_SEND_INVITATION`.
  */
 export class ResendEmailSender extends EmailSender {
   constructor(

@@ -6,10 +6,10 @@ import {
   CancelInvitationUsecase,
   ChangeCollaboratorRightUsecase,
   DeclineInvitationUsecase,
-  InviteCollaboratorUsecase,
   LeaveObjectiveUsecase,
   RemoveCollaboratorUsecase,
 } from '@org/collaboration';
+import { InviteCollaboratorWorkflow } from '@org/collaboration-invitation';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import { openApiErrorSchema, openApiSchema } from '../http/openapi';
 import { unwrap } from '../http/result';
@@ -36,15 +36,18 @@ const notFound = (codes: string) => ({ status: 404, description: codes, schema: 
  * celui du collaborateur qui le quitte (docs/adr/0012-collaboration-sur-un-objectif.md).
  *
  * Les gestes du propriétaire exigent le propriétaire : un collaborateur y reçoit `403 OWNER_ONLY`,
- * et une personne étrangère `404 OBJECTIVE_NOT_FOUND`, puisque le cas d'usage filtre sur le
- * propriétaire. Ils reçoivent donc toujours l'id de la personne connectée.
+ * et une personne étrangère `404 OBJECTIVE_NOT_FOUND`, puisque le geste filtre sur le propriétaire.
+ * Ils reçoivent donc toujours l'id de la personne connectée.
+ *
+ * Inviter est un workflow (`InviteCollaboratorWorkflow`), les autres gestes des cas d'usage : la
+ * route ne voit pas la différence, elle rend le résultat du geste.
  */
 @ApiTags('collaboration')
 @ApiBearerAuth()
 @Controller({ path: 'objectives/:objectiveId', version: '2' })
 export class ObjectiveCollaborationController {
   constructor(
-    @Inject(InviteCollaboratorUsecase) private readonly inviteCollaborator: InviteCollaboratorUsecase,
+    @Inject(InviteCollaboratorWorkflow) private readonly inviteCollaborator: InviteCollaboratorWorkflow,
     @Inject(CancelInvitationUsecase) private readonly cancelInvitation: CancelInvitationUsecase,
     @Inject(ChangeCollaboratorRightUsecase)
     private readonly changeCollaboratorRight: ChangeCollaboratorRightUsecase,
@@ -79,7 +82,7 @@ export class ObjectiveCollaborationController {
     @Body({ schema: inviteCollaboratorSchema }) body: InviteCollaboratorBody,
   ) {
     return unwrap(
-      await this.inviteCollaborator.execute({
+      await this.inviteCollaborator.invite({
         objectiveId,
         email: body.email,
         right: body.right,

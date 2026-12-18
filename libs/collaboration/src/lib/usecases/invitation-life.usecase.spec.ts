@@ -1,4 +1,3 @@
-import { SequentialIdGenerator } from '@org/chore/testing';
 import {
   createInMemoryCollaborationInfrastructure,
   seedCollaboration,
@@ -8,7 +7,6 @@ import {
 import { AcceptInvitationInput, AcceptInvitationUsecase } from './accept-invitation.usecase';
 import { CancelInvitationUsecase } from './cancel-invitation.usecase';
 import { DeclineInvitationInput, DeclineInvitationUsecase } from './decline-invitation.usecase';
-import { InviteCollaboratorInput, InviteCollaboratorUsecase } from './invite-collaborator.usecase';
 
 describe("La vie d'une invitation : annuler, accepter, refuser", () => {
   const setup = () => {
@@ -28,30 +26,18 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
     seedInvitation(infra.db, { id: 'i-bob', objectiveId: 'o1', email: 'bob@apex.test', right: 'write' });
     seedInvitation(infra.db, { id: 'i-dave', objectiveId: 'o1', email: 'dave@apex.test', right: 'read' });
 
-    // Comme l'API : la personne connectée donne son id, et l'adresse et le nom de son compte.
+    // Comme l'API : la personne connectée donne son id, et l'adresse de son compte.
     const account = (id: string) => {
       const row = [...tables.accounts.values()].find((candidate) => candidate.id === id);
       if (!row) throw new Error(`No account ${id}`);
-      return { name: row.displayName ?? row.email, email: row.email };
+      return { email: row.email };
     };
-    const invite = new InviteCollaboratorUsecase(
-      infra.treeLocator,
-      infra.repository,
-      infra.accountLookup,
-      infra.emailComposer,
-      infra.emailSender,
-      new SequentialIdGenerator('invitation'),
-    );
     const accept = new AcceptInvitationUsecase(infra.repository);
     const decline = new DeclineInvitationUsecase(infra.repository);
 
     return {
       ...infra,
       tables,
-      invite: {
-        execute: (input: Omit<InviteCollaboratorInput, 'invitedBy'>) =>
-          invite.execute({ ...input, invitedBy: account(input.ownerId) }),
-      },
       cancel: new CancelInvitationUsecase(infra.treeLocator, infra.repository),
       accept: {
         execute: (input: Omit<AcceptInvitationInput, 'inviteeEmail'>) =>
@@ -207,33 +193,7 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
     });
   });
 
-  describe('inviter de nouveau', () => {
-    it('le propriétaire réinvite une adresse après un refus, puis après une annulation', async () => {
-      const { db, invite, cancel, decline } = setup();
-
-      await decline.execute({ invitationId: 'i-bob', inviteeId: 'bob' });
-      const afterDecline = await invite.execute({
-        objectiveId: 'o1',
-        email: 'bob@apex.test',
-        right: 'read',
-        ownerId: 'alice',
-      });
-      expect(afterDecline).toMatchObject({ success: true, data: { id: 'invitation-1', right: 'read' } });
-
-      await cancel.execute({ objectiveId: 'o1', invitationId: 'invitation-1', ownerId: 'alice' });
-      const afterCancel = await invite.execute({
-        objectiveId: 'o1',
-        email: 'bob@apex.test',
-        right: 'write',
-        ownerId: 'alice',
-      });
-      expect(afterCancel).toMatchObject({ success: true, data: { id: 'invitation-2', right: 'write' } });
-
-      expect(
-        db.invitationsOf('o1').filter((invitation) => invitation.email === 'bob@apex.test'),
-      ).toMatchObject([{ id: 'invitation-2', right: 'write' }]);
-    });
-
+  describe('accepter quand on collabore déjà', () => {
     it('une personne déjà collaboratrice qui accepte une autre invitation prend le droit proposé, sans doublon', async () => {
       const { db, accept } = setup();
       seedCollaboration(db, { objectiveId: 'o1', collaboratorId: 'bob', right: 'read' });

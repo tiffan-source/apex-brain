@@ -38,9 +38,10 @@ new ReminderWorkflow({ workflowStates, … }); // le runtime existe aussitôt
 - Qui héberge le workflow (l'API) le construit avec ses dépendances, appelle `evictIdle` de temps
   en temps et `shutdown` à l'arrêt. Il ne bâtit ni machine, ni définition, ni runtime.
 
-Deux exemples qui compilent : `CounterWorkflow`, le plus petit possible
-(`src/lib/application-workflow.spec.ts`), et `SendMessageToAIWorkflow`, complet
-(`workflows/ai-assistant`).
+Trois exemples qui compilent : `CounterWorkflow`, le plus petit possible
+(`src/lib/application-workflow.spec.ts`) ; `SendMessageToAIWorkflow`, dont une instance ne finit
+jamais (`workflows/ai-assistant`) ; `InviteCollaboratorWorkflow`, dont chaque instance mène un
+geste à son terme (`workflows/collaboration-invitation`).
 
 ## Ce que contient la lib
 

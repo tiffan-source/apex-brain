@@ -19,14 +19,11 @@ import {
 } from '../bff/get-shared-objective-tree.query';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
-import { InMemoryEmailSender } from '../memory/in-memory-email-sender';
-import { InMemoryInvitationEmailComposer } from '../memory/in-memory-invitation-email-composer';
 import { Collaboration } from '../models/collaboration';
 import { normalizeEmail } from '../utils/email-address';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 import { CollaborationRepository, Invitee, NewInvitation } from '../protocols/collaboration.repository';
-import { AccountLookup } from '../protocols/account-lookup';
 import { TreeElementKind, TreeLocation, TreeLocator } from '../protocols/tree-locator';
 
 /** Un objectif ou une étape, tel que la base le tient : ce que la collaboration en lit. */
@@ -290,21 +287,6 @@ export class InMemoryTreeLocator extends TreeLocator {
   }
 }
 
-/** Comme l'adaptateur Supabase : une adresse retrouve son compte sans la casse ni les espaces autour. */
-export class InMemoryAccountLookup extends AccountLookup {
-  constructor(private readonly accounts: AccountsTable) {
-    super();
-  }
-
-  async findIdByEmail(email: string): Promise<string | null> {
-    const wanted = normalizeEmail(email);
-    for (const account of this.accounts.values()) {
-      if (normalizeEmail(account.email) === wanted) return account.id;
-    }
-    return null;
-  }
-}
-
 /** Ce que les lectures BFF montrent d'un compte : son nom affiché, ou son adresse s'il n'en a pas. */
 function shownAccount(accounts: AccountsTable, id: string): { id: string; name: string; email: string } | null {
   // Les comptes ne sont pas forcément rangés par id (la doublure du fournisseur d'identité les range par adresse).
@@ -458,9 +440,6 @@ export function createInMemoryCollaborationInfrastructure(sources: {
     db,
     repository: new InMemoryCollaborationRepository(db),
     treeLocator: new InMemoryTreeLocator(sources.tables),
-    accountLookup: new InMemoryAccountLookup(sources.accounts),
-    emailComposer: new InMemoryInvitationEmailComposer(),
-    emailSender: new InMemoryEmailSender(),
     getSharedObjectiveTreeQuery: new InMemoryGetSharedObjectiveTreeQuery(db, sources.accounts),
     getParticipantsQuery: new InMemoryGetParticipantsQuery(db, sources.accounts),
     getInvitationsQuery: new InMemoryGetInvitationsQuery(db, sources.accounts),

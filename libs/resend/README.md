@@ -1,7 +1,8 @@
 # resend
 
-Adaptateur Resend du port `EmailSender` de `collaboration` : il envoie un e-mail déjà rédigé, tel
-quel ([ADR 0012](../../docs/adr/0012-collaboration-sur-un-objectif.md)). Rien de métier ici : le
+Adaptateur Resend du port `EmailSender` du workflow d'invitation
+(`@org/collaboration-invitation`) : il envoie un e-mail déjà rédigé, tel quel
+([ADR 0012](../../docs/adr/0012-collaboration-sur-un-objectif.md)). Rien de métier ici : le
 texte, la mise en forme et le lien de l'e-mail d'invitation viennent de son modèle dans Firestore
 (`FirebaseInvitationEmailComposer`, `libs/firebase`).
 
