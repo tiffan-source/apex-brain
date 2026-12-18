@@ -1,8 +1,17 @@
 import { Test } from '@nestjs/testing';
 import { AkariRuleSource, AkariUsageJournal } from '@org/akari-access';
-import { InMemoryInvitationMailer, InvitationMailer } from '@org/collaboration';
-import { FirebaseAkariRuleSource, FirebaseAkariUsageJournal } from '@org/firebase';
-import { ResendInvitationMailer } from '@org/resend';
+import {
+  EmailSender,
+  InMemoryEmailSender,
+  InMemoryInvitationEmailComposer,
+  InvitationEmailComposer,
+} from '@org/collaboration';
+import {
+  FirebaseAkariRuleSource,
+  FirebaseAkariUsageJournal,
+  FirebaseInvitationEmailComposer,
+} from '@org/firebase';
+import { ResendEmailSender } from '@org/resend';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import { loadEnvironment } from '../config/environment';
 import { ProductionAdaptersModule } from './production-adapters.module';
@@ -45,29 +54,32 @@ describe("Adaptateurs de production : où vivent les droits d'Akari", () => {
 describe("Adaptateurs de production : l'envoi des e-mails d'invitation", () => {
   const withoutFirestore = { WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' };
 
-  it('INVITATION_MAILER=memory : une boîte d’envoi en mémoire, rien ne part', async () => {
+  it('INVITATION_MAILER=memory : une rédaction fixe et une boîte d’envoi en mémoire, rien ne part', async () => {
     const adapters = await adaptersFor({ ...withoutFirestore, INVITATION_MAILER: 'memory' });
-    const mailer = adapters.get(InvitationMailer);
+    const composer = adapters.get(InvitationEmailComposer);
+    const sender = adapters.get(EmailSender);
 
-    await mailer.send({
-      to: 'nouveau@apex.test',
+    const composed = await composer.compose({
       invitedBy: { name: 'Alice', email: 'alice@apex.test' },
       objectiveTitle: 'Courir un marathon',
     });
+    await sender.send({ to: 'nouveau@apex.test', ...composed });
 
-    expect(mailer).toBeInstanceOf(InMemoryInvitationMailer);
-    expect((mailer as InMemoryInvitationMailer).outbox).toHaveLength(1);
+    expect(composer).toBeInstanceOf(InMemoryInvitationEmailComposer);
+    expect(sender).toBeInstanceOf(InMemoryEmailSender);
+    expect((sender as InMemoryEmailSender).outbox).toHaveLength(1);
   });
 
-  it('INVITATION_MAILER=resend, la valeur par défaut : Resend, avec sa clé, son expéditeur et le lien du client web', async () => {
+  it('INVITATION_MAILER=resend, la valeur par défaut : le modèle de Firestore, envoyé par Resend avec sa clé et son expéditeur', async () => {
     const adapters = await adaptersFor({
       ...withoutFirestore,
       INVITATION_MAILER: 'resend',
+      FIREBASE_PROJECT_ID: 'apex-test',
       RESEND_API_KEY: 're_test',
       INVITATION_EMAIL_FROM: 'Apex <invitations@apex.test>',
-      WEB_CLIENT_URL: 'https://apex.test',
     });
 
-    expect(adapters.get(InvitationMailer)).toBeInstanceOf(ResendInvitationMailer);
+    expect(adapters.get(InvitationEmailComposer)).toBeInstanceOf(FirebaseInvitationEmailComposer);
+    expect(adapters.get(EmailSender)).toBeInstanceOf(ResendEmailSender);
   });
 });

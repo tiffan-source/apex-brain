@@ -38,7 +38,8 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
       infra.treeLocator,
       infra.repository,
       infra.accountLookup,
-      infra.mailer,
+      infra.emailComposer,
+      infra.emailSender,
       new SequentialIdGenerator('invitation'),
     );
     const accept = new AcceptInvitationUsecase(infra.repository);

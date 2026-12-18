@@ -15,8 +15,10 @@ import { IdGenerator, UuidIdGenerator } from '@org/chore';
 import {
   AccountLookup,
   CollaborationRepository,
-  InMemoryInvitationMailer,
-  InvitationMailer,
+  EmailSender,
+  InMemoryEmailSender,
+  InMemoryInvitationEmailComposer,
+  InvitationEmailComposer,
   TreeLocator,
 } from '@org/collaboration';
 import {
@@ -28,12 +30,13 @@ import {
   FirebaseAkariRuleSource,
   FirebaseAkariUsageJournal,
   FirebaseClientDataAccess,
+  FirebaseInvitationEmailComposer,
   FirebaseWorkflowStateStore,
 } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
-import { ResendInvitationMailer } from '@org/resend';
+import { ResendEmailSender } from '@org/resend';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
@@ -86,6 +89,7 @@ export class ProductionAdaptersModule {
         databaseId: environment.FIREBASE_DATABASE_ID,
       }));
     const akariInMemory = environment.AKARI_ACCESS_STORE === 'memory';
+    const invitationsInMemory = environment.INVITATION_MAILER === 'memory';
 
     return {
       module: ProductionAdaptersModule,
@@ -107,17 +111,24 @@ export class ProductionAdaptersModule {
         ),
         fromSupabase(GetParticipantsQuery, (client) => new SupabaseGetParticipantsQuery(client)),
         fromSupabase(GetInvitationsQuery, (client) => new SupabaseGetInvitationsQuery(client)),
-        // L'e-mail d'invitation : Resend, ou une boîte d'envoi en mémoire pour le développement (rien
-        // ne part). La configuration a vérifié au démarrage que l'envoi réel a tout ce qu'il lui faut.
+        // L'e-mail d'invitation : rédigé d'après son modèle dans Firestore et envoyé tel quel par
+        // Resend, ou une rédaction fixe et une boîte d'envoi en mémoire pour le développement (rien ne
+        // part). La configuration a vérifié au démarrage que l'envoi réel a tout ce qu'il lui faut.
         {
-          provide: InvitationMailer,
+          provide: InvitationEmailComposer,
           useFactory: () =>
-            environment.INVITATION_MAILER === 'memory'
-              ? new InMemoryInvitationMailer()
-              : new ResendInvitationMailer({
+            invitationsInMemory
+              ? new InMemoryInvitationEmailComposer()
+              : new FirebaseInvitationEmailComposer(firebase()),
+        },
+        {
+          provide: EmailSender,
+          useFactory: () =>
+            invitationsInMemory
+              ? new InMemoryEmailSender()
+              : new ResendEmailSender({
                   apiKey: environment.RESEND_API_KEY as string,
                   from: environment.INVITATION_EMAIL_FROM as string,
-                  webClientUrl: environment.WEB_CLIENT_URL as string,
                 }),
         },
         fromSupabase(AuthProvider, (client) => new SupabaseAuthServices(client)),

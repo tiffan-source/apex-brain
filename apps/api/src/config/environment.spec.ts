@@ -8,7 +8,6 @@ const minimal = {
   FIREBASE_PROJECT_ID: 'apex',
   RESEND_API_KEY: 're_test',
   INVITATION_EMAIL_FROM: 'Apex <invitations@apex.test>',
-  WEB_CLIENT_URL: 'https://apex.test',
 };
 
 describe('loadEnvironment', () => {
@@ -76,21 +75,27 @@ describe('loadEnvironment', () => {
     );
   });
 
-  it("n'exige pas Firebase quand rien ne va dans Firestore : l'état des workflows et les droits d'Akari en mémoire", () => {
+  it("n'exige pas Firebase quand rien ne va dans Firestore : l'état des workflows, les droits d'Akari et les e-mails d'invitation en mémoire", () => {
     const { FIREBASE_PROJECT_ID: _unused, ...withoutFirebase } = minimal;
+    const inMemory = {
+      WORKFLOW_STATE_STORE: 'memory',
+      AKARI_ACCESS_STORE: 'memory',
+      INVITATION_MAILER: 'memory',
+    } as const;
 
-    expect(
-      loadEnvironment({ ...withoutFirebase, WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' }),
-    ).toMatchObject({ WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' });
+    expect(loadEnvironment({ ...withoutFirebase, ...inMemory })).toMatchObject(inMemory);
   });
 
-  it("exige la clé, l'expéditeur et l'adresse du client web quand les e-mails d'invitation partent par Resend", () => {
-    const {
-      RESEND_API_KEY: _key,
-      INVITATION_EMAIL_FROM: _from,
-      WEB_CLIENT_URL: _url,
-      ...withoutMailer
-    } = minimal;
+  it("exige le projet Firebase quand les e-mails d'invitation partent par Resend : leur modèle est dans Firestore", () => {
+    const { FIREBASE_PROJECT_ID: _unused, ...withoutFirebase } = minimal;
+
+    expect(() =>
+      loadEnvironment({ ...withoutFirebase, WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' }),
+    ).toThrow(/FIREBASE_PROJECT_ID : requis quand INVITATION_MAILER=resend/);
+  });
+
+  it("exige la clé et l'expéditeur quand les e-mails d'invitation partent par Resend", () => {
+    const { RESEND_API_KEY: _key, INVITATION_EMAIL_FROM: _from, ...withoutMailer } = minimal;
 
     try {
       loadEnvironment(withoutMailer);
@@ -100,32 +105,15 @@ describe('loadEnvironment', () => {
       const message = (error as Error).message;
       expect(message).toMatch(/RESEND_API_KEY : requis quand INVITATION_MAILER=resend/);
       expect(message).toMatch(/INVITATION_EMAIL_FROM : requis quand INVITATION_MAILER=resend/);
-      expect(message).toMatch(/WEB_CLIENT_URL : requis quand INVITATION_MAILER=resend/);
     }
 
-    expect(() => loadEnvironment({ ...minimal, WEB_CLIENT_URL: undefined })).toThrow(/WEB_CLIENT_URL/);
   });
 
   it("n'exige rien de Resend quand les e-mails d'invitation restent en mémoire", () => {
-    const {
-      RESEND_API_KEY: _key,
-      INVITATION_EMAIL_FROM: _from,
-      WEB_CLIENT_URL: _url,
-      ...withoutMailer
-    } = minimal;
+    const { RESEND_API_KEY: _key, INVITATION_EMAIL_FROM: _from, ...withoutMailer } = minimal;
 
     expect(loadEnvironment({ ...withoutMailer, INVITATION_MAILER: 'memory' })).toMatchObject({
       INVITATION_MAILER: 'memory',
     });
-  });
-
-  it("refuse une adresse du client web qui n'est pas un lien http(s) : elle part dans un e-mail", () => {
-    for (const WEB_CLIENT_URL of ['apex.test', 'javascript:alert(1)', 'ftp://apex.test']) {
-      expect(() => loadEnvironment({ ...minimal, WEB_CLIENT_URL })).toThrow(/WEB_CLIENT_URL/);
-    }
-
-    expect(loadEnvironment({ ...minimal, WEB_CLIENT_URL: 'http://localhost:4200' }).WEB_CLIENT_URL).toBe(
-      'http://localhost:4200',
-    );
   });
 });

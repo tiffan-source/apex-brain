@@ -299,14 +299,19 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   (`objective_invitations`, `objective_collaborations`) fermées à tout ce qui n'est pas le serveur,
   et des fonctions SQL réservées à `service_role` (accepter en une instruction, situer un élément
   dans son arbre, lire les arbres partagés, retrouver le compte d'une adresse).
-  L'e-mail d'invitation part par Resend (`libs/resend`), seulement quand aucun compte n'a
-  l'adresse ; `INVITATION_MAILER=memory` le garde dans une boîte d'envoi en mémoire. Seul inviter
+  L'e-mail d'invitation part seulement quand aucun compte n'a l'adresse. Sa rédaction (sujet, texte,
+  HTML, lien vers le client web) vit hors du code, dans le document Firestore
+  `email-templates/collaboration-invitation`, réglé à la main et relu à chaque invitation
+  (`FirebaseInvitationEmailComposer`, qui neutralise le nom et le titre) ; Resend (`libs/resend`)
+  ne fait que l'envoyer. `INVITATION_MAILER=memory` remplace les deux par une rédaction fixe et une
+  boîte d'envoi en mémoire. Seul inviter
   est réservé à `premium` et `admin`.
   **Deux prérequis hors du code avant la mise en production**, à faire par une personne :
   activer la confirmation d'e-mail sur le projet Supabase hébergé (désactivée en local ; sans elle,
   n'importe qui accepterait l'invitation d'une adresse qu'il ne possède pas), et faire vérifier un
-  domaine d'envoi chez Resend. Le serveur ne démarre plus sans `RESEND_API_KEY`,
-  `INVITATION_EMAIL_FROM` et `WEB_CLIENT_URL` (ou `INVITATION_MAILER=memory`).
+  domaine d'envoi chez Resend. Il faut aussi créer le modèle de l'e-mail dans Firestore. Le serveur
+  ne démarre plus sans `RESEND_API_KEY`, `INVITATION_EMAIL_FROM` et `FIREBASE_PROJECT_ID` (ou
+  `INVITATION_MAILER=memory`).
   Restent : Akari par participant ([ADR 0013](./adr/0013-akari-par-participant.md),
   [#21](https://github.com/tiffan-source/apex-brain/issues/21)) : d'ici là, la conversation et
   l'assistant d'un objectif partagé répondent `404 CONVERSATION_NOT_FOUND` à un collaborateur ; le

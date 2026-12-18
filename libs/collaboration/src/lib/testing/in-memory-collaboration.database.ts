@@ -19,9 +19,10 @@ import {
 } from '../bff/get-shared-objective-tree.query';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
-import { InMemoryInvitationMailer } from '../memory/in-memory-invitation-mailer';
+import { InMemoryEmailSender } from '../memory/in-memory-email-sender';
+import { InMemoryInvitationEmailComposer } from '../memory/in-memory-invitation-email-composer';
 import { Collaboration } from '../models/collaboration';
-import { normalizeEmail } from '../models/email-address';
+import { normalizeEmail } from '../utils/email-address';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 import { CollaborationRepository, Invitee, NewInvitation } from '../protocols/collaboration.repository';
@@ -458,7 +459,8 @@ export function createInMemoryCollaborationInfrastructure(sources: {
     repository: new InMemoryCollaborationRepository(db),
     treeLocator: new InMemoryTreeLocator(sources.tables),
     accountLookup: new InMemoryAccountLookup(sources.accounts),
-    mailer: new InMemoryInvitationMailer(),
+    emailComposer: new InMemoryInvitationEmailComposer(),
+    emailSender: new InMemoryEmailSender(),
     getSharedObjectiveTreeQuery: new InMemoryGetSharedObjectiveTreeQuery(db, sources.accounts),
     getParticipantsQuery: new InMemoryGetParticipantsQuery(db, sources.accounts),
     getInvitationsQuery: new InMemoryGetInvitationsQuery(db, sources.accounts),

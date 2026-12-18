@@ -1,1 +1,1 @@
-export * from './lib/resend-invitation-mailer';
+export * from './lib/resend-email-sender';

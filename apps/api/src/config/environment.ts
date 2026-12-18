@@ -43,37 +43,40 @@ export const environmentSchema = z
     ASSISTANT_IDLE_TIMEOUT_MINUTES: z.coerce.number().positive().default(30),
 
     /**
-     * L'envoi des e-mails d'invitation (docs/adr/0012-collaboration-sur-un-objectif.md) : `resend`,
-     * ou `memory` pour le développement et les tests (rien ne part, tout reste dans une boîte d'envoi).
+     * Les e-mails d'invitation (docs/adr/0012-collaboration-sur-un-objectif.md) : `resend`, rédigés
+     * d'après leur modèle dans Firestore et envoyés par Resend, ou `memory` pour le développement et
+     * les tests (une rédaction fixe, rien ne part, tout reste dans une boîte d'envoi).
      */
     INVITATION_MAILER: z.enum(['resend', 'memory']).default('resend'),
     RESEND_API_KEY: z.string().optional(),
     /** L'adresse d'expédition, sur un domaine vérifié chez Resend : `Apex <invitations@exemple.fr>`. */
     INVITATION_EMAIL_FROM: z.string().optional(),
-    /** L'adresse publique du client web, où l'e-mail d'invitation propose de rejoindre Apex. */
-    WEB_CLIENT_URL: z.url({ protocol: /^https?$/ }).optional(),
 
     THROTTLE_DEFAULT_LIMIT: z.coerce.number().int().positive().default(300),
     THROTTLE_AUTH_LIMIT: z.coerce.number().int().positive().default(10),
     THROTTLE_ASSISTANT_MESSAGE_LIMIT: z.coerce.number().int().positive().default(20),
   })
   .superRefine((environment, context) => {
-    // Ce qui va dans Firestore a besoin du projet ; tout en mémoire, Firebase n'est pas requis.
-    const inFirestore = (['WORKFLOW_STATE_STORE', 'AKARI_ACCESS_STORE'] as const).filter(
-      (store) => environment[store] === 'firestore',
-    );
+    // Ce qui va dans Firestore a besoin du projet ; tout en mémoire, Firebase n'est pas requis. Le
+    // modèle des e-mails d'invitation y vit quand ils partent par Resend.
+    const inFirestore = [
+      ...(['WORKFLOW_STATE_STORE', 'AKARI_ACCESS_STORE'] as const)
+        .filter((store) => environment[store] === 'firestore')
+        .map((store) => `${store}=firestore`),
+      ...(environment.INVITATION_MAILER === 'resend' ? ['INVITATION_MAILER=resend'] : []),
+    ];
 
     if (inFirestore.length > 0 && !environment.FIREBASE_PROJECT_ID) {
       context.addIssue({
         code: 'custom',
         path: ['FIREBASE_PROJECT_ID'],
-        message: `requis quand ${inFirestore.map((store) => `${store}=firestore`).join(' ou ')}`,
+        message: `requis quand ${inFirestore.join(' ou ')}`,
       });
     }
 
-    // Un vrai envoi a besoin de la clé, de l'expéditeur et du lien vers le client web.
+    // Un vrai envoi a besoin de la clé et de l'expéditeur ; le lien vers le client web est dans le modèle.
     if (environment.INVITATION_MAILER === 'resend') {
-      for (const variable of ['RESEND_API_KEY', 'INVITATION_EMAIL_FROM', 'WEB_CLIENT_URL'] as const) {
+      for (const variable of ['RESEND_API_KEY', 'INVITATION_EMAIL_FROM'] as const) {
         if (!environment[variable]) {
           context.addIssue({
             code: 'custom',

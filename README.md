@@ -25,8 +25,8 @@ npx nx serve api                     # http://localhost:3000, documentation sur 
 En local, `WORKFLOW_STATE_STORE=memory` et `AKARI_ACCESS_STORE=memory` évitent d'avoir besoin de
 Firestore : l'état des conversations en cours et le journal d'usage d'Akari sont alors perdus au
 redémarrage, et les règles d'Akari sont celles de départ (3 messages pour `standard`, illimité pour
-`premium` et `admin`). `INVITATION_MAILER=memory` évite d'avoir besoin de Resend : aucun e-mail
-d'invitation ne part.
+`premium` et `admin`). `INVITATION_MAILER=memory` évite d'avoir besoin de Resend et du modèle d'e-mail
+dans Firestore : aucun e-mail d'invitation ne part.
 
 ## Commandes
 
@@ -73,5 +73,9 @@ l'[ADR 0009](docs/adr/0009-droits-akari.md). Sans les règles, personne n'a acc�
 La collaboration ([ADR 0012](docs/adr/0012-collaboration-sur-un-objectif.md)) demande, avant la mise
 en production : la **confirmation d'e-mail activée** sur le projet Supabase hébergé (sans elle,
 n'importe qui accepterait l'invitation d'une adresse qu'il ne possède pas), un **domaine d'envoi
-vérifié** chez Resend, et les variables `RESEND_API_KEY`, `INVITATION_EMAIL_FROM` et
-`WEB_CLIENT_URL`, sans lesquelles le serveur ne démarre pas.
+vérifié** chez Resend, les variables `RESEND_API_KEY`, `INVITATION_EMAIL_FROM` et
+`FIREBASE_PROJECT_ID`, sans lesquelles le serveur ne démarre pas, et le **modèle de l'e-mail
+d'invitation** dans Firestore : le document `email-templates/collaboration-invitation`, avec trois
+textes `subject`, `text` et `html` (le lien vers le client web s'y écrit), où peuvent figurer
+`{{inviter}}`, `{{inviterName}}`, `{{inviterEmail}}` et `{{objectiveTitle}}`. Sans lui, inviter une
+adresse sans compte échoue.

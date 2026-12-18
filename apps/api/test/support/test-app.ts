@@ -16,7 +16,13 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
-import { AccountLookup, CollaborationRepository, InvitationMailer, TreeLocator } from '@org/collaboration';
+import {
+  AccountLookup,
+  CollaborationRepository,
+  EmailSender,
+  InvitationEmailComposer,
+  TreeLocator,
+} from '@org/collaboration';
 import {
   GetInvitationsQuery,
   GetParticipantsQuery,
@@ -99,7 +105,8 @@ export async function createTestApp(
       { provide: CollaborationRepository, useValue: collaboration.repository },
       { provide: TreeLocator, useValue: collaboration.treeLocator },
       { provide: AccountLookup, useValue: collaboration.accountLookup },
-      { provide: InvitationMailer, useValue: collaboration.mailer },
+      { provide: InvitationEmailComposer, useValue: collaboration.emailComposer },
+      { provide: EmailSender, useValue: collaboration.emailSender },
       { provide: GetSharedObjectiveTreeQuery, useValue: collaboration.getSharedObjectiveTreeQuery },
       { provide: GetParticipantsQuery, useValue: collaboration.getParticipantsQuery },
       { provide: GetInvitationsQuery, useValue: collaboration.getInvitationsQuery },

@@ -27,7 +27,8 @@ describe('Inviter un collaborateur', () => {
       infra.treeLocator,
       infra.repository,
       infra.accountLookup,
-      infra.mailer,
+      infra.emailComposer,
+      infra.emailSender,
       new SequentialIdGenerator('invitation'),
     );
 
@@ -111,7 +112,7 @@ describe('Inviter un collaborateur', () => {
 
   describe('les refus', () => {
     it("ne trouve pas l'objectif d'une autre personne, ni un objectif inconnu, ni un pas (OBJECTIVE_NOT_FOUND)", async () => {
-      const { db, invite, mailer } = setup();
+      const { db, invite, emailSender } = setup();
 
       for (const objectiveId of ['m1', 'inconnu', 't1']) {
         const result = await invite.execute({
@@ -124,7 +125,7 @@ describe('Inviter un collaborateur', () => {
       }
 
       expect(db.allInvitations()).toEqual([]);
-      expect(mailer.outbox).toEqual([]);
+      expect(emailSender.outbox).toEqual([]);
     });
 
     it("n'invite pas sur une étape : un objectif se partage avec tout son arbre (NOT_A_MAIN_OBJECTIVE)", async () => {
@@ -156,7 +157,7 @@ describe('Inviter un collaborateur', () => {
     });
 
     it("n'invite pas deux fois la même adresse sur le même objectif (ALREADY_INVITED)", async () => {
-      const { db, invite, mailer } = setup();
+      const { db, invite, emailSender } = setup();
       await invite.execute({
         objectiveId: 'o1',
         email: 'nouveau@apex.test',
@@ -174,7 +175,7 @@ describe('Inviter un collaborateur', () => {
       expect(again).toMatchObject({ success: false, error: { code: 'ALREADY_INVITED' } });
       // La première invitation reste telle quelle, et l'invité n'a reçu qu'un e-mail.
       expect(db.invitationsOf('o1')).toMatchObject([{ id: 'invitation-1', right: 'read' }]);
-      expect(mailer.outbox).toHaveLength(1);
+      expect(emailSender.outbox).toHaveLength(1);
     });
 
     it("n'invite pas l'adresse d'un collaborateur de l'objectif (ALREADY_COLLABORATOR)", async () => {
@@ -253,8 +254,8 @@ describe('Inviter un collaborateur', () => {
   });
 
   describe("l'e-mail", () => {
-    it("part quand aucun compte n'a l'adresse : il dit qui invite et sur quel objectif", async () => {
-      const { invite, mailer } = setup();
+    it("part quand aucun compte n'a l'adresse, rédigé d'après qui invite et sur quel objectif", async () => {
+      const { invite, emailComposer, emailSender } = setup();
 
       await invite.execute({
         objectiveId: 'o1',
@@ -263,17 +264,46 @@ describe('Inviter un collaborateur', () => {
         ownerId: 'alice',
       });
 
-      expect(mailer.outbox).toEqual([
-        {
-          to: 'nouveau@apex.test',
-          invitedBy: { name: 'Alice Martin', email: 'alice@apex.test' },
-          objectiveTitle: 'Courir un marathon',
-        },
-      ]);
+      const composed = await emailComposer.compose({
+        invitedBy: { name: 'Alice Martin', email: 'alice@apex.test' },
+        objectiveTitle: 'Courir un marathon',
+      });
+      expect(emailSender.outbox).toEqual([{ to: 'nouveau@apex.test', ...composed }]);
+    });
+
+    it("n'enregistre rien si l'e-mail ne peut pas être rédigé (modèle introuvable ou mal saisi)", async () => {
+      const { db, invite, emailComposer, emailSender } = setup();
+      emailComposer.failure = new Error('Missing e-mail template');
+
+      const result = await invite.execute({
+        objectiveId: 'o1',
+        email: 'nouveau@apex.test',
+        right: 'read',
+        ownerId: 'alice',
+      });
+
+      expect(result).toMatchObject({ success: false, error: { code: 'UNKNOWN_ERROR' } });
+      expect(db.allInvitations()).toEqual([]);
+      expect(emailSender.outbox).toEqual([]);
+    });
+
+    it("ne rédige rien pour un compte : un modèle en panne ne gêne pas son invitation", async () => {
+      const { db, invite, emailComposer } = setup();
+      emailComposer.failure = new Error('Missing e-mail template');
+
+      const result = await invite.execute({
+        objectiveId: 'o1',
+        email: 'bob@apex.test',
+        right: 'read',
+        ownerId: 'alice',
+      });
+
+      expect(result).toMatchObject({ success: true });
+      expect(db.invitationsOf('o1')).toHaveLength(1);
     });
 
     it("ne part pas quand un compte a l'adresse : il verra l'invitation dans l'application", async () => {
-      const { db, invite, mailer } = setup();
+      const { db, invite, emailSender } = setup();
 
       const result = await invite.execute({
         objectiveId: 'o1',
@@ -284,7 +314,7 @@ describe('Inviter un collaborateur', () => {
 
       expect(result).toMatchObject({ success: true });
       expect(db.invitationsOf('o1')).toMatchObject([{ email: 'bob@apex.test', right: 'write' }]);
-      expect(mailer.outbox).toEqual([]);
+      expect(emailSender.outbox).toEqual([]);
     });
 
     it("rend la même réponse que l'adresse ait un compte ou non", async () => {
@@ -326,8 +356,8 @@ describe('Inviter un collaborateur', () => {
     });
 
     it("s'il ne part pas, le geste échoue et l'invitation est défaite : le propriétaire peut recommencer", async () => {
-      const { db, invite, mailer } = setup();
-      mailer.failure = new Error("Le service d'e-mail est en panne");
+      const { db, invite, emailSender } = setup();
+      emailSender.failure = new Error("Le service d'e-mail est en panne");
 
       const failed = await invite.execute({
         objectiveId: 'o1',
@@ -339,7 +369,7 @@ describe('Inviter un collaborateur', () => {
       expect(failed).toMatchObject({ success: false, error: { code: 'FAIL_TO_SEND_INVITATION' } });
       expect(db.allInvitations()).toEqual([]);
 
-      mailer.failure = null;
+      emailSender.failure = null;
       const retried = await invite.execute({
         objectiveId: 'o1',
         email: 'nouveau@apex.test',
@@ -349,12 +379,12 @@ describe('Inviter un collaborateur', () => {
 
       expect(retried).toMatchObject({ success: true, data: { email: 'nouveau@apex.test' } });
       expect(db.invitationsOf('o1')).toHaveLength(1);
-      expect(mailer.outbox).toHaveLength(1);
+      expect(emailSender.outbox).toHaveLength(1);
     });
 
     it("une panne du service d'e-mail ne gêne pas l'invitation d'un compte, qui n'en reçoit pas", async () => {
-      const { db, invite, mailer } = setup();
-      mailer.failure = new Error("Le service d'e-mail est en panne");
+      const { db, invite, emailSender } = setup();
+      emailSender.failure = new Error("Le service d'e-mail est en panne");
 
       const result = await invite.execute({
         objectiveId: 'o1',

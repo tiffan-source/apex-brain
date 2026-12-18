@@ -108,7 +108,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
   (`@org/collaboration/bff`). Ses ports : `CollaborationRepository` (les invitations et les
   collaborations), `TreeLocator` (ce qu'elle doit savoir d'un objectif : l'objectif principal de
   l'arbre d'un élément, son titre, son propriétaire), `AccountLookup` (l'id du compte d'une adresse,
-  s'il y en a un) et `InvitationMailer` (l'e-mail d'invitation). Ce qu'il faut savoir de la personne
+  s'il y en a un), `InvitationEmailComposer` (l'e-mail d'invitation, rédigé) et `EmailSender`
+  (l'envoi d'un e-mail déjà rédigé). Ce qu'il faut savoir de la personne
   connectée (son adresse, son nom pour l'e-mail d'invitation) vient de l'entrée de l'API, qui le
   passe au cas d'usage : la collaboration n'a pas de type pour une personne. Chaque chemin du
   repository filtre sur une personne : le propriétaire, le collaborateur, ou l'adresse du compte de
@@ -128,9 +129,12 @@ domaine, rien hors du dossier `bff/` ne les lit.
 
   Une route sans `@TreeAccess` reste fermée aux collaborateurs : un oubli ne peut pas ouvrir un
   accès. La déclaration se lit sur la route seulement, jamais sur son contrôleur.
-- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`, `libs/resend` (l'e-mail
-  d'invitation, par l'API HTTP de Resend ; `INVITATION_MAILER=memory` le remplace par une boîte
-  d'envoi en mémoire).
+- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase` (dont le modèle de l'e-mail
+  d'invitation, `email-templates/collaboration-invitation`, réglé à la main dans la console et
+  relu à chaque invitation : l'adaptateur le remplit et neutralise ce que les personnes ont écrit),
+  `libs/resend` (l'envoi seul, par l'API HTTP de Resend, sans rien de la rédaction ;
+  `INVITATION_MAILER=memory` remplace les deux par une rédaction fixe et une boîte d'envoi en
+  mémoire).
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
   (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner

@@ -76,9 +76,16 @@ objectif reste intact : il ne sait pas qu'un objectif se partage.
   annulée, elle disparaît, et le propriétaire peut inviter de nouveau. Le droit d'une invitation
   en attente ne se change pas : on l'annule et on réinvite.
 - **L'e-mail** part seulement quand aucun compte n'a l'adresse : il invite à rejoindre
-  Apex. Un compte existant n'est prévenu que dans l'application. L'envoi passe par un port, avec
-  un service d'e-mail transactionnel (Resend) et une doublure en mémoire. Il se fait dans le
-  geste : s'il échoue, le geste échoue et l'invitation est défaite. Écarté : l'invitation de
+  Apex. Un compte existant n'est prévenu que dans l'application. Deux ports : la rédaction et
+  l'envoi. Le texte de l'e-mail change souvent : il vit hors du code, dans un modèle Firestore
+  (`email-templates/collaboration-invitation`, sujet, texte et HTML, lien vers le client web
+  compris), réglé à la main dans la console et relu à chaque invitation, comme les règles d'Akari
+  ([ADR 0009](./0009-droits-akari.md)). L'adaptateur de la rédaction remplit ses variables en une
+  passe et neutralise ce que les personnes ont écrit (une ligne, HTML échappé) ; un modèle absent ou
+  mal saisi est une erreur, jamais un e-mail deviné. L'envoi passe par un service d'e-mail
+  transactionnel (Resend), qui n'envoie que ce qu'on lui donne, avec l'expéditeur de la
+  configuration. L'e-mail est rédigé avant d'enregistrer l'invitation et envoyé dans le geste : s'il
+  ne part pas, le geste échoue et l'invitation est défaite. Écarté : l'invitation de
   Supabase Auth (`inviteUserByEmail`), qui crée le compte avant tout consentement.
 - **Les rôles** : seul le geste d'inviter est réservé à `premium` et `admin` (`@Roles`,
   [ADR 0008](./0008-roles.md)). Tout compte peut être invité, accepter et collaborer. Un

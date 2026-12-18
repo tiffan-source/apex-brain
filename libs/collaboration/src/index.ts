@@ -13,7 +13,8 @@ export * from './lib/tree-places';
 export * from './lib/protocols/collaboration.repository';
 export * from './lib/protocols/tree-locator';
 export * from './lib/protocols/account-lookup';
-export * from './lib/protocols/invitation-mailer';
+export * from './lib/protocols/invitation-email-composer';
+export * from './lib/protocols/email-sender';
 
 export * from './lib/models/right';
 export * from './lib/models/invitation';
@@ -30,4 +31,5 @@ export * from './lib/errors/collaborator-not-found.error';
 export * from './lib/errors/owner-cannot-leave.error';
 export * from './lib/errors/fail-to-send-invitation.error';
 
-export * from './lib/memory/in-memory-invitation-mailer';
+export * from './lib/memory/in-memory-email-sender';
+export * from './lib/memory/in-memory-invitation-email-composer';

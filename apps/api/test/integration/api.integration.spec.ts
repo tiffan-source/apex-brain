@@ -2,8 +2,8 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { InteractiveAIProvider } from '@org/ai';
 import { ScriptedAIProvider } from '@org/ai/testing';
-import type { InMemoryInvitationMailer } from '@org/collaboration';
-import { InvitationMailer } from '@org/collaboration';
+import type { InMemoryEmailSender } from '@org/collaboration';
+import { EmailSender, InvitationEmailComposer } from '@org/collaboration';
 import { SupabaseClientDataAccess } from '@org/supabase';
 import request from 'supertest';
 import { ProductionAdaptersModule } from '../../src/adapters/production-adapters.module';
@@ -289,7 +289,7 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
     const bob = await register('bob');
     const mallory = await register('mallory');
     const as = (who: { authorization: string }) => ({ Authorization: who.authorization });
-    const outbox = (app.get(InvitationMailer, { strict: false }) as InMemoryInvitationMailer).outbox;
+    const outbox = (app.get(EmailSender, { strict: false }) as InMemoryEmailSender).outbox;
 
     const objectiveId = (
       await http().post('/v2/objectives').set(as(alice)).send({ title: 'Courir un marathon' })
@@ -335,13 +335,11 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
       .send({ email: stranger, right: 'read' });
     expect(invitedStranger.status).toBe(201);
     expect(Object.keys(invitedStranger.body).sort()).toEqual(Object.keys(invited.body).sort());
-    expect(outbox.slice(sent)).toEqual([
-      {
-        to: stranger,
-        invitedBy: { name: alice.email, email: alice.email },
-        objectiveTitle: 'Courir un marathon',
-      },
-    ]);
+    const composed = await app.get(InvitationEmailComposer, { strict: false }).compose({
+      invitedBy: { name: alice.email, email: alice.email },
+      objectiveTitle: 'Courir un marathon',
+    });
+    expect(outbox.slice(sent)).toEqual([{ to: stranger, ...composed }]);
 
     // Les mêmes refus que sur les doublures : déjà invitée, soi-même, une étape.
     const codeOf = async (email: string, target = invitationsOf) => {

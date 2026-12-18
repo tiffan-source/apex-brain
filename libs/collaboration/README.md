@@ -23,11 +23,13 @@ personnes par leur id, n'importe ni `objective` ni `user`, et ne voit jamais les
   chaque chemin filtre sur le propriétaire, le collaborateur ou l'adresse du compte de l'invité),
   `TreeLocator` (ce qu'il faut savoir d'un objectif : l'objectif principal de l'arbre d'un élément,
   son titre, son propriétaire), `AccountLookup` (l'id du compte d'une adresse, s'il y en a
-  un), `InvitationMailer` (l'e-mail d'invitation). L'adresse et le nom de la personne connectée
+  un), `InvitationEmailComposer` (l'e-mail d'invitation, rédigé d'après un modèle réglé hors du
+  code) et `EmailSender` (l'envoi d'un e-mail déjà rédigé). L'adresse et le nom de la personne connectée
   arrivent dans l'entrée des cas d'usage.
 - **Lectures BFF** (`@org/collaboration/bff`) : les objectifs partagés avec une personne, les
   participants d'un objectif, les invitations faites à son adresse.
-- **En mémoire** : `InMemoryInvitationMailer`, une boîte d'envoi pour le développement
+- **En mémoire** : `InMemoryInvitationEmailComposer` (une rédaction fixe) et `InMemoryEmailSender`
+  (une boîte d'envoi), pour le développement
   (`INVITATION_MAILER=memory`) et les tests ; les doublures des ports dans
   `@org/collaboration/testing`. Elles lisent les tables des objectifs et les comptes qu'on leur
   donne : dans l'application de test, ceux des doublures d'`objective` et d'`auth`.
