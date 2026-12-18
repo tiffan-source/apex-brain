@@ -6,7 +6,6 @@ import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.err
 import { NotAMainObjectiveError } from '../errors/not-a-main-objective.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { normalizeEmail } from '../models/email-address';
-import { InvitationOutput, toInvitationOutput } from '../mappers/invitation-output.mapper';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 import { AccountLookup } from '../protocols/account-lookup';
@@ -26,6 +25,16 @@ export interface InviteCollaboratorInput {
   /** Le propriétaire tel qu'il est connecté : son nom et son adresse, que l'e-mail d'invitation montre. */
   invitedBy: { name: string; email: string };
 }
+
+/** Ce que rend l'invitation d'une adresse : l'invitation enregistrée, telle que le propriétaire la voit. */
+export type InviteCollaboratorOutput = {
+  id: string;
+  objectiveId: string;
+  /** En minuscules et sans espaces autour. */
+  email: string;
+  right: CollaborationRight;
+  createdAt: Date;
+};
 
 /**
  * Inviter une adresse e-mail à collaborer à son objectif principal, avec un droit.
@@ -48,8 +57,8 @@ export class InviteCollaboratorUsecase {
     private readonly idGenerator: IdGenerator,
   ) {}
 
-  execute(input: InviteCollaboratorInput): Promise<Result<InvitationOutput>> {
-    return runWithResult<InvitationOutput>(
+  execute(input: InviteCollaboratorInput): Promise<Result<InviteCollaboratorOutput>> {
+    return runWithResult<InviteCollaboratorOutput>(
       async () => {
         const { objectiveId, right, ownerId, invitedBy } = input;
         const email = normalizeEmail(input.email);
@@ -85,7 +94,7 @@ export class InviteCollaboratorUsecase {
           });
         }
 
-        return toInvitationOutput(invitation);
+        return this.toOutput(invitation);
       },
       [
         ObjectiveNotFoundError,
@@ -97,6 +106,16 @@ export class InviteCollaboratorUsecase {
       ],
       'Failed to invite collaborator',
     );
+  }
+
+  private toOutput(invitation: Invitation): InviteCollaboratorOutput {
+    return {
+      id: invitation.id,
+      objectiveId: invitation.objectiveId,
+      email: invitation.email,
+      right: invitation.right,
+      createdAt: invitation.createdAt,
+    };
   }
 
   /** Sans son e-mail, l'invité sans compte ne saurait rien de l'invitation : elle ne reste pas. */

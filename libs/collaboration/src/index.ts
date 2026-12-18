@@ -19,7 +19,6 @@ export * from './lib/models/right';
 export * from './lib/models/invitation';
 export * from './lib/models/collaboration';
 export * from './lib/models/email-address';
-export * from './lib/mappers/invitation-output.mapper';
 
 export * from './lib/errors/objective-not-found.error';
 export * from './lib/errors/not-a-main-objective.error';
