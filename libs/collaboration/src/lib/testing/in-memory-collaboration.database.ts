@@ -1,4 +1,3 @@
-import { buildSharedObjectiveTree } from '../bff/build-shared-objective-tree';
 import {
   GetInvitationsInput,
   GetInvitationsOutput,
@@ -15,7 +14,8 @@ import {
   GetSharedObjectiveTreeInput,
   GetSharedObjectiveTreeOutput,
   GetSharedObjectiveTreeQuery,
-  SharedObjectiveShare,
+  SharedObjective,
+  SharedObjectiveTreeNode,
 } from '../bff/get-shared-objective-tree.query';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
@@ -311,7 +311,11 @@ function shownAccount(accounts: AccountsTable, id: string): { id: string; name: 
   return account ? { id: account.id, name: account.displayName ?? account.email, email: account.email } : null;
 }
 
-/** Comme l'adaptateur Supabase du BFF : seuls les arbres où la personne est collaboratrice. */
+/**
+ * Seuls les arbres où la personne est collaboratrice, `done` tel qu'il est en base. Construits ici à
+ * leur façon, de la racine vers les feuilles : seul le résultat est commun avec l'adaptateur
+ * Supabase, et la suite de contrat (`describeGetSharedObjectiveTreeQueryContract`) le vérifie.
+ */
 export class InMemoryGetSharedObjectiveTreeQuery extends GetSharedObjectiveTreeQuery {
   constructor(
     private readonly db: InMemoryCollaborationDatabase,
@@ -321,47 +325,47 @@ export class InMemoryGetSharedObjectiveTreeQuery extends GetSharedObjectiveTreeQ
   }
 
   async execute(input: GetSharedObjectiveTreeInput): Promise<GetSharedObjectiveTreeOutput> {
-    const { objectives, tasks } = this.db.tables;
+    const objectives = [...this.db.tables.objectives.values()].sort(byCreation);
+    const tasks = [...this.db.tables.tasks.values()].sort(byCreation);
+    const collaborations = this.db
+      .allCollaborations()
+      .filter((collaboration) => collaboration.collaboratorId === input.collaboratorId);
 
-    const shares = new Map<string, SharedObjectiveShare>();
-    for (const collaboration of this.db.allCollaborations()) {
-      if (collaboration.collaboratorId !== input.collaboratorId) continue;
+    const toNode = (row: TreeObjectiveRow): SharedObjectiveTreeNode => ({
+      id: row.id,
+      title: row.title,
+      description: row.description ?? '',
+      why: row.why ?? '',
+      dueDate: row.dueDate,
+      done: row.done,
+      tasks: tasks
+        .filter((task) => task.objectiveId === row.id)
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          importance: task.importance,
+          urgency: task.urgency,
+          done: task.done,
+        })),
+      subObjectives: objectives.filter((child) => child.parentId === row.id).map(toNode),
+    });
 
-      const main = objectives.get(collaboration.objectiveId);
-      const owner = main && shownAccount(this.accounts, main.ownerId);
-      if (owner) {
-        shares.set(main.id, { right: collaboration.right, owner: { name: owner.name, email: owner.email } });
+    const shared: SharedObjective[] = [];
+    for (const main of objectives) {
+      if (main.parentId) continue;
+
+      const collaboration = collaborations.find((row) => row.objectiveId === main.id);
+      const owner = collaboration && shownAccount(this.accounts, main.ownerId);
+      if (collaboration && owner) {
+        shared.push({
+          ...toNode(main),
+          right: collaboration.right,
+          owner: { name: owner.name, email: owner.email },
+        });
       }
     }
 
-    const shared = collectSubtrees(new Set(shares.keys()), [...objectives.values()]);
-
-    return buildSharedObjectiveTree(
-      [...objectives.values()]
-        .filter((row) => shared.has(row.id))
-        .sort(byCreation)
-        .map((row) => ({
-          id: row.id,
-          title: row.title,
-          description: row.description ?? '',
-          why: row.why ?? '',
-          dueDate: row.dueDate,
-          done: row.done,
-          parentId: row.parentId,
-        })),
-      [...tasks.values()]
-        .filter((row) => shared.has(row.objectiveId))
-        .sort(byCreation)
-        .map((row) => ({
-          id: row.id,
-          title: row.title,
-          importance: row.importance,
-          urgency: row.urgency,
-          done: row.done,
-          objectiveId: row.objectiveId,
-        })),
-      shares,
-    );
+    return { objectives: shared };
   }
 }
 
@@ -437,22 +441,6 @@ export class InMemoryGetInvitationsQuery extends GetInvitationsQuery {
 
     return { invitations };
   }
-}
-
-/** Les ids des objectifs principaux donnés et de toutes leurs étapes, à tous les niveaux. */
-function collectSubtrees(rootIds: Set<string>, rows: TreeObjectiveRow[]): Set<string> {
-  const subtree = new Set(rootIds);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const row of rows) {
-      if (row.parentId && subtree.has(row.parentId) && !subtree.has(row.id)) {
-        subtree.add(row.id);
-        grew = true;
-      }
-    }
-  }
-  return subtree;
 }
 
 /**

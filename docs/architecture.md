@@ -78,6 +78,12 @@ domaine, rien hors du dossier `bff/` ne les lit.
 - **Lectures BFF** : `libs/<domaine>/src/lib/bff/*.query.ts`, exportées par `src/bff.ts`
   (`@org/<domaine>/bff`). Des ports pour les clients web et mobile, sans cas d'usage ni logique
   métier, implémentés directement par l'infrastructure et exposés sous `/v2/bff` (tag `bff`).
+  Le dossier `bff/` ne tient que le port et ses types : la façon de produire le résultat (lire à plat
+  puis emboîter, par exemple `buildObjectiveTree`) appartient à l'adaptateur qui l'a choisie et vit
+  avec lui (`libs/supabase/src/lib/<domaine>/bff/`). Ce que le port promet est écrit une fois, dans
+  une **suite de contrat** (`describe<Port>Contract`, exportée par `@org/<domaine>/testing`), que
+  chaque implémentation lance : la doublure en mémoire dans ses tests unitaires, Supabase dans ses
+  tests d'intégration.
 - **Queries** : `libs/<domaine>/src/lib/queries/*.query.ts`, des ports sans logique métier (voir
   [`technical/queries.md`](./technical/queries.md)).
 - **Ports** : `protocols/*.ts` (repositories, fournisseurs). Chaque port reçoit le propriétaire
@@ -267,6 +273,8 @@ client de Gemini : aucun test n'envoie d'e-mail.
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 écriture par champ, élément absent introuvable, un même id inséré deux fois refusé comme par
 Postgres, ordre de création) : un cas d'usage qui passe ses tests unitaires se comporte de la
-même façon sur Supabase. Les tests d'intégration le vérifient. Les événements, eux, ne sont pas
+même façon sur Supabase. Les tests d'intégration le vérifient. Pour une lecture BFF, la doublure
+construit son résultat à sa façon, sans le code de l'adaptateur : c'est la suite de contrat commune
+qui garantit qu'elles rendent la même chose (`src/lib/testing/*.contract.ts`). Les événements, eux, ne sont pas
 doublés : les tests e2e passent par l'émetteur de NestJS et les vrais handlers, et attendent l'effet
 qu'ils vérifient (`vi.waitFor`), puisque la publication n'attend pas ses consommateurs.

@@ -4,7 +4,7 @@ import {
   SharedObjectiveShare,
   SharedObjectiveTreeNode,
   SharedObjectiveTreeTask,
-} from './get-shared-objective-tree.query';
+} from '@org/collaboration/bff';
 
 /** Un objectif ou une étape, à plat, tel qu'un adaptateur le lit. */
 export type FlatSharedObjective = Omit<SharedObjectiveTreeNode, 'tasks' | 'subObjectives'> & {
@@ -22,6 +22,10 @@ export type FlatSharedTask = SharedObjectiveTreeTask & { objectiveId: string };
  * Un objectif principal sans partage connu n'est pas rendu, ni rien de son arbre : cette lecture ne
  * montre jamais un arbre où la personne ne collabore pas. Une ligne dont le parent est absent de la
  * lecture est ignorée.
+ *
+ * Un outil de cet adaptateur, qui lit à plat : pas une partie du port, que d'autres implémentations
+ * remplissent à leur façon. Ce que la lecture promet est vérifié par la suite de contrat
+ * (`describeGetSharedObjectiveTreeQueryContract`, `@org/collaboration/testing`).
  */
 export function buildSharedObjectiveTree(
   objectives: readonly FlatSharedObjective[],

@@ -1,5 +1,4 @@
 import {
-  buildSharedObjectiveTree,
   GetSharedObjectiveTreeInput,
   GetSharedObjectiveTreeOutput,
   GetSharedObjectiveTreeQuery,
@@ -8,6 +7,7 @@ import {
 import { SupabaseClientDataAccess } from '../../supabase-client';
 import { toRight } from '../collaboration.mapper';
 import { fetchAccountNames } from '../accounts';
+import { buildSharedObjectiveTree } from './build-shared-objective-tree';
 
 /**
  * BFF : les objectifs partagés avec une personne, chacun avec tout son arbre, son droit et son
