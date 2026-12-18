@@ -35,6 +35,12 @@ export type WorkflowInstance<TMachine extends AnyStateMachine> = {
   readonly actor: Actor<TMachine>;
 };
 
+/** Qui attend la fin d'une instance (`whenDone`). */
+type Waiter<TMachine extends AnyStateMachine> = {
+  resolve: (snapshot: SnapshotFrom<TMachine>) => void;
+  reject: (reason: Error) => void;
+};
+
 type Tracked<TMachine extends AnyStateMachine> = {
   key: string;
   actor: Actor<TMachine>;
@@ -44,6 +50,8 @@ type Tracked<TMachine extends AnyStateMachine> = {
   subscription?: Subscription;
   /** Les faits annoncés pendant la transition en cours, remis au workflow après la sauvegarde de son état. */
   announced: Array<EmittedFrom<TMachine>>;
+  /** Ceux qui attendent que la machine atteigne un état final. */
+  waiting: Array<Waiter<TMachine>>;
 };
 
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -72,6 +80,11 @@ function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
  * définition), après avoir sauvegardé l'état qui les a produits. Il n'en fait rien d'autre : en faire les
  * événements de l'application et les publier, c'est l'affaire du workflow. Une erreur du workflow ne
  * remonte jamais dans la machine.
+ *
+ * Une machine peut ne jamais finir (une conversation, qui revient au repos entre deux tours) ou finir (un
+ * geste mené jusqu'à son terme). Quand elle atteint un état final, l'instance a fini : ses derniers faits
+ * sont remis au workflow, son état stocké est effacé, elle quitte la mémoire, et qui attendait sa fin
+ * (`whenDone`) reçoit son dernier état. Sa clé est de nouveau libre.
  *
  * C'est le workflow qui bâtit son runtime, dès sa construction (`ApplicationWorkflow.buildRuntime`) :
  * l'application qui héberge le workflow n'en construit pas.
@@ -131,7 +144,8 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       }
 
       if (tracked) {
-        // Acteur arrêté par une erreur inattendue : on repart de son dernier état stocké.
+        // Acteur arrêté par une erreur inattendue : on repart de son dernier état stocké. Une machine
+        // arrivée à son terme n'en a plus : sa clé repart de zéro.
         await this.release(key, tracked);
       }
 
@@ -141,6 +155,24 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
 
       return create ? this.track(key, this.createActor()) : null;
     });
+  }
+
+  /**
+   * Attendre la fin de l'instance de cette clé : rend son dernier état une fois que sa machine a atteint un
+   * état final, que ses derniers faits ont été remis au workflow et que son état stocké est effacé.
+   *
+   * À appeler dans la foulée de l'événement qui lance l'instance : une instance qui a fini n'est plus en
+   * mémoire. Échoue si aucune instance de cette clé ne s'y trouve, ou si elle s'arrête avant d'avoir fini
+   * (arrêt du serveur, oubli, erreur inattendue de son acteur).
+   */
+  whenDone(key: string): Promise<SnapshotFrom<TMachine>> {
+    const tracked = this.instances.get(key);
+
+    if (!tracked) {
+      return Promise.reject(new Error(`Workflow ${this.name}: no instance ${key} in memory to wait for`));
+    }
+
+    return new Promise((resolve, reject) => tracked.waiting.push({ resolve, reject }));
   }
 
   /**
@@ -158,6 +190,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
         tracked.subscription?.unsubscribe();
         tracked.actor.stop();
         await tracked.persisting;
+        this.abandon(tracked);
       }
 
       try {
@@ -230,6 +263,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       lastActivity: Date.now(),
       persisting: Promise.resolve(),
       announced: [],
+      waiting: [],
     };
 
     // XState remet les faits d'une transition avant de notifier ses observateurs : ils attendent ici la
@@ -243,7 +277,10 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
         tracked.lastActivity = Date.now();
         this.schedulePersist(tracked, snapshot);
       },
-      error: (error) => this.logger.error(`Workflow ${key} stopped on an unexpected error`, error),
+      error: (error) => {
+        this.logger.error(`Workflow ${key} stopped on an unexpected error`, error);
+        this.abandon(tracked, error);
+      },
     });
 
     actor.start();
@@ -256,7 +293,10 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     const facts = tracked.announced.splice(0);
 
     if (machineSnapshot.status !== 'active') {
-      tracked.persisting = tracked.persisting.then(() => this.announce(tracked.key, facts, snapshot));
+      // La machine a atteint un état final : ses derniers faits, puis la fin de l'instance.
+      tracked.persisting = tracked.persisting
+        .then(() => this.announce(tracked.key, facts, snapshot))
+        .then(() => this.conclude(tracked, snapshot));
       return;
     }
 
@@ -302,6 +342,38 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     }
   }
 
+  /**
+   * Une instance dont la machine a atteint un état final a fini : plus rien ne la reprendra. Son état
+   * stocké est effacé (le restaurer relancerait sa dernière étape), elle quitte la mémoire, et qui attendait
+   * sa fin reçoit son dernier état. Une panne du stockage est journalisée sans remonter.
+   */
+  private async conclude(tracked: Tracked<TMachine>, snapshot: SnapshotFrom<TMachine>): Promise<void> {
+    try {
+      await this.store.delete(tracked.key);
+    } catch (error) {
+      this.logger.error(
+        `Workflow ${tracked.key}: the state of the finished instance could not be deleted`,
+        error,
+      );
+    }
+
+    tracked.subscription?.unsubscribe();
+    if (this.instances.get(tracked.key) === tracked) this.instances.delete(tracked.key);
+    tracked.waiting.splice(0).forEach(({ resolve }) => resolve(snapshot));
+  }
+
+  /** L'instance s'arrête sans avoir fini : qui attendait sa fin l'apprend. */
+  private abandon(tracked: Tracked<TMachine>, cause?: unknown): void {
+    const waiting = tracked.waiting.splice(0);
+    if (waiting.length === 0) return;
+
+    const reason =
+      cause instanceof Error
+        ? cause
+        : new Error(`Workflow ${this.name}: the instance ${tracked.key} stopped before it finished`);
+    waiting.forEach(({ reject }) => reject(reason));
+  }
+
   private isResting(snapshot: SnapshotFrom<TMachine>): boolean {
     return this.definition.isResting ? this.definition.isResting(snapshot) : hasNoRunningStep(snapshot);
   }
@@ -317,6 +389,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     tracked.subscription?.unsubscribe();
     tracked.actor.stop();
     if (this.instances.get(key) === tracked) this.instances.delete(key);
+    this.abandon(tracked);
   }
 
   /** Un acteur de la machine, neuf ou repris d'un snapshot. */
