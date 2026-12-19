@@ -23,8 +23,11 @@ Le workflow est une classe, `InviteCollaboratorWorkflow` (un `ApplicationWorkflo
 | `WithdrawingInvitation` | l'e-mail n'est pas parti : défaire l'invitation | `CollaborationRepository` |
 
 Elle finit dans `Invited` ou `NotInvited`. Une erreur d'une étape arrête l'invitation ; le workflow
-en fait un `Result` : un refus de la collaboration sort avec son code (`ALREADY_INVITED`…), toute
-autre erreur est une panne (`UNKNOWN_ERROR`).
+en fait un `Result`. Un refus sort avec le code du domaine qui le dit : `OBJECTIVE_NOT_FOUND` vient
+de l'objectif, `ALREADY_INVITED`, `ALREADY_COLLABORATOR` et `CANNOT_INVITE_YOURSELF` de la
+collaboration. `NOT_A_MAIN_OBJECTIVE` est une erreur du workflow : lui seul voit que ce qui se
+partage est un objectif, et qu'il doit être principal. Toute autre erreur est une panne
+(`UNKNOWN_ERROR`).
 
 - **Son geste** : `invite(input)` lance une instance, attend sa fin (`runtime.whenDone`) et rend
   l'invitation enregistrée. Le geste attend donc l'e-mail : s'il ne part pas, il échoue

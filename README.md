@@ -41,9 +41,9 @@ Tout passe par Nx (`npx nx …`), comme dans Apex.
 | Seulement ce qui a changé | `npx nx affected -t vite:test lint typecheck` |
 | Intégration contre le Supabase local | `npx nx run api:test-integration` (variables de `supabase status -o env`) |
 
-Projets : `api`, `chore`, `objective`, `collaboration`, `user`, `auth`, `akari-access`, `chat`,
-`ai`, `supabase`, `gemini`, `firebase`, `resend`, `ai-assistant`, `collaboration-invitation`,
-`workflow-runtime`, `event-bus`.
+Projets : `api`, `chore`, `objective`, `collaboration`, `user`, `auth`, `akari-access`,
+`tree-access`, `chat`, `ai`, `supabase`, `gemini`, `firebase`, `resend`, `ai-assistant`,
+`collaboration-invitation`, `workflow-runtime`, `event-bus`.
 
 ## Structure
 
@@ -51,8 +51,9 @@ Projets : `api`, `chore`, `objective`, `collaboration`, `user`, `auth`, `akari-a
 apps/api/                 Application NestJS : racine de composition et adaptateurs HTTP
 libs/chore/               Noyau partagé (Result, CoreError, IdGenerator)
 libs/objective|chat/      Domaines : cas d'usage, ports, modèles, queries, erreurs
-libs/collaboration/       Domaine : invitations, droits, objectifs partagés (six gestes)
+libs/collaboration/       Domaine : invitations, collaborations, objectifs partagés (six gestes)
 libs/user|auth/           Identité : la personne, ses rôles, la connexion
+libs/akari-access|tree-access/  Accès : le quota d'Akari, la place d'une personne sur un arbre
 libs/ai/                  Capacité générique de génération IA
 libs/supabase|gemini|firebase|resend/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant

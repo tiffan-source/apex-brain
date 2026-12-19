@@ -20,15 +20,15 @@ l'application NestJS `apps/api`.
 │   handlers d'événements (@OnEvent) : ce qu'un workflow publie        │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
 └──────────────────────────────────────────────────────────────────────┘
-     │ connexion, rôles    │ cas d'usage, queries   │ workflows
+     │ connexion, accès    │ cas d'usage, queries   │ workflows
      ▼                     ▼                        ▼
 ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────────┐
 │ libs/user  auth  │  │ libs/objective   │◄─│ workflows/ai-assistant   │
-│ (type:identity)  │  │ chat  ai         │  │ collaboration-invitation │
-│ la personne,     │  │ collaboration    │  │ (type:workflow)          │
-│ ses rôles, la    │  │ (type:domain)    │  │ une machine XState et    │
-│ connexion        │  │ ne voit que des  │  │ ses ports ; hébergés par │
-│                  │  │ ids de personnes │  │ workflows/runtime        │
+│ akari-access     │  │ chat  ai         │  │ collaboration-invitation │
+│ tree-access      │  │ collaboration    │  │ (type:workflow)          │
+│ (type:identity)  │  │ (type:domain)    │  │ une machine XState et    │
+│ la personne, ses │  │ ne voient que    │  │ ses ports ; hébergés par │
+│ rôles, ses accès │  │ des ids          │  │ workflows/runtime        │
 └──────────────────┘  └──────────────────┘  └──────────────────────────┘
      ▲                     ▲                        ▲ WorkflowStateStore,
      │ AuthProvider        │ ports du domaine       │ ports des workflows
@@ -47,7 +47,7 @@ l'application NestJS `apps/api`.
 |---|---|---|---|
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
 | `type:domain` | `objective`, `chat`, `ai`, `collaboration` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
-| `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
+| `type:identity` | `user`, `auth`, `akari-access`, `tree-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
 | `type:workflow` | `ai-assistant`, `collaboration-invitation` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
 | `type:infra` | `supabase`, `gemini`, `firebase`, `resend` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
@@ -56,11 +56,25 @@ l'application NestJS `apps/api`.
 Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du propriétaire
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
-(les droits Akari de chaque rôle) aussi. `collaboration` désigne son objectif et ses personnes par
-leur id : elle n'importe ni `objective` ni `user`, et déclare son propre port pour ce qu'elle doit
-savoir d'un objectif ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)). Un workflow est le
-seul endroit où deux domaines se rencontrent : il les compose par leurs ports, et déclare lui-même
-les ports qui ne sont à aucun d'eux (pour l'invitation : le compte d'une adresse, l'e-mail).
+(les droits Akari de chaque rôle) aussi.
+
+**Les librairies métier sont indépendantes**
+([ADR 0015](./adr/0015-librairies-metier-independantes.md)). Le lint leur interdit de s'importer.
+La règle va plus loin que lui : un domaine ne déclare rien non plus qui décrive un autre domaine,
+ni port, ni type, ni erreur, ni service. `collaboration` désigne son objectif et ses personnes par
+leur id, comme `chat` sa référence externe, sans rien savoir d'eux. Le test, pour un port : pour
+l'implémenter, faut-il rendre quelque chose qui appartient à un autre domaine (son titre, sa
+structure, son propriétaire) ? Si oui, ce port n'est pas à ce domaine.
+
+Ce qu'un geste doit savoir d'un autre domaine passe par l'un de ces trois chemins :
+
+- **une valeur dans son entrée**, quand l'appelant la connaît déjà (l'id du propriétaire, l'adresse
+  de la personne connectée) ;
+- **un workflow**, quand le geste enchaîne plusieurs domaines ou services : il les compose par
+  leurs ports, et déclare lui-même les ports qui ne sont à aucun d'eux (pour l'invitation : le
+  compte d'une adresse, l'e-mail) ;
+- **un mécanisme d'accès**, quand il s'agit de vérifier un droit avant le geste : une lib à part
+  (`akari-access`, `tree-access`), qui déclare ses propres ports et que l'entrée de l'API appelle.
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -77,10 +91,10 @@ domaine, rien hors du dossier `bff/` ne les lit.
   métier**, aux gestes des personnes qui utilisent Apex : un mécanisme du système qui contrôle ou
   compte ce qu'elles font (droits, quotas, journal d'usage) n'en a pas. Il expose un service et des
   ports, et rend ses refus comme des décisions, pas comme des erreurs (`libs/akari-access`).
-- **Cas d'usage ou workflow ?** Un geste est un cas d'usage tant qu'il n'écrit que dans le dépôt de
-  son domaine, même s'il lit d'abord à qui est l'objectif. Il devient un workflow quand il enchaîne
-  plusieurs domaines ou services dans un ordre, avec quelque chose à défaire si une étape échoue
-  (inviter un collaborateur, envoyer un message à l'IA). Un cas d'usage qui accumule des ports vers
+- **Cas d'usage ou workflow ?** Un geste est un cas d'usage tant qu'il ne dépend que du dépôt de
+  son domaine. Il devient un workflow dès qu'il lui faut un autre domaine, ou un service qui n'est à
+  aucun : il les enchaîne alors dans un ordre, avec quelque chose à défaire si une étape échoue
+  (inviter un collaborateur, envoyer un message à l'IA). Un cas d'usage à qui il faut un port vers
   ce qui n'est pas son domaine est le signe qu'il faut un workflow
   ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)).
 - **Lectures BFF** : `libs/<domaine>/src/lib/bff/*.query.ts`, exportées par `src/bff.ts`
@@ -113,14 +127,15 @@ domaine, rien hors du dossier `bff/` ne les lit.
   ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)). Six de ses sept gestes sont des cas
   d'usage (`CancelInvitation`, `ChangeCollaboratorRight`, `RemoveCollaborator`, `LeaveObjective`,
   `AcceptInvitation`, `DeclineInvitation`), ses trois lectures des ports BFF
-  (`@org/collaboration/bff`). Ses ports : `CollaborationRepository` (les invitations et les
-  collaborations) et `TreeLocator` (ce qu'elle doit savoir d'un objectif pour dire la place d'une
-  personne : l'objectif principal de l'arbre d'un élément, son titre, son propriétaire). Ce qu'il
-  faut savoir de la personne connectée (son adresse) vient de l'entrée de l'API, qui le passe au
-  cas d'usage : la collaboration n'a pas de type pour une personne. Chaque chemin du repository
-  filtre sur une personne : le propriétaire, le collaborateur, ou l'adresse du compte de l'invité.
-  `TreeLocator.locate` est le seul port sans filtre : il dit à qui est un arbre, et c'est qui
-  l'appelle (`TreePlaces`, les cas d'usage) qui applique la règle.
+  (`@org/collaboration/bff`). Un seul port, `CollaborationRepository` (les invitations et les
+  collaborations), dont les six gestes dépendent seuls. De l'objectif, elle ne connaît que l'id :
+  elle ne lit ni son arbre, ni son titre, ni son propriétaire, et répond avec ses propres erreurs
+  (`INVITATION_NOT_FOUND`, `COLLABORATOR_NOT_FOUND`). Ce qu'il faut savoir de la personne connectée
+  (son adresse) vient de l'entrée de l'API, qui le passe au cas d'usage : la collaboration n'a pas
+  de type pour une personne. Chaque chemin du repository filtre sur une personne : le
+  propriétaire, le collaborateur, ou l'adresse du compte de l'invité. Le propriétaire n'est pas
+  une colonne de ses tables : son adaptateur le retrouve par l'objectif pour filtrer, sans rien en
+  rendre.
 - **Inviter un collaborateur** : `workflows/collaboration-invitation`, un workflow
   ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)).
   `InviteCollaboratorWorkflow` et sa machine enchaînent, une étape par appel : l'objectif (lu par
@@ -130,15 +145,22 @@ domaine, rien hors du dossier `bff/` ne les lit.
   l'e-mail ne part pas. Ses ports à lui : `AccountLookup` (l'id du compte d'une adresse, s'il y en
   a un), `InvitationEmailComposer` (l'e-mail d'invitation, rédigé) et `EmailSender` (l'envoi d'un
   e-mail déjà rédigé). Son geste, `invite`, lance une instance, attend sa fin et rend un `Result` :
-  un refus sort avec l'erreur de la collaboration (`ALREADY_INVITED`…), toute autre erreur est une
-  panne. Le nom et l'adresse de la personne connectée, que l'e-mail montre, viennent de l'entrée de
+  un refus sort avec l'erreur du domaine qui le dit (`OBJECTIVE_NOT_FOUND`, `ALREADY_INVITED`…) ou
+  avec la sienne (`NOT_A_MAIN_OBJECTIVE`), toute autre erreur est une panne. Le nom et l'adresse de la personne connectée, que l'e-mail montre, viennent de l'entrée de
   l'API. Une instance par invitation, qui finit avec elle : son état reste en mémoire.
-- **Le droit d'un collaborateur** se vérifie à l'entrée de l'API, jamais dans le domaine objectif,
-  qui ne sait pas qu'un objectif se partage. `TreePlaces.of(personne, élément)`
-  (`libs/collaboration`) rend la place de la personne sur l'arbre de l'élément, comme une valeur :
-  `owner`, `write`, `read` ou `none`. C'est un service, sans `Result`, à la manière
-  d'`AkariAccess.check`. `TreeAccessGuard` (`apps/api/src/collaboration/`), garde globale après
-  celle des rôles, la demande pour toute route qui déclare `@TreeAccess(exigence, paramètre)` :
+- **Le droit d'un collaborateur** se vérifie à l'entrée de l'API, jamais dans un domaine : celui
+  des objectifs ne sait pas qu'un objectif se partage, celui de la collaboration ne sait pas ce
+  qu'est un arbre. C'est un mécanisme d'accès, `libs/tree-access`
+  ([ADR 0015](./adr/0015-librairies-metier-independantes.md)), comme `akari-access` : un service
+  sans `Result`, et deux ports à lui. `TreePlaces.of(personne, élément)` rend la place de la
+  personne sur l'arbre de l'élément, comme une valeur : `owner`, `write`, `read` ou `none`.
+  `rightCovers(droit, exigence)` dit ce qu'un droit couvre. Ses ports : `TreeLocator` (à qui est
+  l'arbre d'un élément ; le seul port du serveur sans filtre, puisqu'on lui demande justement à qui
+  est l'arbre ; `SupabaseTreeLocator` le lit dans les tables des objectifs) et `TreeRights` (le
+  droit qu'une personne a reçu sur un arbre ; `CollaborationTreeRights`, dans l'application, le lit
+  dans le dépôt de la collaboration). `TreeAccessGuard` (`apps/api/src/tree-access/`), garde
+  globale après celle des rôles, demande la place pour toute route qui déclare
+  `@TreeAccess(exigence, paramètre)` et traduit la réponse en HTTP :
   - un collaborateur dont le droit suffit : la commande reçoit le propriétaire de l'arbre par
     `@OwnerId()`, l'`ownerId` que le domaine attend déjà ;
   - un collaborateur dont le droit ne suffit pas : `403 WRITE_RIGHT_REQUIRED` ou `403 OWNER_ONLY` ;
@@ -208,7 +230,9 @@ domaine, rien hors du dossier `bff/` ne les lit.
 
 1. **Domaine** : écrire le cas d'usage dans `libs/<domaine>/src/lib/usecases/`, ses erreurs dans
    `errors/`, l'exporter dans `src/index.ts`. S'il lui faut un nouveau port, l'ajouter dans
-   `protocols/` avec l'`ownerId` dans sa signature.
+   `protocols/` avec l'`ownerId` dans sa signature. Un port ne rend que ce qui appartient à son
+   domaine ([ADR 0015](./adr/0015-librairies-metier-independantes.md)) : ce que le geste doit savoir
+   d'un autre arrive dans son entrée, ou fait de lui un workflow.
 2. **Test unitaire** : à côté du cas d'usage, avec les doublures de `src/lib/testing/`
    (compléter la doublure si le port change).
 3. **Adaptateur** : implémenter le port dans `libs/supabase` (filtre `user_id`, ordre stable) et

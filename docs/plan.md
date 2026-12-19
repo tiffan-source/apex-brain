@@ -26,10 +26,11 @@ apex-brain/
 ├── apps/api/                 Application NestJS : racine de composition + adaptateurs HTTP
 ├── libs/chore/               Noyau partagé : Result, runWithResult, CoreError, IdGenerator
 ├── libs/objective/           Domaine objectifs / étapes / pas
-├── libs/collaboration/       Domaine collaboration : invitations, droits, objectifs partagés
+├── libs/collaboration/       Domaine collaboration : invitations, collaborations, objectifs partagés
 ├── libs/auth/                Authentification (identité)
 ├── libs/user/                La personne et ses rôles (identité)
 ├── libs/akari-access/        Les droits Akari : règles par rôle, journal d'usage, quota (identité)
+├── libs/tree-access/         La place d'une personne sur un arbre : propriétaire, écriture, lecture (identité)
 ├── libs/chat/                Domaine conversation
 ├── libs/ai/                  Capacité générique de génération IA (port)
 ├── libs/supabase/            Adaptateurs Supabase (données + auth)
@@ -294,15 +295,20 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   propriétaire ouvre un objectif principal, avec tout son arbre, à des collaborateurs qui ont chacun
   un droit, lecture ou écriture. `libs/collaboration` (un domaine, qui ne désigne son objectif et
   ses personnes que par leur id) porte six gestes (annuler, changer le droit, retirer, quitter,
-  accepter, refuser), la place d'une personne sur un arbre (`TreePlaces`) et trois lectures BFF (les
-  objectifs partagés avec la personne, les participants d'un objectif, les invitations reçues). Le
+  accepter, refuser), qui ne dépendent que de son dépôt, et trois lectures BFF (les objectifs
+  partagés avec la personne, les participants d'un objectif, les invitations reçues). Le
   septième geste, inviter, enchaîne l'objectif, le compte de l'adresse et l'e-mail : c'est un
   workflow, `InviteCollaboratorWorkflow` (`workflows/collaboration-invitation`, 19 décembre 2026),
   qui compose les domaines objectif et collaboration et porte lui-même les ports du compte, de la
   rédaction et de l'envoi. Le droit se vérifie à l'entrée de l'API : chaque route qui vise un arbre
   déclare ce qu'elle exige (`@TreeAccess`), et `TreeAccessGuard` donne à la commande le propriétaire
   de l'arbre quand le droit du collaborateur suffit (`403 WRITE_RIGHT_REQUIRED` ou `403 OWNER_ONLY`
-  sinon). Le domaine objectif n'a pas changé : il ne sait pas qu'un objectif se partage. En base :
+  sinon). La place d'une personne sur un arbre est dite par un mécanisme d'accès à part,
+  `libs/tree-access` (`TreePlaces`, 19 décembre 2026), qui croise à qui est l'arbre et le droit reçu
+  sans importer aucun domaine. Le domaine objectif n'a pas changé : il ne sait pas qu'un objectif se
+  partage, et la collaboration ne sait rien de l'objectif que son id
+  ([ADR 0015](./adr/0015-librairies-metier-independantes.md) : les librairies métier sont
+  indépendantes). En base :
   deux tables (`objective_invitations`, `objective_collaborations`) fermées à tout ce qui n'est pas
   le serveur,
   et des fonctions SQL réservées à `service_role` (accepter en une instruction, situer un élément
@@ -331,6 +337,11 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   fins, un plafond et l'expiration des invitations, dire au propriétaire lesquels de ses objectifs
   sont partagés, les notifications push, et envoyer l'e-mail d'invitation après avoir répondu (il
   faudrait alors garder l'état d'une invitation pour la reprendre après un redémarrage).
+  **À trancher** ([ADR 0015](./adr/0015-librairies-metier-independantes.md)) : où vivent les
+  lectures BFF qui croisent plusieurs domaines. Celles de la collaboration rendent l'arbre d'un
+  objectif, son titre et le nom des personnes, et déclarent donc encore la forme d'un nœud
+  d'objectif dans `libs/collaboration` ; ses modèles appellent encore `objectiveId` ce que `chat`
+  appelle une référence externe.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.

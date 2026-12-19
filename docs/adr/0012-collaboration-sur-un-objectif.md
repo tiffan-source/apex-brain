@@ -2,7 +2,8 @@
 
 - Statut : accepté
 - Date : 2026-12-16 (révisée le 2026-12-19 : inviter est un workflow, les six autres gestes restent
-  des cas d'usage)
+  des cas d'usage ; puis la collaboration ne sait plus rien de l'objectif, et la place d'une
+  personne sur un arbre a sa lib, [ADR 0015](./0015-librairies-metier-independantes.md))
 
 ## Contexte
 
@@ -108,9 +109,9 @@ défaisait l'invitation quand il ne partait pas. Trois de ses ports (le compte d
 rédaction, l'envoi) n'avaient rien de la collaboration : le domaine ne restait « pur » qu'en
 déclarant chez lui ce qui appartient à d'autres.
 
-La règle retenue : **un geste est un cas d'usage tant qu'il n'écrit que dans le dépôt de son
-domaine. Il devient un workflow quand il enchaîne plusieurs domaines ou services dans un ordre, avec
-quelque chose à défaire si une étape échoue.**
+La règle retenue : **un geste est un cas d'usage tant qu'il ne dépend que du dépôt de son domaine.
+Il devient un workflow dès qu'il lui faut un autre domaine, ou un service qui n'est à aucun : il les
+enchaîne alors dans un ordre, avec quelque chose à défaire si une étape échoue.**
 
 - **Inviter** est donc un workflow, écrit comme celui de l'assistant
   ([ADR 0010](./0010-runtime-des-workflows-et-bus-d-evenements.md)) : `InviteCollaboratorWorkflow`
@@ -120,15 +121,17 @@ quelque chose à défaire si une étape échoue.**
 - **Il compose deux domaines** par leurs ports, `ObjectiveRepository` (l'objectif à partager : à
   qui il est, s'il est principal, son titre) et `CollaborationRepository` (qui est déjà invité,
   qui collabore déjà ; enregistrer, défaire). Il déclare lui-même les trois ports qui ne sont à
-  aucun domaine : le compte d'une adresse, la rédaction de l'e-mail, son envoi. Les refus gardent
-  les erreurs de la collaboration, avec leurs codes.
+  aucun domaine : le compte d'une adresse, la rédaction de l'e-mail, son envoi. Chaque refus porte
+  l'erreur du domaine qui le dit : `OBJECTIVE_NOT_FOUND` vient de l'objectif, `ALREADY_INVITED` de
+  la collaboration. `NOT_A_MAIN_OBJECTIVE` est la sienne : lui seul voit que ce qui se partage est
+  un objectif, et qu'il doit être principal.
 - **Le geste attend la fin de l'invitation**, e-mail compris, et rend le même résultat qu'avant :
   le contrat ne change pas. Une instance par invitation, qui finit avec elle ; son état reste en
   mémoire, puisqu'elle ne vit que le temps de la requête qui l'attend.
-- **Les six autres gestes restent des cas d'usage.** Accepter et refuser ne dépendent que du dépôt.
-  Annuler, changer le droit, retirer et quitter lisent d'abord à qui est l'arbre (`TreeLocator`,
-  le port qui sert aussi à dire la place d'une personne), puis font une seule écriture : il n'y a
-  rien à enchaîner ni à défaire.
+- **Les six autres gestes restent des cas d'usage.** Chacun ne dépend que du dépôt de la
+  collaboration, qui filtre sur la personne : le propriétaire pour annuler, changer le droit et
+  retirer ; le collaborateur pour quitter ; l'adresse de l'invité pour accepter et refuser. Aucun
+  ne lit l'objectif ([ADR 0015](./0015-librairies-metier-independantes.md)).
 
 Écarté :
 
@@ -152,34 +155,40 @@ arbre :
 - **collaborateur dont le droit ne suffit pas** : `403 WRITE_RIGHT_REQUIRED` (un lecteur tente de
   changer) ou `403 OWNER_ONLY` (un geste du propriétaire) ;
 - **propriétaire, ou personne étrangère à l'arbre** : rien ne change. La commande reçoit son id,
-  et le domaine répond `404` à l'étranger, comme aujourd'hui.
+  et le domaine du geste répond `404` à l'étranger, comme aujourd'hui.
 
 Le domaine objectif garde `ownerId` et ses filtres ([ADR 0002](./0002-acces-aux-donnees.md)). Une
 route sans cette déclaration reste fermée aux collaborateurs : un oubli ne peut pas ouvrir un
 accès. Une garde et un décorateur, à la manière de `@Roles`, sont l'idée de départ ; tout
 mécanisme qui laisse le domaine intact convient.
 
+La place d'une personne n'est dite ni par le domaine objectif, ni par la collaboration : elle
+croise ce que les deux savent (à qui est l'arbre, le droit que la personne y a reçu). C'est un
+mécanisme d'accès, comme le quota d'Akari ([ADR 0009](./0009-droits-akari.md)), dans une lib à
+lui : `libs/tree-access`. La garde l'appelle et traduit sa réponse en HTTP
+([ADR 0015](./0015-librairies-metier-independantes.md)).
+
 ### `libs/collaboration`
 
 - **Un domaine** : la collaboration fait partie du modèle métier, comme l'objectif. La
-  bibliothèque est `type:domain`. Elle dépend de l'objectif et de la personne ; l'inverse est
-  interdit : `objective`, `chat` et `user` ne savent rien d'elle.
-- **Elle en dépend par les ids**, comme `chat` désigne aujourd'hui son objectif : une
-  collaboration désigne son objectif et sa personne par leur id, et la base porte les clés
-  étrangères. Elle n'importe ni `objective` ni `user` : la règle de lint « un domaine ne connaît
-  que le noyau » tient sans exception, et elle ne voit jamais les rôles
-  ([ADR 0008](./0008-roles.md)). Elle déclare son propre port pour ce qu'elle doit savoir d'un
-  objectif afin de dire la place d'une personne (son propriétaire, son titre, son objectif
-  principal). Écarté : de vrais imports, qui demandaient d'ouvrir la règle pour elle seule, pour
-  ne réutiliser que deux types. Ce qu'il faut savoir d'une personne (la retrouver par son adresse)
-  ne sert qu'à inviter : ce port-là est au workflow.
-- **Ce qu'elle porte** : six gestes, comme cas d'usage ; la place d'une personne sur un arbre
-  (propriétaire, écriture, lecture, ou aucune), rendue comme une valeur par un service, à la
-  manière d'`AkariAccess.check` ; ses ports (invitations et collaborations, l'arbre d'un
-  élément) ; ses lectures. Du septième geste, elle porte les modèles, le dépôt et les erreurs.
+  bibliothèque est `type:domain`, et aucun autre domaine ne sait rien d'elle.
+- **Elle ne dépend d'aucun autre domaine**
+  ([ADR 0015](./0015-librairies-metier-independantes.md)). Comme `chat`, elle désigne son objectif
+  et ses personnes par leur id, sans rien savoir d'eux, et la base porte les clés étrangères. Elle
+  n'importe ni `objective` ni `user`, ne voit jamais les rôles ([ADR 0008](./0008-roles.md)), et ne
+  déclare aucun port qui décrive un objectif ou une personne.
+- **Ce qu'elle porte** : six gestes, comme cas d'usage ; un seul port, son dépôt (invitations et
+  collaborations) ; ses lectures. Du septième geste, elle porte les modèles, le dépôt et les
+  erreurs qui sont les siennes.
 - **Accès aux données** : chaque chemin filtre sur une personne (le propriétaire, le
   collaborateur, ou l'adresse du compte de l'invité) et a son test d'isolation
-  ([ADR 0002](./0002-acces-aux-donnees.md)).
+  ([ADR 0002](./0002-acces-aux-donnees.md)). Le propriétaire n'est pas une colonne de ses tables :
+  son adaptateur le retrouve par l'objectif, pour filtrer, sans rien en rendre.
+- **Écarté** : de vrais imports d'`objective`, qui demandaient d'ouvrir la règle de lint pour elle
+  seule. Et un port déclaré chez elle pour ce qu'elle voulait savoir d'un objectif (`TreeLocator` :
+  son objectif principal, son titre, son propriétaire), avec la place d'une personne sur un arbre
+  (`TreePlaces`). Nous l'avons eu, puis retiré : le lint restait vert, mais la collaboration
+  dépendait bien de l'objectif.
 
 ### Le contrat
 
@@ -192,6 +201,11 @@ mécanisme qui laisse le domaine intact convient.
 | quitter | `leaveObjective` | `POST /v2/objectives/{objectiveId}/leave` |
 | accepter | `acceptInvitation` | `POST /v2/invitations/{invitationId}/accept` |
 | refuser | `declineInvitation` | `POST /v2/invitations/{invitationId}/decline` |
+
+Sur annuler, changer le droit, retirer et quitter, la collaboration répond avec ses propres codes
+(`404 INVITATION_NOT_FOUND`, `404 COLLABORATOR_NOT_FOUND`), y compris à une personne étrangère à
+l'objectif. Le propriétaire n'est pas collaborateur de son objectif : il n'a rien à quitter, et
+reçoit la même réponse.
 
 Trois lectures nouvelles ; `GET /v2/bff/objective-tree` ne change pas :
 
@@ -226,10 +240,11 @@ Trois lectures nouvelles ; `GET /v2/bff/objective-tree` ne change pas :
 - **Retrouver un compte par son adresse** n'existe pas dans l'API d'administration de Supabase :
   une fonction SQL réservée à `service_role`. Les adresses se comparent sans tenir compte de la
   casse.
-- **Deux bibliothèques lisent les tables des objectifs**, chacune par son adaptateur : `objective`
-  pour l'arbre de son propriétaire, `collaboration` pour la place d'une personne et pour les
-  objectifs partagés avec elle. Cette dernière lecture déclare son propre type de nœud, de même
-  forme que celui d'`objective-tree`.
+- **Les tables des objectifs se lisent aussi hors du domaine objectif**, chaque fois par un
+  adaptateur : celui de `tree-access`, pour savoir à qui est un arbre ; celui du dépôt de la
+  collaboration, pour filtrer sur le propriétaire ; et celui des objectifs partagés, une lecture BFF
+  qui déclare son propre type de nœud, de même forme que celui d'`objective-tree`. Cette dernière
+  reste à trancher ([ADR 0015](./0015-librairies-metier-independantes.md)).
 - **Inviter lit l'objectif par le domaine objectif**, dont le port charge tout l'arbre (deux
   requêtes) alors que le geste n'en lit que le titre et s'il est principal. C'est accepté sur un
   geste rare ; une lecture plus légère du domaine objectif l'éviterait.
