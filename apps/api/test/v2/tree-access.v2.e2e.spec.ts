@@ -2,7 +2,7 @@ import { Body, Controller, Inject, Module, Param, Patch } from '@nestjs/common';
 import { seedCollaboration, seedInvitation } from '@org/collaboration/testing';
 import { ObjectiveRepository, RenameObjectiveUsecase } from '@org/objective';
 import { seedObjective, seedTask } from '@org/objective/testing';
-import { OwnerId } from '../../src/collaboration/tree-access.decorators';
+import { OwnerId } from '../../src/tree-access/tree-access.decorators';
 import { unwrap } from '../../src/http/result';
 import { objectiveTreeResponseSchema } from '../../src/objectives/bff/objective-tree.schemas';
 import type { TestApp } from '../support/test-app';

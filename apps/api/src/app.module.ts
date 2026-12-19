@@ -7,7 +7,6 @@ import { AuthGuard } from './auth/auth.guard';
 import { AuthModule } from './auth/auth.module';
 import { RolesGuard } from './auth/roles.guard';
 import { CollaborationModule } from './collaboration/collaboration.module';
-import { TreeAccessGuard } from './collaboration/tree-access.guard';
 import { ConfigurationModule } from './config/configuration.module';
 import type { Environment } from './config/environment';
 import { APP_ENVIRONMENT } from './config/environment';
@@ -18,6 +17,8 @@ import { ApiExceptionFilter } from './http/api-exception.filter';
 import { createValidationPipe } from './http/validation.pipe';
 import { ObjectivesModule } from './objectives/objectives.module';
 import { throttlerOptions } from './rate-limit/rate-limit';
+import { TreeAccessGuard } from './tree-access/tree-access.guard';
+import { TreeAccessModule } from './tree-access/tree-access.module';
 
 export type AppModuleOptions = {
   environment: Environment;
@@ -42,6 +43,7 @@ export class AppModule {
           useFactory: (environment: Environment) => throttlerOptions(environment),
         }),
         AuthModule,
+        TreeAccessModule,
         ObjectivesModule,
         CollaborationModule,
         ConversationModule,

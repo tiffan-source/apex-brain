@@ -115,37 +115,37 @@ as $$
   returning *;
 $$;
 
--- 6. Où se trouve un objectif, une étape ou un pas : l'objectif principal de son arbre, son titre et
--- son propriétaire. Une seule lecture, pour vérifier à l'entrée de l'API la place d'une personne sur
--- cet arbre. `kind` vaut `main-objective`, `stage` ou `step`.
+-- 6. À qui est l'arbre d'un objectif, d'une étape ou d'un pas : l'objectif principal de cet arbre et
+-- son propriétaire, rien de son contenu. Une seule lecture, pour vérifier à l'entrée de l'API la
+-- place d'une personne sur cet arbre.
 create or replace function public.locate_objective_tree(p_element_id text)
-returns table (kind text, main_objective_id text, main_objective_title text, owner_id uuid)
+returns table (main_objective_id text, owner_id uuid)
 language sql
 stable
 set search_path = ''
 as $$
   with recursive element as (
     -- Un pas : on part de l'objectif ou de l'étape qui le porte…
-    select t.objective_id as holder_id, 'step'::text as kind, 0 as priority
+    select t.objective_id as holder_id, 0 as priority
     from public.tasks t
     where t.id = p_element_id
     union all
     -- … un objectif ou une étape : de lui-même.
-    select o.id, case when o.parent_id is null then 'main-objective' else 'stage' end, 1
+    select o.id, 1
     from public.objectives o
     where o.id = p_element_id
   ),
   climb as (
-    select o.id, o.parent_id, o.title, o.user_id, e.kind, e.priority
+    select o.id, o.parent_id, o.user_id, e.priority
     from element e
     join public.objectives o on o.id = e.holder_id
     -- `union` et non `union all` : une boucle de parents, que rien ne doit créer, ne tournerait pas sans fin.
     union
-    select parent.id, parent.parent_id, parent.title, parent.user_id, c.kind, c.priority
+    select parent.id, parent.parent_id, parent.user_id, c.priority
     from climb c
     join public.objectives parent on parent.id = c.parent_id
   )
-  select c.kind, c.id, c.title, c.user_id
+  select c.id, c.user_id
   from climb c
   where c.parent_id is null
   order by c.priority

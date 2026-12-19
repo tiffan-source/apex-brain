@@ -340,9 +340,7 @@ export type Database = {
       locate_objective_tree: {
         Args: { p_element_id: string }
         Returns: {
-          kind: string
           main_objective_id: string
-          main_objective_title: string
           owner_id: string
         }[]
       }

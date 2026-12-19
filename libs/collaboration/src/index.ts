@@ -7,11 +7,7 @@ export * from './lib/usecases/leave-objective.usecase';
 export * from './lib/usecases/accept-invitation.usecase';
 export * from './lib/usecases/decline-invitation.usecase';
 
-// La place d'une personne sur un arbre : ce que l'entrée de l'API demande avant une commande.
-export * from './lib/tree-places';
-
 export * from './lib/protocols/collaboration.repository';
-export * from './lib/protocols/tree-locator';
 
 export * from './lib/models/right';
 export * from './lib/models/invitation';

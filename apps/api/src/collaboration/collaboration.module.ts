@@ -9,8 +9,6 @@ import {
   DeclineInvitationUsecase,
   LeaveObjectiveUsecase,
   RemoveCollaboratorUsecase,
-  TreeLocator,
-  TreePlaces,
 } from '@org/collaboration';
 import type { InvitationContext } from '@org/collaboration-invitation';
 import {
@@ -26,25 +24,19 @@ import { CollaborationBffController } from './collaboration-bff.controller';
 import { InvitationsController, ObjectiveCollaborationController } from './collaboration.controller';
 
 /**
- * La collaboration sur un objectif : ses sept gestes, ses trois lectures BFF et la place d'une
- * personne sur un arbre, assemblés sur leurs ports (fournis par les adaptateurs).
+ * La collaboration sur un objectif : ses sept gestes et ses trois lectures BFF, assemblés sur leurs
+ * ports (fournis par les adaptateurs).
  *
  * Six gestes sont des cas d'usage du domaine, qui ne dépendent que de son dépôt. Inviter est un
  * workflow : il enchaîne l'objectif, le compte de l'adresse, la collaboration et l'e-mail. Sa machine
  * et son runtime, il les bâtit lui-même (`InviteCollaboratorWorkflow`) : rien de cela ne se câble ici.
  *
- * `TreePlaces` est exporté pour la garde globale `TreeAccessGuard`, qui vérifie le droit d'un
- * collaborateur à l'entrée de toute route qui déclare `@TreeAccess`.
+ * La place d'une personne sur un arbre n'est pas ici : c'est un mécanisme d'accès, assemblé dans
+ * `TreeAccessModule`.
  */
 @Module({
   controllers: [ObjectiveCollaborationController, InvitationsController, CollaborationBffController],
   providers: [
-    {
-      provide: TreePlaces,
-      useFactory: (trees: TreeLocator, repository: CollaborationRepository) =>
-        new TreePlaces(trees, repository),
-      inject: [TreeLocator, CollaborationRepository],
-    },
     {
       // Le workflow ne connaît ni rôles ni droits : qui peut inviter se décide à l'entrée de la route
       // (`@Roles`, `@TreeAccess`).
@@ -110,7 +102,6 @@ import { InvitationsController, ObjectiveCollaborationController } from './colla
       inject: [CollaborationRepository],
     },
   ],
-  exports: [TreePlaces],
 })
 export class CollaborationModule implements OnApplicationShutdown {
   constructor(

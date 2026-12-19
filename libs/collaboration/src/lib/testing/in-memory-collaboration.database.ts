@@ -23,7 +23,6 @@ import { normalizeEmail } from '../utils/email-address';
 import { Invitation } from '../models/invitation';
 import { CollaborationRight } from '../models/right';
 import { CollaborationRepository, Invitee, NewInvitation } from '../protocols/collaboration.repository';
-import { TreeElementKind, TreeLocation, TreeLocator } from '../protocols/tree-locator';
 
 /** Un objectif ou une étape, tel que la base le tient : ce que la collaboration en lit. */
 export type TreeObjectiveRow = {
@@ -265,27 +264,6 @@ export class InMemoryCollaborationRepository extends CollaborationRepository {
   }
 }
 
-/** Comme l'adaptateur Supabase : remonter de l'élément à l'objectif principal de son arbre. */
-export class InMemoryTreeLocator extends TreeLocator {
-  constructor(private readonly tables: ObjectiveTables) {
-    super();
-  }
-
-  async locate(elementId: string): Promise<TreeLocation | null> {
-    const task = this.tables.tasks.get(elementId);
-    let row = this.tables.objectives.get(task ? task.objectiveId : elementId);
-    if (!row) return null;
-
-    const kind: TreeElementKind = task ? 'step' : row.parentId ? 'stage' : 'main-objective';
-    while (row.parentId) {
-      row = this.tables.objectives.get(row.parentId);
-      if (!row) return null;
-    }
-
-    return { kind, mainObjectiveId: row.id, mainObjectiveTitle: row.title, ownerId: row.ownerId };
-  }
-}
-
 /** Ce que les lectures BFF montrent d'un compte : son nom affiché, ou son adresse s'il n'en a pas. */
 function shownAccount(accounts: AccountsTable, id: string): { id: string; name: string; email: string } | null {
   // Les comptes ne sont pas forcément rangés par id (la doublure du fournisseur d'identité les range par adresse).
@@ -438,7 +416,6 @@ export function createInMemoryCollaborationInfrastructure(sources: {
   return {
     db,
     repository: new InMemoryCollaborationRepository(db),
-    treeLocator: new InMemoryTreeLocator(sources.tables),
     getSharedObjectiveTreeQuery: new InMemoryGetSharedObjectiveTreeQuery(db, sources.accounts),
     getParticipantsQuery: new InMemoryGetParticipantsQuery(db, sources.accounts),
     getInvitationsQuery: new InMemoryGetInvitationsQuery(db, sources.accounts),

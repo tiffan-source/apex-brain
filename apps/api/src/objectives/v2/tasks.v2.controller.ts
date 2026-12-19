@@ -11,7 +11,7 @@ import {
   WhatIsTodayFocusUsecase,
 } from '@org/objective';
 import { CurrentUser } from '../../auth/auth.decorators';
-import { OwnerId, TreeAccess } from '../../collaboration/tree-access.decorators';
+import { OwnerId, TreeAccess } from '../../tree-access/tree-access.decorators';
 import { openApiErrorSchema, openApiSchema } from '../../http/openapi';
 import { unwrap } from '../../http/result';
 import { taskIdParam, todayFocusResponseSchema } from '../objectives.schemas';

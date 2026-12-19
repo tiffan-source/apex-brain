@@ -5,10 +5,10 @@ import { SupabaseGetParticipantsQuery } from '../lib/collaboration/bff/get-parti
 import { SupabaseGetSharedObjectiveTreeQuery } from '../lib/collaboration/bff/get-shared-objective-tree.query';
 import { fetchAccountNames, SupabaseAccountLookup } from '../lib/collaboration/accounts';
 import { SupabaseCollaborationRepository } from '../lib/collaboration/collaboration.repository';
-import { SupabaseTreeLocator } from '../lib/collaboration/tree-locator';
 import { SupabaseGetObjectiveTreeQuery } from '../lib/objectives/bff/get-objective-tree.query';
 import { SupabaseObjectiveRepository } from '../lib/objectives/repositories/objective.repository';
 import { SupabaseTaskRepository } from '../lib/objectives/repositories/task.repository';
+import { SupabaseTreeLocator } from '../lib/tree-access/tree-locator';
 import {
   createIntegrationAccess,
   createTestUser,
@@ -368,16 +368,10 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
       const onMain = await stepOn(objective.id, alice);
       const onDeep = await stepOn(deep.id, alice, 'Étirements');
 
-      const main = {
-        mainObjectiveId: objective.id,
-        mainObjectiveTitle: 'Courir un marathon',
-        ownerId: alice.id,
-      };
-      await expect(trees.locate(objective.id)).resolves.toEqual({ kind: 'main-objective', ...main });
-      await expect(trees.locate(stage.id)).resolves.toEqual({ kind: 'stage', ...main });
-      await expect(trees.locate(deep.id)).resolves.toEqual({ kind: 'stage', ...main });
-      await expect(trees.locate(onMain.id)).resolves.toEqual({ kind: 'step', ...main });
-      await expect(trees.locate(onDeep.id)).resolves.toEqual({ kind: 'step', ...main });
+      const tree = { mainObjectiveId: objective.id, ownerId: alice.id };
+      for (const element of [objective, stage, deep, onMain, onDeep]) {
+        await expect(trees.locate(element.id)).resolves.toEqual(tree);
+      }
       await expect(trees.locate(testId('o'))).resolves.toBeNull();
     });
   });

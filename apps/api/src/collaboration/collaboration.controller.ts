@@ -24,7 +24,7 @@ import {
   invitationResponseSchema,
   inviteCollaboratorSchema,
 } from './collaboration.schemas';
-import { TreeAccess } from './tree-access.decorators';
+import { TreeAccess } from '../tree-access/tree-access.decorators';
 
 const invalidBody = { status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() };
 const ownerOnly = { status: 403, description: 'OWNER_ONLY', schema: openApiErrorSchema() };

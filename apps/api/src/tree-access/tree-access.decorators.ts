@@ -1,15 +1,9 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { createParamDecorator } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { TreeRequirement } from '@org/tree-access';
 import type { AuthenticatedRequest } from '../auth/authenticated-request';
 import { unauthenticated } from '../http/api-error';
-
-/**
- * Ce qu'une route exige de la personne sur l'arbre qu'elle vise : `read` (le voir), `write` (y créer
- * ou y changer) ou `owner` (ce que le propriétaire reste seul à faire : effacer, inviter, annuler une
- * invitation, changer un droit, retirer un collaborateur).
- */
-export type TreeRequirement = 'read' | 'write' | 'owner';
 
 /** Le paramètre de la route qui porte l'id de l'objectif, de l'étape ou du pas visé. */
 export type TreeParam = 'objectiveId' | 'taskId';

@@ -16,7 +16,7 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
-import { CollaborationRepository, TreeLocator } from '@org/collaboration';
+import { CollaborationRepository } from '@org/collaboration';
 import { AccountLookup, EmailSender, InvitationEmailComposer } from '@org/collaboration-invitation';
 import { createInMemoryInvitationInfrastructure } from '@org/collaboration-invitation/testing';
 import {
@@ -28,6 +28,8 @@ import { createInMemoryCollaborationInfrastructure } from '@org/collaboration/te
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
+import { TreeLocator } from '@org/tree-access';
+import { InMemoryTreeLocator } from '@org/tree-access/testing';
 import type { Role } from '@org/user';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import request from 'supertest';
@@ -101,7 +103,8 @@ export async function createTestApp(
       { provide: TaskRepository, useValue: objectives.taskRepository },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
       { provide: CollaborationRepository, useValue: collaboration.repository },
-      { provide: TreeLocator, useValue: collaboration.treeLocator },
+      // À qui est un arbre se lit dans les tables des objectifs, comme le fait l'adaptateur Supabase.
+      { provide: TreeLocator, useValue: new InMemoryTreeLocator(objectives.db) },
       { provide: AccountLookup, useValue: invitation.accountLookup },
       { provide: InvitationEmailComposer, useValue: invitation.emailComposer },
       { provide: EmailSender, useValue: invitation.emailSender },

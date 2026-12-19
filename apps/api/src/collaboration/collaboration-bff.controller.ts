@@ -15,7 +15,7 @@ import {
   participantsResponseSchema,
   sharedObjectiveTreeResponseSchema,
 } from './collaboration.schemas';
-import { OwnerId, TreeAccess } from './tree-access.decorators';
+import { OwnerId, TreeAccess } from '../tree-access/tree-access.decorators';
 
 /**
  * BFF : les lectures de la collaboration, taillées pour les clients d'Apex (web et mobile). Elles
