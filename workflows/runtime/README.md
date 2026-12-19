@@ -38,9 +38,10 @@ new ReminderWorkflow({ workflowStates, … }); // le runtime existe aussitôt
 - Qui héberge le workflow (l'API) le construit avec ses dépendances, appelle `evictIdle` de temps
   en temps et `shutdown` à l'arrêt. Il ne bâtit ni machine, ni définition, ni runtime.
 
-Deux exemples qui compilent : `CounterWorkflow`, le plus petit possible
-(`src/lib/application-workflow.spec.ts`), et `SendMessageToAIWorkflow`, complet
-(`workflows/ai-assistant`).
+Trois exemples qui compilent : `CounterWorkflow`, le plus petit possible
+(`src/lib/application-workflow.spec.ts`) ; `SendMessageToAIWorkflow`, dont une instance ne finit
+jamais (`workflows/ai-assistant`) ; `InviteCollaboratorWorkflow`, dont chaque instance mène un
+geste à son terme (`workflows/collaboration-invitation`).
 
 ## Ce que contient la lib
 
@@ -48,6 +49,12 @@ Deux exemples qui compilent : `CounterWorkflow`, le plus petit possible
 - `WorkflowRuntime` : `obtain` (en mémoire, restaurée ou créée), `forget`, `evictIdle`, `shutdown`.
   Restaurer un snapshot relance l'étape qui était en cours ; chaque transition est sauvegardée, dans
   l'ordre.
+- Une machine peut ne jamais finir (l'assistant, qui revient au repos entre deux tours) ou finir (un
+  geste mené jusqu'à son terme). Quand elle atteint un état final, l'instance a fini : ses derniers
+  faits sont remis au workflow, son état stocké est effacé, elle quitte la mémoire et sa clé est de
+  nouveau libre. `whenDone(clé)` attend cette fin et rend le dernier état (dont la sortie de la
+  machine) : le geste d'un workflow qui doit répondre à qui l'appelle s'en sert, sans écouter
+  lui-même l'acteur. L'attente échoue si l'instance s'arrête avant d'avoir fini.
 - `WorkflowDefinition` : ce qu'un workflow lui confie (nom, machine munie de ses ports, `recover`,
   `isResting`, `onAnnouncement`).
 - `onAnnouncement({ key, fact, snapshot })` : seul à écouter les acteurs, le runtime remet au

@@ -9,6 +9,10 @@ Les adaptateurs Firestore (`firebase-admin`) :
   console) et son journal d'usage (collection `akari-usages`, un document par tour réussi). Voir
   [l'ADR 0009](../../docs/adr/0009-droits-akari.md), qui porte aussi la procédure de mise en
   production.
+- `FirebaseInvitationEmailComposer` : le port `InvitationEmailComposer` du workflow d'invitation
+  (`@org/collaboration-invitation`). Il rédige l'e-mail d'invitation d'après son modèle, le
+  document `email-templates/collaboration-invitation`, réglé à la main dans la console et relu à
+  chaque invitation ([ADR 0012](../../docs/adr/0012-collaboration-sur-un-objectif.md)).
 
 `firestore.indexes.json` déclare les index composites dont ces requêtes ont besoin (`firebase.json`,
 à la racine, le désigne à la CLI Firebase). Les tests tournent sur une Firestore simulée

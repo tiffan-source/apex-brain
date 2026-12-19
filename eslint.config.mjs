@@ -67,14 +67,17 @@ export default [
             },
             {
               // Un domaine ne connaît que le noyau : ni les autres domaines, ni l'identité (la personne,
-              // ses rôles : il ne reçoit que l'id du propriétaire), ni l'IA, ni l'infrastructure.
+              // ses rôles : il ne reçoit que l'id du propriétaire), ni l'IA, ni l'infrastructure. Cette
+              // règle ne voit que les imports : un domaine ne déclare pas non plus de port, de type ou
+              // d'erreur qui décrive un autre domaine (docs/adr/0015-librairies-metier-independantes.md).
               sourceTag: 'type:domain',
               onlyDependOnLibsWithTags: ['type:kernel'],
               bannedExternalImports: infrastructureImports,
             },
             {
-              // L'identité (user, auth) : qui est la personne, ses rôles, comment elle se connecte.
-              // Invisible du métier et des workflows ; seules l'infrastructure et l'app la voient.
+              // L'identité (user, auth) et les mécanismes d'accès (akari-access, tree-access) : qui est
+              // la personne, ses rôles, comment elle se connecte, ce à quoi elle a accès. Invisibles du
+              // métier et des workflows ; seules l'infrastructure et l'app les voient.
               sourceTag: 'type:identity',
               onlyDependOnLibsWithTags: ['type:identity', 'type:kernel'],
               bannedExternalImports: infrastructureImports,

@@ -50,4 +50,14 @@ describe('buildObjectiveTree', () => {
 
     expect(tree.objectives[0].subObjectives.map((node) => node.id)).toEqual(['b', 'a']);
   });
+
+  it("ignore une ligne dont le parent n'est pas dans la lecture, avec ce qu'elle porte", () => {
+    const tree = buildObjectiveTree(
+      [objective('o1'), objective('orpheline', 'absent'), objective('s1', 'orpheline')],
+      [task('t1', 'orpheline'), task('t2', 'absent')],
+    );
+
+    expect(tree.objectives.map((node) => node.id)).toEqual(['o1']);
+    expect(tree.objectives[0]).toMatchObject({ tasks: [], subObjectives: [] });
+  });
 });

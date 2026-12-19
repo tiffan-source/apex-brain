@@ -14,24 +14,27 @@ l'application NestJS `apps/api`.
 ┌──────────────────────────────────────────────────────────────────────┐
 │ apps/api  (type:app)                                                 │
 │   contrôleurs ── schémas zod (contrat HTTP) ── gardes ── filtre      │
-│   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles)        │
+│   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles),       │
+│   puis TreeAccessGuard (@TreeAccess : le droit d'un collaborateur)   │
 │   modules métier : assemblent cas d'usage et workflow sur les ports  │
 │   handlers d'événements (@OnEvent) : ce qu'un workflow publie        │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
 └──────────────────────────────────────────────────────────────────────┘
-     │ connexion, rôles    │ cas d'usage, queries   │ workflow
+     │ connexion, accès    │ cas d'usage, queries   │ workflows
      ▼                     ▼                        ▼
 ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────────┐
 │ libs/user  auth  │  │ libs/objective   │◄─│ workflows/ai-assistant   │
-│ (type:identity)  │  │ chat  ai         │  │ (type:workflow)          │
-│ la personne,     │  │ (type:domain)    │  │ machine XState, outils,  │
-│ ses rôles, la    │  │ ne voit que l'id │  │ acteurs ; hébergé par    │
-│ connexion        │  │ du propriétaire  │  │ workflows/runtime        │
+│ akari-access     │  │ chat  ai         │  │ collaboration-invitation │
+│ tree-access      │  │ collaboration    │  │ (type:workflow)          │
+│ (type:identity)  │  │ (type:domain)    │  │ une machine XState et    │
+│ la personne, ses │  │ ne voient que    │  │ ses ports ; hébergés par │
+│ rôles, ses accès │  │ des ids          │  │ workflows/runtime        │
 └──────────────────┘  └──────────────────┘  └──────────────────────────┘
-     ▲                     ▲                        ▲ WorkflowStateStore
-     │ AuthProvider        │ ports du domaine       │
+     ▲                     ▲                        ▲ WorkflowStateStore,
+     │ AuthProvider        │ ports du domaine       │ ports des workflows
 ┌──────────────────────────────────────────────────────────────────────┐
-│ libs/supabase   libs/gemini   libs/firebase   (type:infra)           │
+│ libs/supabase   libs/gemini   libs/firebase   libs/resend            │
+│ (type:infra)                                                         │
 └──────────────────────────────────────────────────────────────────────┘
           tout dépend de libs/chore (type:kernel) : Result, CoreError, IdGenerator
 ```
@@ -43,17 +46,35 @@ l'application NestJS `apps/api`.
 | Tag | Projets | Peut dépendre de | Ne peut pas importer |
 |---|---|---|---|
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
-| `type:domain` | `objective`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
-| `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
+| `type:domain` | `objective`, `chat`, `ai`, `collaboration` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
+| `type:identity` | `user`, `auth`, `akari-access`, `tree-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
-| `type:workflow` | `ai-assistant` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
-| `type:infra` | `supabase`, `gemini`, `firebase` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
+| `type:workflow` | `ai-assistant`, `collaboration-invitation` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
+| `type:infra` | `supabase`, `gemini`, `firebase`, `resend` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
 Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du propriétaire
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
 (les droits Akari de chaque rôle) aussi.
+
+**Les librairies métier sont indépendantes**
+([ADR 0015](./adr/0015-librairies-metier-independantes.md)). Le lint leur interdit de s'importer.
+La règle va plus loin que lui : un domaine ne déclare rien non plus qui décrive un autre domaine,
+ni port, ni type, ni erreur, ni service. `collaboration` désigne son objectif et ses personnes par
+leur id, comme `chat` sa référence externe, sans rien savoir d'eux. Le test, pour un port : pour
+l'implémenter, faut-il rendre quelque chose qui appartient à un autre domaine (son titre, sa
+structure, son propriétaire) ? Si oui, ce port n'est pas à ce domaine.
+
+Ce qu'un geste doit savoir d'un autre domaine passe par l'un de ces trois chemins :
+
+- **une valeur dans son entrée**, quand l'appelant la connaît déjà (l'id du propriétaire, l'adresse
+  de la personne connectée) ;
+- **un workflow**, quand le geste enchaîne plusieurs domaines ou services : il les compose par
+  leurs ports, et déclare lui-même les ports qui ne sont à aucun d'eux (pour l'invitation : le
+  compte d'une adresse, l'e-mail) ;
+- **un mécanisme d'accès**, quand il s'agit de vérifier un droit avant le geste : une lib à part
+  (`akari-access`, `tree-access`), qui déclare ses propres ports et que l'entrée de l'API appelle.
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -70,9 +91,21 @@ domaine, rien hors du dossier `bff/` ne les lit.
   métier**, aux gestes des personnes qui utilisent Apex : un mécanisme du système qui contrôle ou
   compte ce qu'elles font (droits, quotas, journal d'usage) n'en a pas. Il expose un service et des
   ports, et rend ses refus comme des décisions, pas comme des erreurs (`libs/akari-access`).
+- **Cas d'usage ou workflow ?** Un geste est un cas d'usage tant qu'il ne dépend que du dépôt de
+  son domaine. Il devient un workflow dès qu'il lui faut un autre domaine, ou un service qui n'est à
+  aucun : il les enchaîne alors dans un ordre, avec quelque chose à défaire si une étape échoue
+  (inviter un collaborateur, envoyer un message à l'IA). Un cas d'usage à qui il faut un port vers
+  ce qui n'est pas son domaine est le signe qu'il faut un workflow
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)).
 - **Lectures BFF** : `libs/<domaine>/src/lib/bff/*.query.ts`, exportées par `src/bff.ts`
   (`@org/<domaine>/bff`). Des ports pour les clients web et mobile, sans cas d'usage ni logique
   métier, implémentés directement par l'infrastructure et exposés sous `/v2/bff` (tag `bff`).
+  Le dossier `bff/` ne tient que le port et ses types : la façon de produire le résultat (lire à plat
+  puis emboîter, par exemple `buildObjectiveTree`) appartient à l'adaptateur qui l'a choisie et vit
+  avec lui (`libs/supabase/src/lib/<domaine>/bff/`). Ce que le port promet est écrit une fois, dans
+  une **suite de contrat** (`describe<Port>Contract`, exportée par `@org/<domaine>/testing`), que
+  chaque implémentation lance : la doublure en mémoire dans ses tests unitaires, Supabase dans ses
+  tests d'intégration.
 - **Queries** : `libs/<domaine>/src/lib/queries/*.query.ts`, des ports sans logique métier (voir
   [`technical/queries.md`](./technical/queries.md)).
 - **Ports** : `protocols/*.ts` (repositories, fournisseurs). Chaque port reçoit le propriétaire
@@ -90,7 +123,58 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `FirebaseAkariUsageJournal`, `libs/firebase`) : les règles se règlent à la main dans la console,
   le journal demande un index composite déclaré dans `libs/firebase/firestore.indexes.json`
   ([ADR 0009](./adr/0009-droits-akari.md)). `AKARI_ACCESS_STORE=memory` les garde en mémoire.
-- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`.
+- **Collaboration** : `libs/collaboration`, un domaine
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)). Six de ses sept gestes sont des cas
+  d'usage (`CancelInvitation`, `ChangeCollaboratorRight`, `RemoveCollaborator`, `LeaveObjective`,
+  `AcceptInvitation`, `DeclineInvitation`), ses trois lectures des ports BFF
+  (`@org/collaboration/bff`). Un seul port, `CollaborationRepository` (les invitations et les
+  collaborations), dont les six gestes dépendent seuls. De l'objectif, elle ne connaît que l'id :
+  elle ne lit ni son arbre, ni son titre, ni son propriétaire, et répond avec ses propres erreurs
+  (`INVITATION_NOT_FOUND`, `COLLABORATOR_NOT_FOUND`). Ce qu'il faut savoir de la personne connectée
+  (son adresse) vient de l'entrée de l'API, qui le passe au cas d'usage : la collaboration n'a pas
+  de type pour une personne. Chaque chemin du repository filtre sur une personne : le
+  propriétaire, le collaborateur, ou l'adresse du compte de l'invité. Le propriétaire n'est pas
+  une colonne de ses tables : son adaptateur le retrouve par l'objectif pour filtrer, sans rien en
+  rendre.
+- **Inviter un collaborateur** : `workflows/collaboration-invitation`, un workflow
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)).
+  `InviteCollaboratorWorkflow` et sa machine enchaînent, une étape par appel : l'objectif (lu par
+  `ObjectiveRepository` : à la personne, et principal), l'adresse (ni la sienne, ni déjà invitée, ni
+  celle d'un collaborateur ; un compte la porte-t-il ?), la rédaction de l'e-mail, l'enregistrement
+  de l'invitation (`CollaborationRepository`), l'envoi, et la défaite de l'invitation quand
+  l'e-mail ne part pas. Ses ports à lui : `AccountLookup` (l'id du compte d'une adresse, s'il y en
+  a un), `InvitationEmailComposer` (l'e-mail d'invitation, rédigé) et `EmailSender` (l'envoi d'un
+  e-mail déjà rédigé). Son geste, `invite`, lance une instance, attend sa fin et rend un `Result` :
+  un refus sort avec l'erreur du domaine qui le dit (`OBJECTIVE_NOT_FOUND`, `ALREADY_INVITED`…) ou
+  avec la sienne (`NOT_A_MAIN_OBJECTIVE`), toute autre erreur est une panne. Le nom et l'adresse de la personne connectée, que l'e-mail montre, viennent de l'entrée de
+  l'API. Une instance par invitation, qui finit avec elle : son état reste en mémoire.
+- **Le droit d'un collaborateur** se vérifie à l'entrée de l'API, jamais dans un domaine : celui
+  des objectifs ne sait pas qu'un objectif se partage, celui de la collaboration ne sait pas ce
+  qu'est un arbre. C'est un mécanisme d'accès, `libs/tree-access`
+  ([ADR 0015](./adr/0015-librairies-metier-independantes.md)), comme `akari-access` : un service
+  sans `Result`, et deux ports à lui. `TreePlaces.of(personne, élément)` rend la place de la
+  personne sur l'arbre de l'élément, comme une valeur : `owner`, `write`, `read` ou `none`.
+  `rightCovers(droit, exigence)` dit ce qu'un droit couvre. Ses ports : `TreeLocator` (à qui est
+  l'arbre d'un élément ; le seul port du serveur sans filtre, puisqu'on lui demande justement à qui
+  est l'arbre ; `SupabaseTreeLocator` le lit dans les tables des objectifs) et `TreeRights` (le
+  droit qu'une personne a reçu sur un arbre ; `CollaborationTreeRights`, dans l'application, le lit
+  dans le dépôt de la collaboration). `TreeAccessGuard` (`apps/api/src/tree-access/`), garde
+  globale après celle des rôles, demande la place pour toute route qui déclare
+  `@TreeAccess(exigence, paramètre)` et traduit la réponse en HTTP :
+  - un collaborateur dont le droit suffit : la commande reçoit le propriétaire de l'arbre par
+    `@OwnerId()`, l'`ownerId` que le domaine attend déjà ;
+  - un collaborateur dont le droit ne suffit pas : `403 WRITE_RIGHT_REQUIRED` ou `403 OWNER_ONLY` ;
+  - le propriétaire, ou une personne étrangère : `@OwnerId()` rend la personne connectée, et le
+    domaine répond comme avant (`404` à l'étranger).
+
+  Une route sans `@TreeAccess` reste fermée aux collaborateurs : un oubli ne peut pas ouvrir un
+  accès. La déclaration se lit sur la route seulement, jamais sur son contrôleur.
+- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase` (dont le modèle de l'e-mail
+  d'invitation, `email-templates/collaboration-invitation`, réglé à la main dans la console et
+  relu à chaque invitation : l'adaptateur le remplit et neutralise ce que les personnes ont écrit),
+  `libs/resend` (l'envoi seul, par l'API HTTP de Resend, sans rien de la rédaction ;
+  `INVITATION_MAILER=memory` remplace les deux par une rédaction fixe et une boîte d'envoi en
+  mémoire). Ils implémentent les ports des domaines comme ceux qu'un workflow déclare lui-même.
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
   (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner
@@ -106,8 +190,11 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il ne sait ni à qui appartient
   une instance, ni ce que deviennent les faits que la machine annonce (`emit`) : seul à écouter les
   acteurs, il les remet au workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui
-  les a produits. Il ne publie rien. La lib porte aussi `ApplicationWorkflow`, la classe mère des
-  workflows : chacun y bâtit son runtime (`buildRuntime`), l'API n'en construit jamais.
+  les a produits. Il ne publie rien. Une machine peut ne jamais finir (l'assistant) ou atteindre un
+  état final (l'invitation) : l'instance a alors fini, son état stocké est effacé, elle quitte la
+  mémoire, et le geste qui l'attendait (`whenDone`) reçoit son dernier état. La lib porte aussi
+  `ApplicationWorkflow`, la classe mère des workflows : chacun y bâtit son runtime (`buildRuntime`),
+  l'API n'en construit jamais.
 - **Événements** ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) :
   - *Publier* : `libs/event-bus` ne porte que le contrat, `EventPublisher.publish(event)`, et
     l'enveloppe `BusEvent`, trois champs (`id`, `type`, `payload`). Chaque workflow déclare ses
@@ -134,7 +221,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
   workflow publie), puis NestJS retire les handlers, en dernier.
 - **Racine de composition** : `apps/api/src/adapters/production-adapters.module.ts` (ports →
   adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports ; pour un
-  workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`).
+  workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`,
+  `new InviteCollaboratorWorkflow({ … })`).
 - **Contrat HTTP** : `apps/api/src/<contexte>/*.schemas.ts` (zod) ; les mêmes schémas valident
   les requêtes, documentent l'API (OpenAPI) et vérifient les réponses dans les tests e2e.
 
@@ -142,7 +230,9 @@ domaine, rien hors du dossier `bff/` ne les lit.
 
 1. **Domaine** : écrire le cas d'usage dans `libs/<domaine>/src/lib/usecases/`, ses erreurs dans
    `errors/`, l'exporter dans `src/index.ts`. S'il lui faut un nouveau port, l'ajouter dans
-   `protocols/` avec l'`ownerId` dans sa signature.
+   `protocols/` avec l'`ownerId` dans sa signature. Un port ne rend que ce qui appartient à son
+   domaine ([ADR 0015](./adr/0015-librairies-metier-independantes.md)) : ce que le geste doit savoir
+   d'un autre arrive dans son entrée, ou fait de lui un workflow.
 2. **Test unitaire** : à côté du cas d'usage, avec les doublures de `src/lib/testing/`
    (compléter la doublure si le port change).
 3. **Adaptateur** : implémenter le port dans `libs/supabase` (filtre `user_id`, ordre stable) et
@@ -156,8 +246,26 @@ domaine, rien hors du dossier `bff/` ne les lit.
    `PATCH /v2/objectives/{id}/rename` (`PATCH` pour une modification, `POST` pour une création,
    `DELETE` pour une suppression). Statut HTTP des nouveaux codes d'erreur dans
    `apps/api/src/http/api-error.ts`.
-6. **Test e2e** : `apps/api/test/<contexte>.e2e.spec.ts`, y compris l'isolation entre deux personnes.
-7. **Contrat** : mettre à jour [`api.md`](./api.md).
+6. **Ce que la route exige sur l'arbre** : si elle vise un arbre (par un `objectiveId` ou un
+   `taskId`) et doit s'ouvrir aux collaborateurs, le déclarer et recevoir le propriétaire par
+   `@OwnerId()` à la place de `@CurrentUser()` :
+
+   ```ts
+   @Patch(':objectiveId/rename')
+   @TreeAccess('write', 'objectiveId') // 'read', 'write' ou 'owner' ; le paramètre qui porte l'id
+   async rename(@OwnerId() ownerId: string, @Param('objectiveId', …) objectiveId: string, …) {
+     return unwrap(await this.renameObjective.execute({ objectiveId, title, ownerId }));
+   }
+   ```
+
+   `read` pour voir, `write` pour créer ou changer, `owner` pour ce qui reste au propriétaire
+   (effacer, régler la collaboration) : un collaborateur y reçoit `403 OWNER_ONLY`, la commande
+   garde donc `@CurrentUser()`. Sans déclaration, la route reste fermée aux collaborateurs (`404`) :
+   c'est le bon choix tant que le geste n'a pas été pensé pour eux. Documenter le `403`
+   (`@ApiResponse`), et ajouter la route au tableau de
+   `apps/api/test/v2/tree-access.v2.e2e.spec.ts`.
+7. **Test e2e** : `apps/api/test/<contexte>.e2e.spec.ts`, y compris l'isolation entre deux personnes.
+8. **Contrat** : mettre à jour [`api.md`](./api.md), avec ce que la route exige.
 
 ## Écrire un workflow, de bout en bout
 
@@ -170,9 +278,9 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
    annonce ses faits avec `emit`, sans savoir qui écoute.
 2. **Workflow** : une classe `…Workflow extends ApplicationWorkflow<SaMachine>`.
    - Ses dépendances tiennent dans un type (`…WorkflowDependencies`) : les ports de sa machine, où
-     garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`), les options de son
-     runtime. Le constructeur de la classe mère les reçoit et les garde dans `this.deps` : la
-     classe du workflow n'a ni constructeur ni champs à elle.
+     garder l'état (`WorkflowStateStore`), où publier s'il a des événements (`EventPublisher`), les
+     options de son runtime. Le constructeur de la classe mère les reçoit et les garde dans
+     `this.deps` : la classe du workflow n'a ni constructeur ni champs à elle.
    - `buildRuntime()`, imposée par la classe mère, bâtit sa machine et rend son `WorkflowRuntime` :
      sa définition (son nom, sa machine, `isResting`, `recover`, `onAnnouncement`), son stockage,
      ses options. Le constructeur de la classe mère l'appelle : le runtime existe dès que le
@@ -181,34 +289,50 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
    - Ses gestes (`sendMessage`…) demandent leur instance à `this.runtime`
      (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`. Ils vérifient
      d'abord à qui est l'instance : le runtime ne le sait pas.
-   - Ses événements : `onAnnouncement` reçoit les faits de la machine ; le workflow en fait ses
-     événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce qu'il faut
-     pour les comprendre : la personne, l'objectif), et les publie par `EventPublisher`. Ils sont
-     déclarés dans `events/`.
+   - Deux formes de workflow. Celui dont l'instance dure (l'assistant : une par objectif, au repos
+     entre deux tours) répond aussitôt, et son état se lit ensuite. Celui dont l'instance mène un
+     geste à son terme (l'invitation : une par geste, sous une clé à elle) a une machine qui finit :
+     le geste attend sa fin par `this.runtime.whenDone(clé)` et rend son issue. Dans les deux cas,
+     le workflow n'écoute jamais l'acteur lui-même.
+   - Ses événements, s'il en a : `onAnnouncement` reçoit les faits de la machine ; le workflow en
+     fait ses événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce
+     qu'il faut pour les comprendre : la personne, l'objectif), et les publie par `EventPublisher`.
+     Ils sont déclarés dans `events/`.
 3. **Tests** : à côté du workflow, avec `InMemoryWorkflowStateStore`, un `EventPublisher` qui garde
    ce qu'il reçoit, et les doublures des domaines (voir `workflow.harness.ts`).
 4. **Composition** : un seul provider dans le module du contexte (`useFactory` →
    `new …Workflow({ … })`), qui lui doit son cycle de vie : `evictIdle()` régulièrement,
-   `shutdown()` à l'arrêt (voir `AssistantModule`). Ni machine, ni définition, ni runtime ne se
-   câblent dans l'API.
+   `shutdown()` à l'arrêt (voir `AssistantModule`). Un workflow dont les instances finissent n'a
+   rien à libérer : son module ne lui doit que `shutdown()` (voir `CollaborationModule`). Ni
+   machine, ni définition, ni runtime ne se câblent dans l'API.
 5. **Réactions** : ce que l'API fait des événements du workflow, dans des handlers `@OnEvent` qui
    confient le travail à un service (`assistant.event-handlers.ts`), jamais par un rappel dans la
    machine. Ce qu'un client doit en apprendre, un handler le décide et l'adresse au flux SSE.
 
-Deux exemples : `CounterWorkflow`, le plus petit possible
-(`workflows/runtime/src/lib/application-workflow.spec.ts`), et `SendMessageToAIWorkflow`.
+Trois exemples : `CounterWorkflow`, le plus petit possible
+(`workflows/runtime/src/lib/application-workflow.spec.ts`) ; `SendMessageToAIWorkflow`, dont une
+instance dure et publie des événements ; `InviteCollaboratorWorkflow`, dont une instance mène un
+geste à son terme.
 
 ## Les tests
 
 | Niveau | Où | Ce qu'ils remplacent | Commande |
 |---|---|---|---|
 | Unitaires | `libs/*/src/**/*.spec.ts`, `workflows/*/src/**/*.spec.ts` | toute l'infrastructure (doublures en mémoire) | `npx nx run-many -t vite:test` |
-| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore | `npx nx vite:test api` |
-| Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
+| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, Resend | `npx nx vite:test api` |
+| Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire), Resend (boîte d'envoi en mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
+
+Les tests d'intégration ne se lancent que contre le Supabase **local** : ils créent des comptes et
+des objectifs. Avant de les lancer, vérifier l'adresse visée : Nx charge `apps/api/.env`, dont le
+`SUPABASE_URL` (qui peut désigner un projet hébergé) passe avant l'`API_URL` de
+`supabase status -o env`. L'adaptateur de Resend se teste face à un faux serveur HTTP, comme le
+client de Gemini : aucun test n'envoie d'e-mail.
 
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 écriture par champ, élément absent introuvable, un même id inséré deux fois refusé comme par
 Postgres, ordre de création) : un cas d'usage qui passe ses tests unitaires se comporte de la
-même façon sur Supabase. Les tests d'intégration le vérifient. Les événements, eux, ne sont pas
+même façon sur Supabase. Les tests d'intégration le vérifient. Pour une lecture BFF, la doublure
+construit son résultat à sa façon, sans le code de l'adaptateur : c'est la suite de contrat commune
+qui garantit qu'elles rendent la même chose (`src/lib/testing/*.contract.ts`). Les événements, eux, ne sont pas
 doublés : les tests e2e passent par l'émetteur de NestJS et les vrais handlers, et attendent l'effet
 qu'ils vérifient (`vi.waitFor`), puisque la publication n'attend pas ses consommateurs.

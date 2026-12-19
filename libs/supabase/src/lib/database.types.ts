@@ -92,6 +92,67 @@ export type Database = {
           },
         ]
       }
+      objective_collaborations: {
+        Row: {
+          created_at: string
+          objective_id: string
+          right: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          objective_id: string
+          right: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          objective_id?: string
+          right?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "objective_collaborations_objective_id_fkey"
+            columns: ["objective_id"]
+            isOneToOne: false
+            referencedRelation: "objectives"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      objective_invitations: {
+        Row: {
+          created_at: string
+          email: string
+          id: string
+          objective_id: string
+          right: string
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          id: string
+          objective_id: string
+          right: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
+          objective_id?: string
+          right?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "objective_invitations_objective_id_fkey"
+            columns: ["objective_id"]
+            isOneToOne: false
+            referencedRelation: "objectives"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       objectives: {
         Row: {
           created_at: string | null
@@ -188,6 +249,33 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_objective_invitation: {
+        Args: { p_email: string; p_invitation_id: string; p_user_id: string }
+        Returns: {
+          created_at: string
+          objective_id: string
+          right: string
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "objective_collaborations"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      find_account_id_by_email: {
+        Args: { p_email: string }
+        Returns: string
+      }
+      get_accounts: {
+        Args: { p_ids: string[] }
+        Returns: {
+          email: string
+          id: string
+          user_metadata: Json
+        }[]
+      }
       get_objective_subtree: {
         Args: { p_id: string }
         Returns: {
@@ -207,6 +295,54 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      get_shared_objectives: {
+        Args: { p_user_id: string }
+        Returns: {
+          created_at: string | null
+          description: string | null
+          done: boolean
+          due_date: string | null
+          id: string
+          parent_id: string | null
+          title: string
+          user_id: string
+          why: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "objectives"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      get_shared_tasks: {
+        Args: { p_user_id: string }
+        Returns: {
+          created_at: string | null
+          description: string | null
+          done: boolean
+          due_date: string | null
+          id: string
+          importance: number
+          objective_id: string
+          title: string
+          urgency: number
+          user_id: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "tasks"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      locate_objective_tree: {
+        Args: { p_element_id: string }
+        Returns: {
+          main_objective_id: string
+          owner_id: string
+        }[]
       }
     }
     Enums: {

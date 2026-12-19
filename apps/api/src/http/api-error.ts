@@ -29,17 +29,26 @@ export const ERROR_STATUS: Readonly<Record<string, HttpStatus>> = {
   EMAIL_NOT_CONFIRMED: HttpStatus.FORBIDDEN,
   FORBIDDEN: HttpStatus.FORBIDDEN,
   AKARI_QUOTA_EXCEEDED: HttpStatus.FORBIDDEN,
+  WRITE_RIGHT_REQUIRED: HttpStatus.FORBIDDEN,
+  OWNER_ONLY: HttpStatus.FORBIDDEN,
   NOT_FOUND: HttpStatus.NOT_FOUND,
   OBJECTIVE_NOT_FOUND: HttpStatus.NOT_FOUND,
   TASK_NOT_FOUND: HttpStatus.NOT_FOUND,
   CONVERSATION_NOT_FOUND: HttpStatus.NOT_FOUND,
+  INVITATION_NOT_FOUND: HttpStatus.NOT_FOUND,
+  COLLABORATOR_NOT_FOUND: HttpStatus.NOT_FOUND,
   USER_ALREADY_EXIST: HttpStatus.CONFLICT,
   WORKFLOW_BUSY: HttpStatus.CONFLICT,
   NO_PENDING_PERMISSION: HttpStatus.CONFLICT,
+  CANNOT_INVITE_YOURSELF: HttpStatus.CONFLICT,
+  ALREADY_INVITED: HttpStatus.CONFLICT,
+  ALREADY_COLLABORATOR: HttpStatus.CONFLICT,
+  NOT_A_MAIN_OBJECTIVE: HttpStatus.CONFLICT,
   PAYLOAD_TOO_LARGE: HttpStatus.PAYLOAD_TOO_LARGE,
   TOO_MANY_REQUESTS: HttpStatus.TOO_MANY_REQUESTS,
   FAIL_TO_SAVE_OBJECTIVE: HttpStatus.INTERNAL_SERVER_ERROR,
   FAIL_TO_SAVE_TASK: HttpStatus.INTERNAL_SERVER_ERROR,
+  FAIL_TO_SEND_INVITATION: HttpStatus.INTERNAL_SERVER_ERROR,
   [UNKNOWN_ERROR]: HttpStatus.INTERNAL_SERVER_ERROR,
 };
 
@@ -74,6 +83,22 @@ export function forbidden(): DomainFailureException {
   return new DomainFailureException({
     code: 'FORBIDDEN',
     message: 'None of your roles grants access to this route',
+  });
+}
+
+/** Un collaborateur en lecture a tenté de créer ou de changer quelque chose dans l'arbre partagé. */
+export function writeRightRequired(): DomainFailureException {
+  return new DomainFailureException({
+    code: 'WRITE_RIGHT_REQUIRED',
+    message: 'Your right on this shared objective is read: this route requires the write right',
+  });
+}
+
+/** Un collaborateur, quel que soit son droit, a tenté un geste que seul le propriétaire peut faire. */
+export function ownerOnly(): DomainFailureException {
+  return new DomainFailureException({
+    code: 'OWNER_ONLY',
+    message: 'Only the owner of this shared objective can do this',
   });
 }
 

@@ -1,8 +1,8 @@
-import { buildObjectiveTree } from '../bff/build-objective-tree';
 import {
   GetObjectiveTreeInput,
   GetObjectiveTreeOutput,
   GetObjectiveTreeQuery,
+  ObjectiveTreeNode,
 } from '../bff/get-objective-tree.query';
 import { FailToSaveObjectiveError } from '../errors/fail-to-save-objective.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
@@ -211,7 +211,6 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
     this.db.deleteObjective(id);
     return true;
   }
-
 }
 
 export class InMemoryTaskRepository extends TaskRepository {
@@ -273,32 +272,40 @@ export class InMemoryTaskRepository extends TaskRepository {
   }
 }
 
-/** Comme l'adaptateur Supabase du BFF : l'arbre de la personne, `done` tel qu'il est en base. */
+/**
+ * L'arbre de la personne, `done` tel qu'il est en base. Construit ici à sa façon, de la racine vers
+ * les feuilles : seul le résultat est commun avec l'adaptateur Supabase, et la suite de contrat
+ * (`describeGetObjectiveTreeQueryContract`) le vérifie.
+ */
 export class InMemoryGetObjectiveTreeQuery extends GetObjectiveTreeQuery {
   constructor(private readonly db: InMemoryObjectiveDatabase) {
     super();
   }
 
   async execute(input: GetObjectiveTreeInput): Promise<GetObjectiveTreeOutput> {
-    return buildObjectiveTree(
-      this.db.objectivesOf(input.ownerId).map((row) => ({
-        id: row.id,
-        title: row.title,
-        description: row.description ?? '',
-        why: row.why ?? '',
-        dueDate: row.dueDate,
-        done: row.done,
-        parentId: row.parentId,
-      })),
-      this.db.tasksOf(input.ownerId).map((row) => ({
-        id: row.id,
-        title: row.title,
-        importance: row.importance,
-        urgency: row.urgency,
-        done: row.done,
-        objectiveId: row.objectiveId,
-      })),
-    );
+    const objectives = this.db.objectivesOf(input.ownerId);
+    const tasks = this.db.tasksOf(input.ownerId);
+
+    const toNode = (row: ObjectiveRow): ObjectiveTreeNode => ({
+      id: row.id,
+      title: row.title,
+      description: row.description ?? '',
+      why: row.why ?? '',
+      dueDate: row.dueDate,
+      done: row.done,
+      tasks: tasks
+        .filter((task) => task.objectiveId === row.id)
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          importance: task.importance,
+          urgency: task.urgency,
+          done: task.done,
+        })),
+      subObjectives: objectives.filter((child) => child.parentId === row.id).map(toNode),
+    });
+
+    return { objectives: objectives.filter((row) => !row.parentId).map(toNode) };
   }
 }
 

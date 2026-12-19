@@ -6,6 +6,8 @@ const minimal = {
   SUPABASE_SECRET_KEY: 'secret',
   GEMINI_API_KEY: 'gemini',
   FIREBASE_PROJECT_ID: 'apex',
+  RESEND_API_KEY: 're_test',
+  INVITATION_EMAIL_FROM: 'Apex <invitations@apex.test>',
 };
 
 describe('loadEnvironment', () => {
@@ -19,6 +21,7 @@ describe('loadEnvironment', () => {
       GEMINI_MODEL: 'gemini-3.8-flash',
       WORKFLOW_STATE_STORE: 'firestore',
       AKARI_ACCESS_STORE: 'firestore',
+      INVITATION_MAILER: 'resend',
       ASSISTANT_IDLE_TIMEOUT_MINUTES: 30,
     });
   });
@@ -72,11 +75,45 @@ describe('loadEnvironment', () => {
     );
   });
 
-  it("n'exige pas Firebase quand rien ne va dans Firestore : l'état des workflows et les droits d'Akari en mémoire", () => {
+  it("n'exige pas Firebase quand rien ne va dans Firestore : l'état des workflows, les droits d'Akari et les e-mails d'invitation en mémoire", () => {
+    const { FIREBASE_PROJECT_ID: _unused, ...withoutFirebase } = minimal;
+    const inMemory = {
+      WORKFLOW_STATE_STORE: 'memory',
+      AKARI_ACCESS_STORE: 'memory',
+      INVITATION_MAILER: 'memory',
+    } as const;
+
+    expect(loadEnvironment({ ...withoutFirebase, ...inMemory })).toMatchObject(inMemory);
+  });
+
+  it("exige le projet Firebase quand les e-mails d'invitation partent par Resend : leur modèle est dans Firestore", () => {
     const { FIREBASE_PROJECT_ID: _unused, ...withoutFirebase } = minimal;
 
-    expect(
+    expect(() =>
       loadEnvironment({ ...withoutFirebase, WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' }),
-    ).toMatchObject({ WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' });
+    ).toThrow(/FIREBASE_PROJECT_ID : requis quand INVITATION_MAILER=resend/);
+  });
+
+  it("exige la clé et l'expéditeur quand les e-mails d'invitation partent par Resend", () => {
+    const { RESEND_API_KEY: _key, INVITATION_EMAIL_FROM: _from, ...withoutMailer } = minimal;
+
+    try {
+      loadEnvironment(withoutMailer);
+      expect.unreachable('la configuration aurait dû être refusée');
+    } catch (error) {
+      expect(error).toBeInstanceOf(InvalidEnvironmentError);
+      const message = (error as Error).message;
+      expect(message).toMatch(/RESEND_API_KEY : requis quand INVITATION_MAILER=resend/);
+      expect(message).toMatch(/INVITATION_EMAIL_FROM : requis quand INVITATION_MAILER=resend/);
+    }
+
+  });
+
+  it("n'exige rien de Resend quand les e-mails d'invitation restent en mémoire", () => {
+    const { RESEND_API_KEY: _key, INVITATION_EMAIL_FROM: _from, ...withoutMailer } = minimal;
+
+    expect(loadEnvironment({ ...withoutMailer, INVITATION_MAILER: 'memory' })).toMatchObject({
+      INVITATION_MAILER: 'memory',
+    });
   });
 });

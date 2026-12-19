@@ -13,6 +13,7 @@ import {
   SetObjectiveDeadlineUsecase,
 } from '@org/objective';
 import { CurrentUser } from '../../auth/auth.decorators';
+import { OwnerId, TreeAccess } from '../../tree-access/tree-access.decorators';
 import { openApiErrorSchema, openApiSchema } from '../../http/openapi';
 import { unwrap } from '../../http/result';
 import type { AddSubObjectiveBody, AddTaskBody, CreateObjectiveBody } from '../objectives.schemas';
@@ -33,12 +34,20 @@ import {
 
 const objectiveNotFound = { status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() };
 const invalidBody = { status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() };
+const writeRightRequired = { status: 403, description: 'WRITE_RIGHT_REQUIRED', schema: openApiErrorSchema() };
+const ownerOnly = { status: 403, description: 'OWNER_ONLY', schema: openApiErrorSchema() };
 const objectiveResponse = (status: number) => ({
   status,
   schema: openApiSchema(objectiveCommandResponseSchema),
 });
 
-/** Les commandes sur un objectif ou une étape : un geste nommé chacune, l'entité modifiée en retour. */
+/**
+ * Les commandes sur un objectif ou une étape : un geste nommé chacune, l'entité modifiée en retour.
+ *
+ * Chaque route qui vise un arbre déclare ce qu'elle exige (`@TreeAccess`) : créer et changer
+ * demandent l'écriture, et la commande reçoit `@OwnerId()`, le propriétaire de l'arbre quand c'est un
+ * collaborateur qui agit ; effacer reste au propriétaire (docs/adr/0012-collaboration-sur-un-objectif.md).
+ */
 @ApiTags('objectives')
 @ApiBearerAuth()
 @Controller({ path: 'objectives', version: '2' })
@@ -73,33 +82,33 @@ export class ObjectivesV2Controller {
     operationId: 'addSubObjective',
     summary: 'Ajouter une étape sous un objectif ou une étape',
   })
+  @TreeAccess('write', 'objectiveId')
   @ApiResponse(objectiveResponse(201))
+  @ApiResponse(writeRightRequired)
   @ApiResponse(objectiveNotFound)
   async addSubObjectiveTo(
-    @CurrentUser() user: AuthenticatedUserOutput,
+    @OwnerId() ownerId: string,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
     @Body({ schema: addSubObjectiveSchema }) body: AddSubObjectiveBody,
   ) {
     return unwrap(
-      await this.addSubObjective.execute({
-        parentObjectiveId: objectiveId,
-        title: body.title,
-        ownerId: user.id,
-      }),
+      await this.addSubObjective.execute({ parentObjectiveId: objectiveId, title: body.title, ownerId }),
     );
   }
 
   @Post(':objectiveId/tasks')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ operationId: 'addTaskToObjective', summary: 'Ajouter un pas à un objectif ou à une étape' })
+  @TreeAccess('write', 'objectiveId')
   @ApiResponse({ status: 201, schema: openApiSchema(taskCommandResponseSchema) })
+  @ApiResponse(writeRightRequired)
   @ApiResponse(objectiveNotFound)
   async addTask(
-    @CurrentUser() user: AuthenticatedUserOutput,
+    @OwnerId() ownerId: string,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
     @Body({ schema: addTaskSchema }) body: AddTaskBody,
   ) {
-    return unwrap(await this.addTaskToObjective.execute({ objectiveId, ...body, ownerId: user.id }));
+    return unwrap(await this.addTaskToObjective.execute({ objectiveId, ...body, ownerId }));
   }
 
   @Patch(':objectiveId/rename')
@@ -107,14 +116,16 @@ export class ObjectivesV2Controller {
     operationId: 'renameObjective',
     summary: 'Donner un nouveau titre à un objectif ou à une étape',
   })
+  @TreeAccess('write', 'objectiveId')
   @ApiResponse(objectiveResponse(200))
+  @ApiResponse(writeRightRequired)
   @ApiResponse(objectiveNotFound)
   async rename(
-    @CurrentUser() user: AuthenticatedUserOutput,
+    @OwnerId() ownerId: string,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
     @Body({ schema: renameSchema }) body: RenameBody,
   ) {
-    return unwrap(await this.renameObjective.execute({ objectiveId, title: body.title, ownerId: user.id }));
+    return unwrap(await this.renameObjective.execute({ objectiveId, title: body.title, ownerId }));
   }
 
   @Patch(':objectiveId/clarify')
@@ -123,15 +134,17 @@ export class ObjectivesV2Controller {
     summary: "Préciser ce qu'est un objectif (ou une étape) et pourquoi on le poursuit",
     description: 'Au moins `description` ou `why`. Un champ absent reste inchangé ; `""` le vide.',
   })
+  @TreeAccess('write', 'objectiveId')
   @ApiResponse(objectiveResponse(200))
   @ApiResponse(invalidBody)
+  @ApiResponse(writeRightRequired)
   @ApiResponse(objectiveNotFound)
   async clarify(
-    @CurrentUser() user: AuthenticatedUserOutput,
+    @OwnerId() ownerId: string,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
     @Body({ schema: clarifyObjectiveSchema }) body: ClarifyObjectiveBody,
   ) {
-    return unwrap(await this.clarifyObjective.execute({ objectiveId, ...body, ownerId: user.id }));
+    return unwrap(await this.clarifyObjective.execute({ objectiveId, ...body, ownerId }));
   }
 
   @Patch(':objectiveId/set-deadline')
@@ -139,17 +152,17 @@ export class ObjectivesV2Controller {
     operationId: 'setObjectiveDeadline',
     summary: "Fixer l'échéance d'un objectif ou d'une étape",
   })
+  @TreeAccess('write', 'objectiveId')
   @ApiResponse(objectiveResponse(200))
   @ApiResponse(invalidBody)
+  @ApiResponse(writeRightRequired)
   @ApiResponse(objectiveNotFound)
   async setDeadline(
-    @CurrentUser() user: AuthenticatedUserOutput,
+    @OwnerId() ownerId: string,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
     @Body({ schema: setObjectiveDeadlineSchema }) body: SetObjectiveDeadlineBody,
   ) {
-    return unwrap(
-      await this.setObjectiveDeadline.execute({ objectiveId, dueDate: body.dueDate, ownerId: user.id }),
-    );
+    return unwrap(await this.setObjectiveDeadline.execute({ objectiveId, dueDate: body.dueDate, ownerId }));
   }
 
   @Patch(':objectiveId/remove-deadline')
@@ -157,26 +170,31 @@ export class ObjectivesV2Controller {
     operationId: 'removeObjectiveDeadline',
     summary: "Retirer l'échéance d'un objectif ou d'une étape",
   })
+  @TreeAccess('write', 'objectiveId')
   @ApiResponse(objectiveResponse(200))
+  @ApiResponse(writeRightRequired)
   @ApiResponse(objectiveNotFound)
   async removeDeadline(
-    @CurrentUser() user: AuthenticatedUserOutput,
+    @OwnerId() ownerId: string,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
   ) {
-    return unwrap(await this.removeObjectiveDeadline.execute({ objectiveId, ownerId: user.id }));
+    return unwrap(await this.removeObjectiveDeadline.execute({ objectiveId, ownerId }));
   }
 
   /**
-   * Un objectif ou une étape, avec tout ce qui en dépend. La base emporte étapes, pas, conversation
-   * et messages ; l'état de l'assistant, qui vit hors de la base, part ensuite.
+   * Un objectif ou une étape, avec tout ce qui en dépend. La base emporte étapes, pas, conversation,
+   * messages, invitations et collaborations ; l'état de l'assistant, qui vit hors de la base, part
+   * ensuite. Le propriétaire seul : la commande reçoit toujours la personne connectée.
    */
   @Delete(':objectiveId')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @TreeAccess('owner', 'objectiveId')
   @ApiOperation({
     operationId: 'deleteObjective',
     summary: 'Supprimer un objectif ou une étape, avec tout ce qui en dépend',
   })
   @ApiResponse({ status: 204, description: 'Supprimé, avec tout ce qui en dépend' })
+  @ApiResponse(ownerOnly)
   @ApiResponse(objectiveNotFound)
   async remove(
     @CurrentUser() user: AuthenticatedUserOutput,

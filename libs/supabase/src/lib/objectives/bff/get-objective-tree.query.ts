@@ -1,10 +1,6 @@
-import {
-  buildObjectiveTree,
-  GetObjectiveTreeInput,
-  GetObjectiveTreeOutput,
-  GetObjectiveTreeQuery,
-} from '@org/objective/bff';
+import { GetObjectiveTreeInput, GetObjectiveTreeOutput, GetObjectiveTreeQuery } from '@org/objective/bff';
 import { SupabaseClientDataAccess } from '../../supabase-client';
+import { buildObjectiveTree } from './build-objective-tree';
 
 /**
  * BFF : l'arbre de tous les objectifs de la personne, lu en deux requêtes filtrées par propriétaire

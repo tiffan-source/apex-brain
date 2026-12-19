@@ -1,0 +1,423 @@
+import {
+  GetInvitationsInput,
+  GetInvitationsOutput,
+  GetInvitationsQuery,
+  ReceivedInvitation,
+} from '../bff/get-invitations.query';
+import {
+  GetParticipantsInput,
+  GetParticipantsOutput,
+  GetParticipantsQuery,
+  ParticipantCollaborator,
+} from '../bff/get-participants.query';
+import {
+  GetSharedObjectiveTreeInput,
+  GetSharedObjectiveTreeOutput,
+  GetSharedObjectiveTreeQuery,
+  SharedObjective,
+  SharedObjectiveTreeNode,
+} from '../bff/get-shared-objective-tree.query';
+import { AlreadyInvitedError } from '../errors/already-invited.error';
+import { Collaboration } from '../models/collaboration';
+import { normalizeEmail } from '../utils/email-address';
+import { Invitation } from '../models/invitation';
+import { CollaborationRight } from '../models/right';
+import { CollaborationRepository, Invitee, NewInvitation } from '../protocols/collaboration.repository';
+
+/** Un objectif ou une étape, tel que la base le tient : ce que la collaboration en lit. */
+export type TreeObjectiveRow = {
+  id: string;
+  ownerId: string;
+  title: string;
+  description: string | null;
+  why: string | null;
+  dueDate: Date | null;
+  done: boolean;
+  parentId: string | null;
+  createdAt: number;
+};
+
+/** Un pas, tel que la base le tient : ce que la collaboration en lit. */
+export type TreeTaskRow = {
+  id: string;
+  title: string;
+  importance: number;
+  urgency: number;
+  done: boolean;
+  objectiveId: string;
+  createdAt: number;
+};
+
+/**
+ * Les tables des objectifs et des pas. Deux bibliothèques les lisent, chacune par son adaptateur :
+ * dans l'application de test, ce sont celles de la doublure du domaine objectif, que cette
+ * bibliothèque n'importe pas.
+ */
+export type ObjectiveTables = {
+  readonly objectives: ReadonlyMap<string, TreeObjectiveRow>;
+  readonly tasks: ReadonlyMap<string, TreeTaskRow>;
+};
+
+/** Un compte, tel que le fournisseur d'identité le tient. */
+export type AccountRow = {
+  id: string;
+  email: string;
+  displayName?: string;
+};
+
+/** Les comptes : dans l'application de test, ceux de la doublure du fournisseur d'identité. */
+export type AccountsTable = ReadonlyMap<string, AccountRow>;
+
+const byCreation = (a: { createdAt: number; id: string }, b: { createdAt: number; id: string }) =>
+  a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+
+/**
+ * Les invitations et les collaborations en mémoire, avec les règles de la base : une invitation
+ * par objectif et par adresse, une collaboration par objectif et par personne, la cascade à
+ * l'effacement d'un objectif.
+ */
+export class InMemoryCollaborationDatabase {
+  readonly invitations = new Map<string, Invitation>();
+  private readonly collaborations: Collaboration[] = [];
+
+  private clock = Date.UTC(2026, 11, 1, 9, 0, 0);
+
+  constructor(readonly tables: ObjectiveTables) {}
+
+  /** Une horloge qui avance d'une seconde à chaque écriture : l'ordre est stable. */
+  now(): Date {
+    this.clock += 1000;
+    return new Date(this.clock);
+  }
+
+  /** Les invitations en attente d'un objectif, par date. */
+  invitationsOf(objectiveId: string): Invitation[] {
+    return this.allInvitations().filter((row) => row.objectiveId === objectiveId);
+  }
+
+  /** Toutes les invitations en attente, par date. */
+  allInvitations(): Invitation[] {
+    return [...this.invitations.values()].sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+    );
+  }
+
+  /** Les collaborations d'un objectif, par date d'acceptation. */
+  collaborationsOf(objectiveId: string): Collaboration[] {
+    return this.allCollaborations().filter((row) => row.objectiveId === objectiveId);
+  }
+
+  /** Toutes les collaborations, par date d'acceptation. */
+  allCollaborations(): Collaboration[] {
+    return [...this.collaborations].sort(
+      (a, b) =>
+        a.createdAt.getTime() - b.createdAt.getTime() || a.collaboratorId.localeCompare(b.collaboratorId),
+    );
+  }
+
+  findCollaboration(objectiveId: string, collaboratorId: string): Collaboration | undefined {
+    return this.collaborations.find(
+      (row) => row.objectiveId === objectiveId && row.collaboratorId === collaboratorId,
+    );
+  }
+
+  /** Une seule collaboration par objectif et par personne : la nouvelle remplace l'ancienne. */
+  putCollaboration(collaboration: Collaboration): void {
+    this.removeCollaboration(collaboration.objectiveId, collaboration.collaboratorId);
+    this.collaborations.push(collaboration);
+  }
+
+  removeCollaboration(objectiveId: string, collaboratorId: string): boolean {
+    const index = this.collaborations.findIndex(
+      (row) => row.objectiveId === objectiveId && row.collaboratorId === collaboratorId,
+    );
+    if (index === -1) return false;
+
+    this.collaborations.splice(index, 1);
+    return true;
+  }
+
+  /** Comme `ON DELETE CASCADE` : les invitations et les collaborations d'un objectif effacé le suivent. */
+  deleteObjective(objectiveId: string): void {
+    for (const invitation of this.invitationsOf(objectiveId)) this.invitations.delete(invitation.id);
+    for (const collaboration of this.collaborationsOf(objectiveId)) {
+      this.removeCollaboration(objectiveId, collaboration.collaboratorId);
+    }
+  }
+
+  /** L'objectif, s'il est à cette personne : le filtre des chemins du propriétaire. */
+  ownedObjective(objectiveId: string, ownerId: string): TreeObjectiveRow | undefined {
+    const objective = this.tables.objectives.get(objectiveId);
+    return objective?.ownerId === ownerId ? objective : undefined;
+  }
+}
+
+/** Ce qu'une lecture rend n'est pas la ligne en base : la changer ne change pas la base. */
+function copyOf(collaboration: Collaboration): Collaboration {
+  return new Collaboration(
+    collaboration.objectiveId,
+    collaboration.collaboratorId,
+    collaboration.right,
+    collaboration.createdAt,
+  );
+}
+
+/** Comme l'adaptateur Supabase : chaque chemin filtre sur une personne. */
+export class InMemoryCollaborationRepository extends CollaborationRepository {
+  constructor(private readonly db: InMemoryCollaborationDatabase) {
+    super();
+  }
+
+  async insertInvitation(invitation: NewInvitation, ownerId: string): Promise<Invitation | null> {
+    const objective = this.db.ownedObjective(invitation.objectiveId, ownerId);
+    if (!objective) return null;
+
+    // Comme les contraintes de la base : un objectif principal, une adresse en minuscules, un id libre.
+    if (objective.parentId) {
+      throw new Error(`Objective ${objective.id} is a stage: an invitation targets a main objective`);
+    }
+    if (invitation.email !== normalizeEmail(invitation.email)) {
+      throw new Error(`Invitation e-mail "${invitation.email}" is not normalized`);
+    }
+    if (this.db.invitations.has(invitation.id)) {
+      throw new Error(`Invitation ${invitation.id} already exists`);
+    }
+    if (this.db.invitationsOf(invitation.objectiveId).some((row) => row.email === invitation.email)) {
+      throw new AlreadyInvitedError(invitation.objectiveId);
+    }
+
+    const saved = new Invitation(
+      invitation.id,
+      invitation.objectiveId,
+      invitation.email,
+      invitation.right,
+      this.db.now(),
+    );
+    this.db.invitations.set(saved.id, saved);
+    return saved;
+  }
+
+  async findInvitationByEmail(
+    objectiveId: string,
+    email: string,
+    ownerId: string,
+  ): Promise<Invitation | null> {
+    if (!this.db.ownedObjective(objectiveId, ownerId)) return null;
+
+    return this.db.invitationsOf(objectiveId).find((row) => row.isSentTo(email)) ?? null;
+  }
+
+  async deleteInvitation(invitationId: string, objectiveId: string, ownerId: string): Promise<boolean> {
+    if (!this.db.ownedObjective(objectiveId, ownerId)) return false;
+    if (this.db.invitations.get(invitationId)?.objectiveId !== objectiveId) return false;
+
+    return this.db.invitations.delete(invitationId);
+  }
+
+  async updateRight(
+    objectiveId: string,
+    collaboratorId: string,
+    right: CollaborationRight,
+    ownerId: string,
+  ): Promise<Collaboration | null> {
+    if (!this.db.ownedObjective(objectiveId, ownerId)) return null;
+
+    const collaboration = this.db.findCollaboration(objectiveId, collaboratorId);
+    if (!collaboration) return null;
+
+    collaboration.changeRight(right);
+    return copyOf(collaboration);
+  }
+
+  async deleteCollaboration(objectiveId: string, collaboratorId: string, ownerId: string): Promise<boolean> {
+    if (!this.db.ownedObjective(objectiveId, ownerId)) return false;
+
+    return this.db.removeCollaboration(objectiveId, collaboratorId);
+  }
+
+  async acceptInvitation(invitationId: string, invitee: Invitee): Promise<Collaboration | null> {
+    const invitation = this.db.invitations.get(invitationId);
+    if (!invitation?.isSentTo(invitee.email)) return null;
+
+    this.db.invitations.delete(invitationId);
+    // Comme `on conflict do update` en base : une personne déjà collaboratrice garde sa date d'entrée
+    // et prend le droit proposé.
+    const existing = this.db.findCollaboration(invitation.objectiveId, invitee.id);
+    const collaboration = invitation.accept(invitee.id, existing?.createdAt ?? this.db.now());
+    this.db.putCollaboration(collaboration);
+    return copyOf(collaboration);
+  }
+
+  async deleteInvitationSentTo(invitationId: string, email: string): Promise<boolean> {
+    if (!this.db.invitations.get(invitationId)?.isSentTo(email)) return false;
+
+    return this.db.invitations.delete(invitationId);
+  }
+
+  async findCollaboration(objectiveId: string, collaboratorId: string): Promise<Collaboration | null> {
+    const collaboration = this.db.findCollaboration(objectiveId, collaboratorId);
+    return collaboration ? copyOf(collaboration) : null;
+  }
+
+  async deleteOwnCollaboration(objectiveId: string, collaboratorId: string): Promise<boolean> {
+    return this.db.removeCollaboration(objectiveId, collaboratorId);
+  }
+}
+
+/** Ce que les lectures BFF montrent d'un compte : son nom affiché, ou son adresse s'il n'en a pas. */
+function shownAccount(accounts: AccountsTable, id: string): { id: string; name: string; email: string } | null {
+  // Les comptes ne sont pas forcément rangés par id (la doublure du fournisseur d'identité les range par adresse).
+  const account = [...accounts.values()].find((row) => row.id === id);
+  return account ? { id: account.id, name: account.displayName ?? account.email, email: account.email } : null;
+}
+
+/**
+ * Seuls les arbres où la personne est collaboratrice, `done` tel qu'il est en base. Construits ici à
+ * leur façon, de la racine vers les feuilles : seul le résultat est commun avec l'adaptateur
+ * Supabase, et la suite de contrat (`describeGetSharedObjectiveTreeQueryContract`) le vérifie.
+ */
+export class InMemoryGetSharedObjectiveTreeQuery extends GetSharedObjectiveTreeQuery {
+  constructor(
+    private readonly db: InMemoryCollaborationDatabase,
+    private readonly accounts: AccountsTable,
+  ) {
+    super();
+  }
+
+  async execute(input: GetSharedObjectiveTreeInput): Promise<GetSharedObjectiveTreeOutput> {
+    const objectives = [...this.db.tables.objectives.values()].sort(byCreation);
+    const tasks = [...this.db.tables.tasks.values()].sort(byCreation);
+    const collaborations = this.db
+      .allCollaborations()
+      .filter((collaboration) => collaboration.collaboratorId === input.collaboratorId);
+
+    const toNode = (row: TreeObjectiveRow): SharedObjectiveTreeNode => ({
+      id: row.id,
+      title: row.title,
+      description: row.description ?? '',
+      why: row.why ?? '',
+      dueDate: row.dueDate,
+      done: row.done,
+      tasks: tasks
+        .filter((task) => task.objectiveId === row.id)
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          importance: task.importance,
+          urgency: task.urgency,
+          done: task.done,
+        })),
+      subObjectives: objectives.filter((child) => child.parentId === row.id).map(toNode),
+    });
+
+    const shared: SharedObjective[] = [];
+    for (const main of objectives) {
+      if (main.parentId) continue;
+
+      const collaboration = collaborations.find((row) => row.objectiveId === main.id);
+      const owner = collaboration && shownAccount(this.accounts, main.ownerId);
+      if (collaboration && owner) {
+        shared.push({
+          ...toNode(main),
+          right: collaboration.right,
+          owner: { name: owner.name, email: owner.email },
+        });
+      }
+    }
+
+    return { objectives: shared };
+  }
+}
+
+/** Comme l'adaptateur Supabase du BFF : filtré sur le propriétaire, les invitations pour lui seul. */
+export class InMemoryGetParticipantsQuery extends GetParticipantsQuery {
+  constructor(
+    private readonly db: InMemoryCollaborationDatabase,
+    private readonly accounts: AccountsTable,
+  ) {
+    super();
+  }
+
+  async execute(input: GetParticipantsInput): Promise<GetParticipantsOutput | null> {
+    const objective = this.db.ownedObjective(input.objectiveId, input.ownerId);
+    if (!objective || objective.parentId) return null;
+
+    const owner = shownAccount(this.accounts, input.ownerId);
+    if (!owner) return null;
+
+    const collaborators: ParticipantCollaborator[] = [];
+    for (const collaboration of this.db.collaborationsOf(objective.id)) {
+      const person = shownAccount(this.accounts, collaboration.collaboratorId);
+      if (person) {
+        collaborators.push({
+          id: person.id,
+          name: person.name,
+          email: person.email,
+          right: collaboration.right,
+        });
+      }
+    }
+
+    return {
+      owner: { id: owner.id, name: owner.name, email: owner.email },
+      collaborators,
+      pendingInvitations:
+        input.readerId === input.ownerId
+          ? this.db
+              .invitationsOf(objective.id)
+              .map(({ id, email, right, createdAt }) => ({ id, email, right, createdAt }))
+          : [],
+    };
+  }
+}
+
+/** Comme l'adaptateur Supabase du BFF : filtré sur l'adresse du compte de la personne. */
+export class InMemoryGetInvitationsQuery extends GetInvitationsQuery {
+  constructor(
+    private readonly db: InMemoryCollaborationDatabase,
+    private readonly accounts: AccountsTable,
+  ) {
+    super();
+  }
+
+  async execute(input: GetInvitationsInput): Promise<GetInvitationsOutput> {
+    const email = normalizeEmail(input.inviteeEmail);
+    const invitations: ReceivedInvitation[] = [];
+    for (const invitation of this.db.allInvitations()) {
+      if (invitation.email !== email) continue;
+
+      const objective = this.db.tables.objectives.get(invitation.objectiveId);
+      const owner = objective && shownAccount(this.accounts, objective.ownerId);
+      if (owner) {
+        invitations.push({
+          id: invitation.id,
+          objectiveTitle: objective.title,
+          right: invitation.right,
+          invitedBy: { name: owner.name, email: owner.email },
+          createdAt: invitation.createdAt,
+        });
+      }
+    }
+
+    return { invitations };
+  }
+}
+
+/**
+ * Tout le nécessaire pour un test : la base de la collaboration et les adaptateurs qui la
+ * partagent. Les tables des objectifs et les comptes sont ceux qu'on lui donne.
+ */
+export function createInMemoryCollaborationInfrastructure(sources: {
+  tables: ObjectiveTables;
+  accounts: AccountsTable;
+}) {
+  const db = new InMemoryCollaborationDatabase(sources.tables);
+
+  return {
+    db,
+    repository: new InMemoryCollaborationRepository(db),
+    getSharedObjectiveTreeQuery: new InMemoryGetSharedObjectiveTreeQuery(db, sources.accounts),
+    getParticipantsQuery: new InMemoryGetParticipantsQuery(db, sources.accounts),
+    getInvitationsQuery: new InMemoryGetInvitationsQuery(db, sources.accounts),
+  };
+}

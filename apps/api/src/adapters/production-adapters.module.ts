@@ -12,31 +12,53 @@ import {
 import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
+import { CollaborationRepository } from '@org/collaboration';
+import {
+  AccountLookup,
+  EmailSender,
+  InMemoryEmailSender,
+  InMemoryInvitationEmailComposer,
+  InvitationEmailComposer,
+} from '@org/collaboration-invitation';
+import {
+  GetInvitationsQuery,
+  GetParticipantsQuery,
+  GetSharedObjectiveTreeQuery,
+} from '@org/collaboration/bff';
 import {
   FirebaseAkariRuleSource,
   FirebaseAkariUsageJournal,
   FirebaseClientDataAccess,
+  FirebaseInvitationEmailComposer,
   FirebaseWorkflowStateStore,
 } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
+import { ResendEmailSender } from '@org/resend';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
   SupabaseClientDataAccess,
+  SupabaseCollaborationRepository,
   SupabaseGetAllMessagesQuery,
+  SupabaseGetInvitationsQuery,
   SupabaseGetObjectiveTreeQuery,
+  SupabaseGetParticipantsQuery,
+  SupabaseGetSharedObjectiveTreeQuery,
+  SupabaseAccountLookup,
   SupabaseObjectiveRepository,
   SupabaseTaskRepository,
+  SupabaseTreeLocator,
 } from '@org/supabase';
+import { TreeLocator } from '@org/tree-access';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
 import { PORTS } from './ports';
 
 @Module({})
 export class ProductionAdaptersModule {
-  /** Les ports branchés sur Supabase, Gemini et Firestore, d'après la configuration. */
+  /** Les ports branchés sur Supabase, Gemini, Firestore et Resend, d'après la configuration. */
   static register(environment: Environment): DynamicModule {
     const supabase: Provider = {
       provide: SupabaseClientDataAccess,
@@ -67,6 +89,7 @@ export class ProductionAdaptersModule {
         databaseId: environment.FIREBASE_DATABASE_ID,
       }));
     const akariInMemory = environment.AKARI_ACCESS_STORE === 'memory';
+    const invitationsInMemory = environment.INVITATION_MAILER === 'memory';
 
     return {
       module: ProductionAdaptersModule,
@@ -77,6 +100,39 @@ export class ProductionAdaptersModule {
         fromSupabase(ObjectiveRepository, (client) => new SupabaseObjectiveRepository(client)),
         fromSupabase(TaskRepository, (client) => new SupabaseTaskRepository(client)),
         fromSupabase(GetObjectiveTreeQuery, (client) => new SupabaseGetObjectiveTreeQuery(client)),
+        // La collaboration (docs/adr/0012-collaboration-sur-un-objectif.md) : ses données, dans Supabase.
+        fromSupabase(CollaborationRepository, (client) => new SupabaseCollaborationRepository(client)),
+        fromSupabase(
+          GetSharedObjectiveTreeQuery,
+          (client) => new SupabaseGetSharedObjectiveTreeQuery(client),
+        ),
+        fromSupabase(GetParticipantsQuery, (client) => new SupabaseGetParticipantsQuery(client)),
+        fromSupabase(GetInvitationsQuery, (client) => new SupabaseGetInvitationsQuery(client)),
+        // La place d'une personne sur un arbre (libs/tree-access) : à qui est l'arbre, lu dans les tables
+        // des objectifs. Le droit qu'elle y a reçu se lit dans le dépôt de la collaboration (`TreeAccessModule`).
+        fromSupabase(TreeLocator, (client) => new SupabaseTreeLocator(client)),
+        // Les ports du workflow d'invitation. Le compte d'une adresse, dans Supabase. L'e-mail : rédigé
+        // d'après son modèle dans Firestore et envoyé tel quel par Resend, ou une rédaction fixe et une
+        // boîte d'envoi en mémoire pour le développement (rien ne part). La configuration a vérifié au
+        // démarrage que l'envoi réel a tout ce qu'il lui faut.
+        fromSupabase(AccountLookup, (client) => new SupabaseAccountLookup(client)),
+        {
+          provide: InvitationEmailComposer,
+          useFactory: () =>
+            invitationsInMemory
+              ? new InMemoryInvitationEmailComposer()
+              : new FirebaseInvitationEmailComposer(firebase()),
+        },
+        {
+          provide: EmailSender,
+          useFactory: () =>
+            invitationsInMemory
+              ? new InMemoryEmailSender()
+              : new ResendEmailSender({
+                  apiKey: environment.RESEND_API_KEY as string,
+                  from: environment.INVITATION_EMAIL_FROM as string,
+                }),
+        },
         fromSupabase(AuthProvider, (client) => new SupabaseAuthServices(client)),
         fromSupabase(GetConversationsQuery, (client) => new SupabaseGetAllMessagesQuery(client)),
         fromSupabase(AddMessageCommand, (client) => new SupabaseAddMessageCommand(client)),

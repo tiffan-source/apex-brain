@@ -1,4 +1,4 @@
-import { GetObjectiveTreeOutput, ObjectiveTreeNode, ObjectiveTreeTask } from './get-objective-tree.query';
+import { GetObjectiveTreeOutput, ObjectiveTreeNode, ObjectiveTreeTask } from '@org/objective/bff';
 
 /** Un objectif ou une étape, à plat, tel qu'un adaptateur le lit. */
 export type FlatTreeObjective = Omit<ObjectiveTreeNode, 'tasks' | 'subObjectives'> & {
@@ -11,6 +11,10 @@ export type FlatTreeTask = ObjectiveTreeTask & { objectiveId: string };
 /**
  * Emboîter des lignes à plat (déjà triées) en arbre : chaque pas sous qui le porte, chaque étape
  * sous son parent. Une ligne dont le parent est absent de la lecture est ignorée.
+ *
+ * Un outil de cet adaptateur, qui lit à plat : pas une partie du port, que d'autres implémentations
+ * remplissent à leur façon. Ce que la lecture promet est vérifié par la suite de contrat
+ * (`describeGetObjectiveTreeQueryContract`, `@org/objective/testing`).
  */
 export function buildObjectiveTree(
   objectives: readonly FlatTreeObjective[],

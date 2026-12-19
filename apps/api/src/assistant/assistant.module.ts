@@ -1,5 +1,5 @@
 import type { OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
-import { Inject, Logger, Module } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
 import { InteractiveAIProvider } from '@org/ai';
 import { AkariAccess, AkariRuleSource, AkariUsageJournal, Clock } from '@org/akari-access';
 import type { WorkflowContext } from '@org/ai-assistant';
@@ -20,10 +20,10 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
 import { EventPublisher } from '@org/event-bus';
 import { ObjectiveInternalService, ObjectiveRepository, TaskRepository } from '@org/objective';
-import type { WorkflowLogger } from '@org/workflow-runtime';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
 import { APP_ENVIRONMENT } from '../config/environment';
+import { nestWorkflowLogger } from '../workflows/nest-workflow-logger';
 import { AkariQuotaGuard } from './akari-quota.guard';
 import { AssistantEventStream } from './assistant-event-stream';
 import { AssistantController } from './assistant.controller';
@@ -32,16 +32,8 @@ import { AssistantEventHandlers } from './assistant.event-handlers';
 /** Toutes les minutes, les workflows au repos depuis trop longtemps quittent la mémoire. */
 const EVICTION_INTERVAL_MS = 60_000;
 
-const nestLogger = new Logger('Assistant');
-
 /** Les journaux du workflow, dans ceux de Nest. */
-const assistantLogger: WorkflowLogger = {
-  error: (message, error) =>
-    error === undefined
-      ? nestLogger.error(message)
-      : nestLogger.error(message, error instanceof Error ? error.stack : String(error)),
-  warn: (message) => nestLogger.warn(message),
-};
+const assistantLogger = nestWorkflowLogger('Assistant');
 
 /**
  * L'assistant : son workflow, construit avec ses dépendances. La machine, sa définition et son runtime, le

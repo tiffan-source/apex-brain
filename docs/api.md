@@ -13,15 +13,18 @@ générer un client typé). Ce document-ci en donne la vue d'ensemble et les rè
   `/v2/auth/register`, `/v2/auth/login`, `/v2/auth/refresh` et `/health`.
 - **Rôles** : une personne a des rôles (`standard`, `premium`, `admin`) ; tout nouveau compte
   reçoit `standard`, et un compte sans rôle n'a accès à rien. Une route réservée répond
-  `403 FORBIDDEN` à une personne connectée dont aucun rôle ne l'ouvre ; seul l'envoi d'un message à
-  Akari l'est pour l'instant ([ADR 0008](./adr/0008-roles.md)).
+  `403 FORBIDDEN` à une personne connectée dont aucun rôle ne l'ouvre. Deux le sont : l'envoi d'un
+  message à Akari (les trois rôles) et l'invitation d'un collaborateur (`premium`, `admin`)
+  ([ADR 0008](./adr/0008-roles.md)).
 - **Corps** : JSON. Les dates en entrée acceptent `2027-04-01` ou un instant ISO 8601 ; en sortie,
   ce sont des instants ISO 8601 (`2027-04-01T00:00:00.000Z`).
 - **Réponses** : le corps d'une réponse réussie est la sortie du cas d'usage, telle quelle (mêmes
   noms de champs que dans Apex). Les commandes rendent toujours l'entité entière (`null` ou `""`
   pour ce qui est vide).
-- **Propriété** : on ne voit et ne modifie que ce qui nous appartient. Un élément d'une autre
-  personne répond `404`, comme un élément qui n'existe pas.
+- **Propriété** : on ne voit et ne modifie que ce qui nous appartient, ou ce qu'un propriétaire a
+  partagé avec nous, dans la limite de notre droit
+  (voir [Collaboration sur un objectif](#collaboration-sur-un-objectif)). Un élément d'une autre
+  personne, sur lequel on n'a aucun droit, répond `404`, comme un élément qui n'existe pas.
 - **Limitation de débit** : par personne connectée (sinon par adresse IP), sur une minute
   (`THROTTLE_*_LIMIT`). Au-delà : `429 TOO_MANY_REQUESTS`.
 
@@ -43,11 +46,11 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 |---|---|
 | 400 | `VALIDATION_ERROR`, `BAD_REQUEST` (JSON illisible), `WEAK_PASSWORD`, `INVALID_EMAIL` |
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
-| 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé) |
-| 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `NOT_FOUND` (route) |
-| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
+| 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé), `WRITE_RIGHT_REQUIRED` (un collaborateur en lecture tente de changer), `OWNER_ONLY` (un collaborateur tente un geste du propriétaire) |
+| 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `INVITATION_NOT_FOUND`, `COLLABORATOR_NOT_FOUND`, `NOT_FOUND` (route) |
+| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION`, `NOT_A_MAIN_OBJECTIVE`, `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED`, `ALREADY_COLLABORATOR` |
 | 429 | `TOO_MANY_REQUESTS` |
-| 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `UNKNOWN_ERROR` |
+| 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `FAIL_TO_SEND_INVITATION` (l'e-mail d'invitation n'est pas parti), `UNKNOWN_ERROR` |
 
 ## Authentification
 
@@ -75,24 +78,28 @@ cache sans tout relire :
 - `ObjectiveEntity` : `{ id, title, description, why, dueDate | null, parentObjectiveId | null, done }` ;
 - `TaskEntity` : `{ id, title, importance, urgency, done, objectiveId }`.
 
-| Méthode et route | `operationId` (cas d'usage) | Corps | Réponse |
-|---|---|---|---|
-| `POST /v2/objectives` | `createObjective` | `{ title, description?, why?, dueDate? }` | `201 ObjectiveEntity` |
-| `POST /v2/objectives/{objectiveId}/sub-objectives` | `addSubObjective` | `{ title }` | `201 ObjectiveEntity` |
-| `POST /v2/objectives/{objectiveId}/tasks` | `addTaskToObjective` | `{ title, importance, urgency }` | `201 TaskEntity` |
-| `PATCH /v2/objectives/{objectiveId}/rename` | `renameObjective` | `{ title }` | `200 ObjectiveEntity` |
-| `PATCH /v2/objectives/{objectiveId}/clarify` | `clarifyObjective` | `{ description?, why? }` (au moins un) | `200 ObjectiveEntity` |
-| `PATCH /v2/objectives/{objectiveId}/set-deadline` | `setObjectiveDeadline` | `{ dueDate }` | `200 ObjectiveEntity` |
-| `PATCH /v2/objectives/{objectiveId}/remove-deadline` | `removeObjectiveDeadline` | — | `200 ObjectiveEntity` |
-| `DELETE /v2/objectives/{objectiveId}` | `deleteObjective` | — | `204` |
-| `PATCH /v2/tasks/{taskId}/rename` | `renameTask` | `{ title }` | `200 TaskEntity` |
-| `PATCH /v2/tasks/{taskId}/reprioritize` | `reprioritizeTask` | `{ importance, urgency }` | `200 TaskEntity` |
-| `PATCH /v2/tasks/{taskId}/move` | `moveTask` | `{ objectiveId }` | `200 TaskEntity` |
-| `PATCH /v2/tasks/{taskId}/complete` | `completeTask` | — | `200 TaskEntity` |
-| `PATCH /v2/tasks/{taskId}/reopen` | `reopenTask` | — | `200 TaskEntity` |
-| `DELETE /v2/tasks/{taskId}` | `deleteTask` | — | `204` |
-| `GET /v2/tasks/today-focus` | `whatIsTodayFocus` | — | `200 [{ id, title, objectiveId, important, urgent, dueDate?, done }]` |
+| Méthode et route | `operationId` (cas d'usage) | Corps | Réponse | Exige |
+|---|---|---|---|---|
+| `POST /v2/objectives` | `createObjective` | `{ title, description?, why?, dueDate? }` | `201 ObjectiveEntity` | — |
+| `POST /v2/objectives/{objectiveId}/sub-objectives` | `addSubObjective` | `{ title }` | `201 ObjectiveEntity` | écriture |
+| `POST /v2/objectives/{objectiveId}/tasks` | `addTaskToObjective` | `{ title, importance, urgency }` | `201 TaskEntity` | écriture |
+| `PATCH /v2/objectives/{objectiveId}/rename` | `renameObjective` | `{ title }` | `200 ObjectiveEntity` | écriture |
+| `PATCH /v2/objectives/{objectiveId}/clarify` | `clarifyObjective` | `{ description?, why? }` (au moins un) | `200 ObjectiveEntity` | écriture |
+| `PATCH /v2/objectives/{objectiveId}/set-deadline` | `setObjectiveDeadline` | `{ dueDate }` | `200 ObjectiveEntity` | écriture |
+| `PATCH /v2/objectives/{objectiveId}/remove-deadline` | `removeObjectiveDeadline` | — | `200 ObjectiveEntity` | écriture |
+| `DELETE /v2/objectives/{objectiveId}` | `deleteObjective` | — | `204` | propriétaire |
+| `PATCH /v2/tasks/{taskId}/rename` | `renameTask` | `{ title }` | `200 TaskEntity` | écriture |
+| `PATCH /v2/tasks/{taskId}/reprioritize` | `reprioritizeTask` | `{ importance, urgency }` | `200 TaskEntity` | écriture |
+| `PATCH /v2/tasks/{taskId}/move` | `moveTask` | `{ objectiveId }` | `200 TaskEntity` | écriture |
+| `PATCH /v2/tasks/{taskId}/complete` | `completeTask` | — | `200 TaskEntity` | écriture |
+| `PATCH /v2/tasks/{taskId}/reopen` | `reopenTask` | — | `200 TaskEntity` | écriture |
+| `DELETE /v2/tasks/{taskId}` | `deleteTask` | — | `204` | propriétaire |
+| `GET /v2/tasks/today-focus` | `whatIsTodayFocus` | — | `200 [{ id, title, objectiveId, important, urgent, dueDate?, done }]` | — |
 
+- **Exige** : ce qu'il faut être sur l'arbre visé pour faire le geste. Le propriétaire peut tout ;
+  un collaborateur le peut si son droit suffit, sinon il reçoit `403 WRITE_RIGHT_REQUIRED` ou
+  `403 OWNER_ONLY` ; `—` : la route ne vise l'arbre de personne d'autre
+  (voir [Collaboration sur un objectif](#collaboration-sur-un-objectif)).
 - Les commandes sur un objectif valent aussi pour une étape.
 - `clarifyObjective` : un champ absent reste inchangé, `""` le vide ; `{}` répond
   `400 VALIDATION_ERROR`.
@@ -109,7 +116,8 @@ cache sans tout relire :
 - Supprimer un élément déjà supprimé (double appui, nouvel essai après une coupure) répond `404` :
   le client peut le traiter comme un succès.
 - `importance` et `urgency` vont de 1 à 5 (à partir de 3 : important, urgent).
-- `whatIsTodayFocus` reste un cas d'usage : il porte la règle de priorité du jour.
+- `whatIsTodayFocus` reste un cas d'usage : il porte la règle de priorité du jour. Il ne compte que
+  les pas des objectifs dont la personne est propriétaire, jamais ceux d'un objectif partagé avec elle.
 - `done` d'une `ObjectiveEntity` est celui de la base (voir plus bas).
 
 ### Lectures BFF
@@ -121,6 +129,9 @@ l'infrastructure implémente directement.
 |---|---|---|
 | `GET /v2/bff/objective-tree` | `getObjectiveTree` | `200 { objectives: ObjectiveTreeNode[] }` |
 
+- `getObjectiveTree` ne rend que les objectifs dont la personne est propriétaire. Ceux qu'on a
+  partagés avec elle se lisent par `GET /v2/bff/shared-objective-tree`
+  (voir [Collaboration sur un objectif](#collaboration-sur-un-objectif)).
 - `ObjectiveTreeNode` : `{ id, title, description, why, dueDate | null, done, tasks: [{ id, title,
   importance, urgency, done }], subObjectives: ObjectiveTreeNode[] }`. Seuls les objectifs principaux
   sont à la racine ; les étapes sont emboîtées à toute profondeur.
@@ -130,6 +141,116 @@ l'infrastructure implémente directement.
 - Les étapes d'un objectif n'ont aucun ordre, les pas d'une étape non plus : ils sont indépendants,
   aucun n'en attend un autre. Les listes sont triées par création, puis par id, pour que l'affichage
   ne saute pas d'une lecture à l'autre : ce tri ne porte aucun sens.
+
+## Collaboration sur un objectif
+
+Le propriétaire d'un objectif principal l'ouvre à d'autres personnes, les collaborateurs, chacune
+avec un **droit** valable sur tout l'arbre ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)) :
+
+- `read` (lecture) : voir tout l'arbre ;
+- `write` (écriture) : en plus, y créer et y changer. Jamais effacer.
+
+Effacer, inviter, annuler une invitation, changer un droit et retirer un collaborateur restent au
+propriétaire. Ce qu'un collaborateur ajoute appartient au propriétaire : il n'y a ni auteur, ni pas
+attribué à quelqu'un. Ce qui se partage est un objectif principal avec tout son arbre, jamais une
+étape ni un pas seuls.
+
+### Ce que chaque route exige
+
+Chaque route qui vise un arbre, par un objectif, une étape ou un pas, exige la lecture, l'écriture
+ou le propriétaire (colonne **Exige** des tableaux). L'API regarde la place de la personne sur cet
+arbre avant le geste :
+
+| La personne est… | Réponse |
+|---|---|
+| le propriétaire | le geste se fait |
+| un collaborateur dont le droit suffit | le geste se fait, dans l'arbre du propriétaire |
+| un collaborateur en lecture sur une route qui exige l'écriture | `403 WRITE_RIGHT_REQUIRED` |
+| un collaborateur sur une route qui exige le propriétaire | `403 OWNER_ONLY` |
+| étrangère à l'arbre | `404`, comme pour un élément qui n'existe pas |
+
+- Un droit changé compte dès la requête suivante. Après un départ ou un retrait, la personne est de
+  nouveau étrangère à l'arbre : `404`.
+- `moveTask` reste dans l'arbre : un collaborateur ne déplace pas un pas vers un autre objectif du
+  propriétaire (`404 OBJECTIVE_NOT_FOUND`).
+- Une route qui n'exige rien (`—`) ne s'ouvre pas aux collaborateurs : `getObjectiveTree` et
+  `whatIsTodayFocus` ne rendent que ce dont la personne est propriétaire.
+- **Akari n'est pas encore ouvert aux collaborateurs** : sur un objectif partagé, les routes de la
+  conversation et de l'assistant leur répondent `404 CONVERSATION_NOT_FOUND`
+  ([ADR 0013](./adr/0013-akari-par-participant.md)).
+
+### Gestes
+
+| Méthode et route | `operationId` | Corps | Réponse | Qui |
+|---|---|---|---|---|
+| `POST /v2/objectives/{objectiveId}/invitations` | `inviteCollaborator` | `{ email, right }` | `201 Invitation` | le propriétaire, rôle `premium` ou `admin` |
+| `DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` | `cancelInvitation` | — | `204` | le propriétaire |
+| `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` | `changeCollaboratorRight` | `{ right }` | `200 { id, right }` | le propriétaire |
+| `DELETE /v2/objectives/{objectiveId}/collaborators/{collaboratorId}` | `removeCollaborator` | — | `204` | le propriétaire |
+| `POST /v2/objectives/{objectiveId}/leave` | `leaveObjective` | — | `204` | le collaborateur lui-même |
+| `POST /v2/invitations/{invitationId}/accept` | `acceptInvitation` | — | `200 { objectiveId, right }` | l'invité |
+| `POST /v2/invitations/{invitationId}/decline` | `declineInvitation` | — | `204` | l'invité |
+
+- `Invitation` : `{ id, objectiveId, email, right, createdAt }` ; `Collaborator` :
+  `{ id, name, email, right }`, où `id` est celui de la personne (c'est le `collaboratorId` des
+  routes) et `name` son nom affiché, à défaut son adresse.
+- **Inviter** vise une adresse e-mail, pas un compte. L'adresse est nettoyée (espaces autour,
+  minuscules) et se compare partout sans tenir compte de la casse. La réponse est la même que
+  l'adresse ait un compte ou non : rien ne dit qui a un compte. Sans compte à cette adresse,
+  son titulaire reçoit un e-mail qui l'invite à rejoindre Apex ; sinon il n'est prévenu que dans
+  l'application. Si l'e-mail ne part pas, le geste échoue (`500 FAIL_TO_SEND_INVITATION`) et aucune
+  invitation ne reste : le propriétaire peut recommencer.
+- Les refus de l'invitation, dans l'ordre : `404 OBJECTIVE_NOT_FOUND` (l'objectif n'est pas à la
+  personne), `409 NOT_A_MAIN_OBJECTIVE` (une étape), `409 CANNOT_INVITE_YOURSELF` (sa propre
+  adresse), `409 ALREADY_INVITED` (adresse déjà invitée sur cet objectif), `409 ALREADY_COLLABORATOR`
+  (adresse d'un collaborateur). Avant eux : `403 FORBIDDEN` pour un compte ni `premium` ni `admin`,
+  `403 OWNER_ONLY` pour un collaborateur.
+- **Seul inviter est réservé à un rôle.** Tout compte peut être invité, accepter et collaborer. Un
+  propriétaire qui n'est plus `premium` garde ses collaborateurs et ses invitations, et peut
+  toujours annuler, changer un droit et retirer.
+- **Une invitation attend sans expirer.** Acceptée, elle devient une collaboration ; refusée ou
+  annulée, elle disparaît, et le propriétaire peut inviter de nouveau. Son droit ne se change pas :
+  on l'annule et on réinvite.
+- **Accepter et refuser** valent pour l'adresse du compte de la personne connectée, jamais pour une
+  adresse lue dans la requête. Toute autre invitation (faite à une autre adresse, annulée, déjà
+  acceptée, ou dont l'objectif a été effacé) répond `404 INVITATION_NOT_FOUND`. Qu'une adresse
+  appartienne bien à son titulaire, c'est Supabase Auth qui le garantit (confirmation d'e-mail,
+  sans laquelle on ne se connecte pas). Accepter
+  est une seule opération : deux requêtes simultanées ne créent qu'une collaboration, et la seconde
+  répond `404`.
+- `changeCollaboratorRight` et `removeCollaborator` sur une personne qui ne collabore pas à cet
+  objectif : `404 COLLABORATOR_NOT_FOUND`. Redonner le même droit réussit. `cancelInvitation` sur
+  une invitation d'un autre objectif que celui de la route : `404 INVITATION_NOT_FOUND`.
+- **Sur ces trois gestes, une personne étrangère à l'objectif reçoit les mêmes `404`** : pour elle,
+  il n'y a ni invitation à annuler, ni collaborateur à régler. La collaboration répond avec ses
+  propres codes, jamais `OBJECTIVE_NOT_FOUND` : elle ne sait rien de l'objectif.
+- `leaveObjective` : qui ne collabore pas à l'objectif n'a rien à quitter
+  (`404 COLLABORATOR_NOT_FOUND`). C'est le cas d'une personne étrangère, d'un ancien collaborateur,
+  et du propriétaire lui-même, qui n'est pas collaborateur de son objectif. Ce qu'un collaborateur a
+  ajouté reste dans l'arbre après son départ ou son retrait.
+
+### Lectures BFF
+
+| Méthode et route | `operationId` | Réponse | Exige |
+|---|---|---|---|
+| `GET /v2/bff/shared-objective-tree` | `getSharedObjectiveTree` | `200 { objectives: SharedObjective[] }` | — |
+| `GET /v2/bff/objectives/{objectiveId}/participants` | `getObjectiveParticipants` | `200 Participants` | lecture |
+| `GET /v2/bff/invitations` | `getInvitations` | `200 { invitations: ReceivedInvitation[] }` | — |
+
+- `SharedObjective` : un objectif principal où la personne est collaboratrice, avec tout son arbre.
+  Les mêmes champs qu'un `ObjectiveTreeNode` (ses étapes et ses pas emboîtés de la même façon,
+  `SharedObjectiveTreeNode` dans OpenAPI), plus `right` (le droit de la personne) et
+  `owner: { name, email }`. Jamais ses propres objectifs : les deux lectures se complètent.
+- `Participants` : `{ owner: { id, name, email }, collaborators: Collaborator[],
+  pendingInvitations: [{ id, email, right, createdAt }] }`, pour un objectif principal (`404
+  OBJECTIVE_NOT_FOUND` pour une étape, ou pour une personne étrangère). Tous les participants
+  voient le propriétaire et les collaborateurs, donc leurs adresses ; `pendingInvitations` n'est
+  rempli que pour le propriétaire, et vaut `[]` pour un collaborateur.
+- `ReceivedInvitation` : `{ id, objectiveTitle, right, invitedBy: { name, email }, createdAt }`,
+  pour les invitations faites à l'adresse du compte de la personne. Avant d'accepter, l'invité ne
+  voit rien d'autre de l'objectif que son titre.
+- Les listes sont triées par création (date d'invitation, date d'acceptation), pour un affichage
+  stable.
 
 ## Conversation et assistant
 
@@ -142,7 +263,8 @@ l'infrastructure implémente directement.
 | `POST /v2/objectives/{objectiveId}/assistant/permission` | `respondToPermission` | `{ granted, toolCallId? }` | `202 WorkflowState` |
 
 Seul un objectif principal a une conversation (une étape, ou un objectif supprimé, répond
-`404 CONVERSATION_NOT_FOUND`). L'envoi d'un message répond `403 FORBIDDEN` à un compte sans rôle
+`404 CONVERSATION_NOT_FOUND`), et seule sa propriétaire y accède pour l'instant : un collaborateur
+reçoit la même réponse sur ces routes ([ADR 0013](./adr/0013-akari-par-participant.md)). L'envoi d'un message répond `403 FORBIDDEN` à un compte sans rôle
 `standard`, `premium` ou `admin` ; la lecture de l'état et la réponse à une demande d'accord restent
 ouvertes, pour qu'un tour déjà lancé puisse finir.
 

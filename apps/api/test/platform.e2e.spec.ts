@@ -53,8 +53,10 @@ describe('Plateforme HTTP (e2e)', () => {
     );
     expect(document.components.securitySchemes).toHaveProperty('bearer');
 
+    // Effacer est réservé au propriétaire de l'arbre : un collaborateur reçoit 403 (OWNER_ONLY).
     for (const path of ['/v2/objectives/{objectiveId}', '/v2/tasks/{taskId}']) {
-      expect(Object.keys(document.paths[path].delete.responses)).toEqual(['204', '404']);
+      expect(Object.keys(document.paths[path].delete.responses)).toEqual(['204', '403', '404']);
+      expect(document.paths[path].delete.responses['403'].description).toContain('OWNER_ONLY');
     }
 
     // Le quota épuisé d'Akari : un code et ses détails, que les clients web et mobile gèrent.

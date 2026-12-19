@@ -1,0 +1,118 @@
+import type { OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Module } from '@nestjs/common';
+import { IdGenerator } from '@org/chore';
+import {
+  AcceptInvitationUsecase,
+  CancelInvitationUsecase,
+  ChangeCollaboratorRightUsecase,
+  CollaborationRepository,
+  DeclineInvitationUsecase,
+  LeaveObjectiveUsecase,
+  RemoveCollaboratorUsecase,
+} from '@org/collaboration';
+import type { InvitationContext } from '@org/collaboration-invitation';
+import {
+  AccountLookup,
+  EmailSender,
+  InvitationEmailComposer,
+  InviteCollaboratorWorkflow,
+} from '@org/collaboration-invitation';
+import { ObjectiveRepository } from '@org/objective';
+import { InMemoryWorkflowStateStore } from '@org/workflow-runtime';
+import { nestWorkflowLogger } from '../workflows/nest-workflow-logger';
+import { CollaborationBffController } from './collaboration-bff.controller';
+import { InvitationsController, ObjectiveCollaborationController } from './collaboration.controller';
+
+/**
+ * La collaboration sur un objectif : ses sept gestes et ses trois lectures BFF, assemblés sur leurs
+ * ports (fournis par les adaptateurs).
+ *
+ * Six gestes sont des cas d'usage du domaine, qui ne dépendent que de son dépôt. Inviter est un
+ * workflow : il enchaîne l'objectif, le compte de l'adresse, la collaboration et l'e-mail. Sa machine
+ * et son runtime, il les bâtit lui-même (`InviteCollaboratorWorkflow`) : rien de cela ne se câble ici.
+ *
+ * La place d'une personne sur un arbre n'est pas ici : c'est un mécanisme d'accès, assemblé dans
+ * `TreeAccessModule`.
+ */
+@Module({
+  controllers: [ObjectiveCollaborationController, InvitationsController, CollaborationBffController],
+  providers: [
+    {
+      // Le workflow ne connaît ni rôles ni droits : qui peut inviter se décide à l'entrée de la route
+      // (`@Roles`, `@TreeAccess`).
+      provide: InviteCollaboratorWorkflow,
+      useFactory: (
+        objectives: ObjectiveRepository,
+        collaborations: CollaborationRepository,
+        accounts: AccountLookup,
+        emailComposer: InvitationEmailComposer,
+        emailSender: EmailSender,
+        ids: IdGenerator,
+      ) =>
+        new InviteCollaboratorWorkflow({
+          objectives,
+          collaborations,
+          accounts,
+          emailComposer,
+          emailSender,
+          idGenerator: ids,
+          // Une invitation ne vit que le temps de la requête qui attend son issue : après un redémarrage,
+          // personne ne la reprendrait. Son état reste donc en mémoire, quel que soit le stockage de
+          // l'assistant (`WORKFLOW_STATE_STORE`).
+          workflowStates: new InMemoryWorkflowStateStore<InvitationContext>(),
+          runtimeOptions: { logger: nestWorkflowLogger('Invitation') },
+        }),
+      inject: [
+        ObjectiveRepository,
+        CollaborationRepository,
+        AccountLookup,
+        InvitationEmailComposer,
+        EmailSender,
+        IdGenerator,
+      ],
+    },
+    {
+      provide: CancelInvitationUsecase,
+      useFactory: (repository: CollaborationRepository) => new CancelInvitationUsecase(repository),
+      inject: [CollaborationRepository],
+    },
+    {
+      provide: ChangeCollaboratorRightUsecase,
+      useFactory: (repository: CollaborationRepository) => new ChangeCollaboratorRightUsecase(repository),
+      inject: [CollaborationRepository],
+    },
+    {
+      provide: RemoveCollaboratorUsecase,
+      useFactory: (repository: CollaborationRepository) => new RemoveCollaboratorUsecase(repository),
+      inject: [CollaborationRepository],
+    },
+    {
+      provide: LeaveObjectiveUsecase,
+      useFactory: (repository: CollaborationRepository) => new LeaveObjectiveUsecase(repository),
+      inject: [CollaborationRepository],
+    },
+    {
+      provide: AcceptInvitationUsecase,
+      useFactory: (repository: CollaborationRepository) => new AcceptInvitationUsecase(repository),
+      inject: [CollaborationRepository],
+    },
+    {
+      provide: DeclineInvitationUsecase,
+      useFactory: (repository: CollaborationRepository) => new DeclineInvitationUsecase(repository),
+      inject: [CollaborationRepository],
+    },
+  ],
+})
+export class CollaborationModule implements OnApplicationShutdown {
+  constructor(
+    @Inject(InviteCollaboratorWorkflow) private readonly inviteCollaborator: InviteCollaboratorWorkflow,
+  ) {}
+
+  /**
+   * Ce que le module doit au workflow qu'il héberge. Une instance finit avec son invitation et quitte
+   * alors la mémoire : il n'y a rien à en libérer d'ici là, seulement à l'arrêter avec le serveur.
+   */
+  async onApplicationShutdown(): Promise<void> {
+    await this.inviteCollaborator.shutdown();
+  }
+}
