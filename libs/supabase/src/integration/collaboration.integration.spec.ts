@@ -1,4 +1,4 @@
-import { AlreadyInvitedError, CollaborationRight, ObjectiveNotFoundError } from '@org/collaboration';
+import { AlreadyInvitedError, CollaborationRight } from '@org/collaboration';
 import { Objective, Task } from '@org/objective';
 import { SupabaseGetInvitationsQuery } from '../lib/collaboration/bff/get-invitations.query';
 import { SupabaseGetParticipantsQuery } from '../lib/collaboration/bff/get-participants.query';
@@ -65,14 +65,26 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
     return tasks.insert(new Task(testId('t'), title, 4, 2), holderId, owner.id);
   }
 
-  /** Inviter une adresse, comme le fait le cas d'usage : l'adresse est déjà en minuscules. */
-  async function invite(
+  /** Enregistrer une invitation, comme le fait le workflow : l'adresse est déjà en minuscules. */
+  async function record(
     objectiveId: string,
     owner: TestPerson,
     email: string,
     right: CollaborationRight = 'read',
   ) {
     return repository.insertInvitation({ id: testId('i'), objectiveId, email, right }, owner.id);
+  }
+
+  /** Inviter une adresse sur son propre objectif : l'invitation est enregistrée. */
+  async function invite(
+    objectiveId: string,
+    owner: TestPerson,
+    email: string,
+    right: CollaborationRight = 'read',
+  ) {
+    const invitation = await record(objectiveId, owner, email, right);
+    if (!invitation) throw new Error(`Objective ${objectiveId} does not belong to ${owner.email}`);
+    return invitation;
   }
 
   /** Inviter puis faire accepter : la personne devient collaboratrice. */
@@ -124,8 +136,8 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
     it("ne se crée pas sur l'objectif d'une autre personne, ni sur un objectif absent", async () => {
       const objective = await mainObjective(alice);
 
-      await expect(invite(objective.id, mallory, bob.email)).rejects.toBeInstanceOf(ObjectiveNotFoundError);
-      await expect(invite(testId('o'), alice, bob.email)).rejects.toBeInstanceOf(ObjectiveNotFoundError);
+      await expect(record(objective.id, mallory, bob.email)).resolves.toBeNull();
+      await expect(record(testId('o'), alice, bob.email)).resolves.toBeNull();
 
       await expect(repository.findInvitationByEmail(objective.id, bob.email, alice.id)).resolves.toBeNull();
     });
@@ -134,9 +146,9 @@ describe.skipIf(!integrationEnabled)('Supabase — collaboration sur un objectif
       const objective = await mainObjective(alice);
       const stage = await stageUnder(objective.id, alice);
 
-      await expect(invite(stage.id, alice, bob.email)).rejects.toThrow();
-      await expect(invite(objective.id, alice, bob.email.toUpperCase())).rejects.toThrow();
-      await expect(invite(objective.id, alice, ` ${bob.email}`)).rejects.toThrow();
+      await expect(record(stage.id, alice, bob.email)).rejects.toThrow();
+      await expect(record(objective.id, alice, bob.email.toUpperCase())).rejects.toThrow();
+      await expect(record(objective.id, alice, ` ${bob.email}`)).rejects.toThrow();
 
       await expect(repository.findInvitationByEmail(stage.id, bob.email, alice.id)).resolves.toBeNull();
       await expect(repository.findInvitationByEmail(objective.id, bob.email, alice.id)).resolves.toBeNull();

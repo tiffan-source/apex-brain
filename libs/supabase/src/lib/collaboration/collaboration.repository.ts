@@ -6,7 +6,6 @@ import {
   Invitation,
   Invitee,
   NewInvitation,
-  ObjectiveNotFoundError,
 } from '@org/collaboration';
 import { SupabaseClientDataAccess } from '../supabase-client';
 import { toCollaboration, toInvitation } from './collaboration.mapper';
@@ -29,11 +28,9 @@ export class SupabaseCollaborationRepository implements CollaborationRepository 
     return this.supabaseClient.clientInstance;
   }
 
-  async insertInvitation(invitation: NewInvitation, ownerId: string): Promise<Invitation> {
+  async insertInvitation(invitation: NewInvitation, ownerId: string): Promise<Invitation | null> {
     const { objectiveId } = invitation;
-    if (!(await this.owns(objectiveId, ownerId))) {
-      throw new ObjectiveNotFoundError(objectiveId);
-    }
+    if (!(await this.owns(objectiveId, ownerId))) return null;
 
     const { data, error } = await this.db
       .from('objective_invitations')
@@ -51,9 +48,9 @@ export class SupabaseCollaborationRepository implements CollaborationRepository 
       if (error.code === '23505' && error.message.includes('objective_invitations_objective_id_email_key')) {
         throw new AlreadyInvitedError(objectiveId);
       }
-      // L'objectif a été effacé depuis la vérification.
+      // L'objectif a été effacé depuis la vérification : rien n'est enregistré.
       if (error.code === '23503' && error.message.includes('objective_invitations_objective_id_fkey')) {
-        throw new ObjectiveNotFoundError(objectiveId);
+        return null;
       }
       throw new Error(`Erreur enregistrement de l'invitation: ${error.message}`);
     }

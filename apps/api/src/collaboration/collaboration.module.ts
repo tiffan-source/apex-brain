@@ -29,9 +29,9 @@ import { InvitationsController, ObjectiveCollaborationController } from './colla
  * La collaboration sur un objectif : ses sept gestes, ses trois lectures BFF et la place d'une
  * personne sur un arbre, assemblés sur leurs ports (fournis par les adaptateurs).
  *
- * Six gestes sont des cas d'usage du domaine. Inviter est un workflow : il enchaîne l'objectif, le
- * compte de l'adresse, la collaboration et l'e-mail. Sa machine et son runtime, il les bâtit lui-même
- * (`InviteCollaboratorWorkflow`) : rien de cela ne se câble ici.
+ * Six gestes sont des cas d'usage du domaine, qui ne dépendent que de son dépôt. Inviter est un
+ * workflow : il enchaîne l'objectif, le compte de l'adresse, la collaboration et l'e-mail. Sa machine
+ * et son runtime, il les bâtit lui-même (`InviteCollaboratorWorkflow`) : rien de cela ne se câble ici.
  *
  * `TreePlaces` est exporté pour la garde globale `TreeAccessGuard`, qui vérifie le droit d'un
  * collaborateur à l'entrée de toute route qui déclare `@TreeAccess`.
@@ -81,27 +81,23 @@ import { InvitationsController, ObjectiveCollaborationController } from './colla
     },
     {
       provide: CancelInvitationUsecase,
-      useFactory: (trees: TreeLocator, repository: CollaborationRepository) =>
-        new CancelInvitationUsecase(trees, repository),
-      inject: [TreeLocator, CollaborationRepository],
+      useFactory: (repository: CollaborationRepository) => new CancelInvitationUsecase(repository),
+      inject: [CollaborationRepository],
     },
     {
       provide: ChangeCollaboratorRightUsecase,
-      useFactory: (trees: TreeLocator, repository: CollaborationRepository) =>
-        new ChangeCollaboratorRightUsecase(trees, repository),
-      inject: [TreeLocator, CollaborationRepository],
+      useFactory: (repository: CollaborationRepository) => new ChangeCollaboratorRightUsecase(repository),
+      inject: [CollaborationRepository],
     },
     {
       provide: RemoveCollaboratorUsecase,
-      useFactory: (trees: TreeLocator, repository: CollaborationRepository) =>
-        new RemoveCollaboratorUsecase(trees, repository),
-      inject: [TreeLocator, CollaborationRepository],
+      useFactory: (repository: CollaborationRepository) => new RemoveCollaboratorUsecase(repository),
+      inject: [CollaborationRepository],
     },
     {
       provide: LeaveObjectiveUsecase,
-      useFactory: (trees: TreeLocator, repository: CollaborationRepository) =>
-        new LeaveObjectiveUsecase(trees, repository),
-      inject: [TreeLocator, CollaborationRepository],
+      useFactory: (repository: CollaborationRepository) => new LeaveObjectiveUsecase(repository),
+      inject: [CollaborationRepository],
     },
     {
       provide: AcceptInvitationUsecase,

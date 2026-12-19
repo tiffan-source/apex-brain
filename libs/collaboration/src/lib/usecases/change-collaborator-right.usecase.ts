@@ -1,10 +1,7 @@
 import { Result, runWithResult } from '@org/chore';
 import { CollaboratorNotFoundError } from '../errors/collaborator-not-found.error';
-import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { CollaborationRight } from '../models/right';
 import { CollaborationRepository } from '../protocols/collaboration.repository';
-import { TreeLocator } from '../protocols/tree-locator';
-import { requireOwnedObjective } from './owned-objective';
 
 export interface ChangeCollaboratorRightInput {
   objectiveId: string;
@@ -21,21 +18,17 @@ export type CollaboratorOutput = {
 };
 
 /**
- * Passer un collaborateur de la lecture à l'écriture, ou l'inverse. Le propriétaire seul. Le
- * changement compte dès la requête suivante du collaborateur ; redonner le même droit réussit.
+ * Passer un collaborateur de la lecture à l'écriture, ou l'inverse. Le propriétaire seul : pour
+ * toute autre personne, le collaborateur est introuvable. Le changement compte dès la requête
+ * suivante du collaborateur ; redonner le même droit réussit.
  */
 export class ChangeCollaboratorRightUsecase {
-  constructor(
-    private readonly trees: TreeLocator,
-    private readonly repository: CollaborationRepository,
-  ) {}
+  constructor(private readonly repository: CollaborationRepository) {}
 
   execute(input: ChangeCollaboratorRightInput): Promise<Result<CollaboratorOutput>> {
     return runWithResult<CollaboratorOutput>(
       async () => {
         const { objectiveId, collaboratorId, right, ownerId } = input;
-
-        await requireOwnedObjective(this.trees, objectiveId, ownerId);
 
         const collaboration = await this.repository.updateRight(objectiveId, collaboratorId, right, ownerId);
         if (!collaboration) {
@@ -44,7 +37,7 @@ export class ChangeCollaboratorRightUsecase {
 
         return { id: collaboration.collaboratorId, right: collaboration.right };
       },
-      [ObjectiveNotFoundError, CollaboratorNotFoundError],
+      [CollaboratorNotFoundError],
       'Failed to change collaborator right',
     );
   }

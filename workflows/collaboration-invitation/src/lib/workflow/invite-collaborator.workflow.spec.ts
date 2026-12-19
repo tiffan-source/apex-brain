@@ -130,6 +130,27 @@ describe('InviteCollaboratorWorkflow : inviter un collaborateur', () => {
       expect(db.allInvitations()).toEqual([]);
     });
 
+    it("n'enregistre rien si l'objectif est effacé pendant l'invitation : il est introuvable (OBJECTIVE_NOT_FOUND)", async () => {
+      const { db, objectives, invite, emailComposer, emailSender } = createWorkflowHarness();
+      // L'objectif disparaît pendant la rédaction de l'e-mail, entre la première étape et l'enregistrement.
+      const compose = emailComposer.compose.bind(emailComposer);
+      vi.spyOn(emailComposer, 'compose').mockImplementation(async (content) => {
+        objectives.db.deleteObjective('o1');
+        return compose(content);
+      });
+
+      const result = await invite({
+        objectiveId: 'o1',
+        email: 'nouveau@apex.test',
+        right: 'read',
+        ownerId: 'alice',
+      });
+
+      expect(result).toMatchObject({ success: false, error: { code: 'OBJECTIVE_NOT_FOUND' } });
+      expect(db.allInvitations()).toEqual([]);
+      expect(emailSender.outbox).toEqual([]);
+    });
+
     it("n'invite pas sa propre adresse (CANNOT_INVITE_YOURSELF)", async () => {
       const { db, invite } = createWorkflowHarness();
 
@@ -457,7 +478,7 @@ describe('InviteCollaboratorWorkflow : inviter un collaborateur', () => {
       const { db, invite, collaboration } = createWorkflowHarness();
       seedInvitation(db, { id: 'i-bob', objectiveId: 'o1', email: 'bob@apex.test', right: 'write' });
       const decline = new DeclineInvitationUsecase(collaboration.repository);
-      const cancel = new CancelInvitationUsecase(collaboration.treeLocator, collaboration.repository);
+      const cancel = new CancelInvitationUsecase(collaboration.repository);
 
       await decline.execute({ invitationId: 'i-bob', inviteeId: 'bob', inviteeEmail: 'bob@apex.test' });
       const afterDecline = await invite({

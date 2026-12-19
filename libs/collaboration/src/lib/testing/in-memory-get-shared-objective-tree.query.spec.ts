@@ -45,6 +45,7 @@ describeGetSharedObjectiveTreeQueryContract('en mémoire', () => {
         { id: newId('i'), objectiveId, email: collaborator.email, right },
         ownerId,
       );
+      if (!invitation) throw new Error(`Objective ${objectiveId} does not belong to ${ownerId}`);
       await infra.repository.acceptInvitation(invitation.id, collaborator);
     },
   };

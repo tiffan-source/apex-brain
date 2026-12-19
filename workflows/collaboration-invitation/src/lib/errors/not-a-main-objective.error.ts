@@ -1,6 +1,9 @@
 import { CoreError } from '@org/chore';
 
-/** Ce qui se partage est un objectif principal, avec tout son arbre : jamais une étape seule. */
+/**
+ * Ce qui se partage est un objectif principal, avec tout son arbre : jamais une étape seule. Une
+ * erreur de ce workflow : lui seul voit à la fois l'objectif et la collaboration.
+ */
 export class NotAMainObjectiveError extends CoreError {
   constructor(objectiveId: string) {
     super(

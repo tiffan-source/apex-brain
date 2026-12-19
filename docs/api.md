@@ -48,7 +48,7 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
 | 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé), `WRITE_RIGHT_REQUIRED` (un collaborateur en lecture tente de changer), `OWNER_ONLY` (un collaborateur tente un geste du propriétaire) |
 | 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `INVITATION_NOT_FOUND`, `COLLABORATOR_NOT_FOUND`, `NOT_FOUND` (route) |
-| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION`, `NOT_A_MAIN_OBJECTIVE`, `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED`, `ALREADY_COLLABORATOR`, `OWNER_CANNOT_LEAVE` |
+| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION`, `NOT_A_MAIN_OBJECTIVE`, `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED`, `ALREADY_COLLABORATOR` |
 | 429 | `TOO_MANY_REQUESTS` |
 | 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `FAIL_TO_SEND_INVITATION` (l'e-mail d'invitation n'est pas parti), `UNKNOWN_ERROR` |
 
@@ -221,9 +221,13 @@ arbre avant le geste :
 - `changeCollaboratorRight` et `removeCollaborator` sur une personne qui ne collabore pas à cet
   objectif : `404 COLLABORATOR_NOT_FOUND`. Redonner le même droit réussit. `cancelInvitation` sur
   une invitation d'un autre objectif que celui de la route : `404 INVITATION_NOT_FOUND`.
-- `leaveObjective` : le propriétaire ne quitte pas son objectif (`409 OWNER_CANNOT_LEAVE`) ; une
-  personne étrangère reçoit `404 OBJECTIVE_NOT_FOUND`. Ce qu'un collaborateur a ajouté reste dans
-  l'arbre après son départ ou son retrait.
+- **Sur ces trois gestes, une personne étrangère à l'objectif reçoit les mêmes `404`** : pour elle,
+  il n'y a ni invitation à annuler, ni collaborateur à régler. La collaboration répond avec ses
+  propres codes, jamais `OBJECTIVE_NOT_FOUND` : elle ne sait rien de l'objectif.
+- `leaveObjective` : qui ne collabore pas à l'objectif n'a rien à quitter
+  (`404 COLLABORATOR_NOT_FOUND`). C'est le cas d'une personne étrangère, d'un ancien collaborateur,
+  et du propriétaire lui-même, qui n'est pas collaborateur de son objectif. Ce qu'un collaborateur a
+  ajouté reste dans l'arbre après son départ ou son retrait.
 
 ### Lectures BFF
 

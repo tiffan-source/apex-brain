@@ -6,12 +6,11 @@ import {
   CollaborationRepository,
   CollaborationRight,
   normalizeEmail,
-  NotAMainObjectiveError,
-  ObjectiveNotFoundError,
 } from '@org/collaboration';
-import { ObjectiveRepository } from '@org/objective';
+import { ObjectiveNotFoundError, ObjectiveRepository } from '@org/objective';
 import { assign, fromPromise, setup } from 'xstate';
 import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.error';
+import { NotAMainObjectiveError } from '../errors/not-a-main-objective.error';
 import {
   INVITATION_AWAITING_REQUEST,
   INVITATION_INVITED,
@@ -74,8 +73,9 @@ export function initialInvitationContext(): InvitationContext {
  * ne reçoit pas d'e-mail : il voit l'invitation dans l'application.
  *
  * Toute étape a un `onError` : une erreur arrête l'invitation (`NotInvited`), et le workflow la lit dans
- * `failure`. Une étape lève l'erreur de la collaboration qui dit son refus (`ALREADY_INVITED`…) ; toute
- * autre erreur est une panne.
+ * `failure`. Une étape lève l'erreur qui dit son refus, celle du domaine qu'elle interroge
+ * (`OBJECTIVE_NOT_FOUND` de l'objectif, `ALREADY_INVITED` de la collaboration…) ou la sienne
+ * (`NOT_A_MAIN_OBJECTIVE`) ; toute autre erreur est une panne.
  */
 export const getMachine = (deps: MachineDependencies) =>
   setup({
@@ -95,7 +95,8 @@ export const getMachine = (deps: MachineDependencies) =>
         if (!objective) {
           throw new ObjectiveNotFoundError(input.objectiveId);
         }
-        // Ce qui se partage est un objectif principal, avec tout son arbre : jamais une étape seule.
+        // Ce qui se partage est un objectif principal, avec tout son arbre : jamais une étape seule. La
+        // règle est à ce geste : la collaboration ne sait pas ce qu'est une étape.
         if (!objective.isMainObjective) {
           throw new NotAMainObjectiveError(input.objectiveId);
         }
@@ -145,6 +146,11 @@ export const getMachine = (deps: MachineDependencies) =>
           },
           input.ownerId,
         );
+
+        // L'objectif a été effacé depuis la première étape : la collaboration n'a rien enregistré.
+        if (!invitation) {
+          throw new ObjectiveNotFoundError(input.objectiveId);
+        }
 
         return {
           id: invitation.id,

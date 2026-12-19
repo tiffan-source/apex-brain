@@ -65,8 +65,8 @@ const WRITE_ROUTES: Array<[string, Call]> = [
   ['reopenTask', { method: 'patch', path: '/v2/tasks/t1/reopen' }],
 ];
 
-/** Ce que le propriétaire reste seul à faire : effacer, et gérer invitations et collaborateurs. */
-const OWNER_ROUTES: Array<[string, Call]> = [
+/** Ce que le propriétaire reste seul à faire dans l'arbre et pour l'ouvrir : effacer, inviter. */
+const OWNER_TREE_ROUTES: Array<[string, Call]> = [
   ['deleteObjective', { method: 'delete', path: '/v2/objectives/s1' }],
   ['deleteTask', { method: 'delete', path: '/v2/tasks/t1' }],
   [
@@ -77,12 +77,33 @@ const OWNER_ROUTES: Array<[string, Call]> = [
       body: { email: 'nouveau@apex.test', right: 'read' },
     },
   ],
-  ['cancelInvitation', { method: 'delete', path: '/v2/objectives/o1/invitations/i1' }],
+];
+
+/**
+ * Ce que le propriétaire reste seul à faire sur ses invitations et ses collaborateurs, avec le code
+ * du 404 qu'y reçoit une personne étrangère : c'est le domaine collaboration qui lui répond.
+ */
+const OWNER_COLLABORATION_ROUTES: Array<[string, Call, string]> = [
+  [
+    'cancelInvitation',
+    { method: 'delete', path: '/v2/objectives/o1/invitations/i1' },
+    'INVITATION_NOT_FOUND',
+  ],
   [
     'changeCollaboratorRight',
     { method: 'patch', path: '/v2/objectives/o1/collaborators/CAROL/change-right', body: { right: 'write' } },
+    'COLLABORATOR_NOT_FOUND',
   ],
-  ['removeCollaborator', { method: 'delete', path: '/v2/objectives/o1/collaborators/CAROL' }],
+  [
+    'removeCollaborator',
+    { method: 'delete', path: '/v2/objectives/o1/collaborators/CAROL' },
+    'COLLABORATOR_NOT_FOUND',
+  ],
+];
+
+const OWNER_ROUTES: Array<[string, Call]> = [
+  ...OWNER_TREE_ROUTES,
+  ...OWNER_COLLABORATION_ROUTES.map(([operationId, route]): [string, Call] => [operationId, route]),
 ];
 
 describe("v2 — le droit d'un collaborateur, à l'entrée de l'API (e2e)", () => {
@@ -233,12 +254,19 @@ describe("v2 — le droit d'un collaborateur, à l'entrée de l'API (e2e)", () =
     });
   });
 
-  describe('une personne étrangère reçoit 404, comme avant', () => {
-    it.each([...WRITE_ROUTES, ...OWNER_ROUTES])('%s', async (_operationId, route) => {
+  describe('une personne étrangère reçoit 404, comme avant : le domaine du geste lui répond', () => {
+    it.each([...WRITE_ROUTES, ...OWNER_TREE_ROUTES])('%s', async (_operationId, route) => {
       const response = await call(mallory, route);
 
       expect(response.status).toBe(404);
       expect(['OBJECTIVE_NOT_FOUND', 'TASK_NOT_FOUND']).toContain(response.body.error.code);
+    });
+
+    it.each(OWNER_COLLABORATION_ROUTES)('%s', async (_operationId, route, code) => {
+      const response = await call(mallory, route);
+
+      expect(response.status).toBe(404);
+      expect(response.body.error.code).toBe(code);
     });
 
     it('un collaborateur est un étranger sur les autres objectifs du propriétaire', async () => {

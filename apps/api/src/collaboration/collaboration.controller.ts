@@ -28,16 +28,22 @@ import { TreeAccess } from './tree-access.decorators';
 
 const invalidBody = { status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() };
 const ownerOnly = { status: 403, description: 'OWNER_ONLY', schema: openApiErrorSchema() };
+const objectiveNotFound = { status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() };
 const invitationNotFound = { status: 404, description: 'INVITATION_NOT_FOUND', schema: openApiErrorSchema() };
-const notFound = (codes: string) => ({ status: 404, description: codes, schema: openApiErrorSchema() });
+const collaboratorNotFound = {
+  status: 404,
+  description: 'COLLABORATOR_NOT_FOUND',
+  schema: openApiErrorSchema(),
+};
 
 /**
  * Les gestes du propriétaire sur les invitations et les collaborateurs de son objectif principal, et
  * celui du collaborateur qui le quitte (docs/adr/0012-collaboration-sur-un-objectif.md).
  *
- * Les gestes du propriétaire exigent le propriétaire : un collaborateur y reçoit `403 OWNER_ONLY`,
- * et une personne étrangère `404 OBJECTIVE_NOT_FOUND`, puisque le geste filtre sur le propriétaire.
- * Ils reçoivent donc toujours l'id de la personne connectée.
+ * Les gestes du propriétaire exigent le propriétaire : un collaborateur y reçoit `403 OWNER_ONLY`.
+ * Une personne étrangère reçoit `404`, puisque chaque geste filtre sur le propriétaire : pour elle,
+ * l'objectif à partager, l'invitation ou le collaborateur sont introuvables. Ils reçoivent donc
+ * toujours l'id de la personne connectée.
  *
  * Inviter est un workflow (`InviteCollaboratorWorkflow`), les autres gestes des cas d'usage : la
  * route ne voit pas la différence, elle rend le résultat du geste.
@@ -69,7 +75,7 @@ export class ObjectiveCollaborationController {
   @ApiResponse({ status: 201, schema: openApiSchema(invitationResponseSchema) })
   @ApiResponse(invalidBody)
   @ApiResponse({ status: 403, description: 'FORBIDDEN, OWNER_ONLY', schema: openApiErrorSchema() })
-  @ApiResponse(notFound('OBJECTIVE_NOT_FOUND'))
+  @ApiResponse(objectiveNotFound)
   @ApiResponse({
     status: 409,
     description: 'NOT_A_MAIN_OBJECTIVE, CANNOT_INVITE_YOURSELF, ALREADY_INVITED, ALREADY_COLLABORATOR',
@@ -101,7 +107,7 @@ export class ObjectiveCollaborationController {
   })
   @ApiResponse({ status: 204, description: 'Invitation annulée' })
   @ApiResponse(ownerOnly)
-  @ApiResponse(notFound('OBJECTIVE_NOT_FOUND, INVITATION_NOT_FOUND'))
+  @ApiResponse(invitationNotFound)
   async cancel(
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
@@ -122,7 +128,7 @@ export class ObjectiveCollaborationController {
   @ApiResponse({ status: 200, schema: openApiSchema(collaboratorRightResponseSchema) })
   @ApiResponse(invalidBody)
   @ApiResponse(ownerOnly)
-  @ApiResponse(notFound('OBJECTIVE_NOT_FOUND, COLLABORATOR_NOT_FOUND'))
+  @ApiResponse(collaboratorNotFound)
   async changeRight(
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
@@ -149,7 +155,7 @@ export class ObjectiveCollaborationController {
   })
   @ApiResponse({ status: 204, description: 'Collaborateur retiré' })
   @ApiResponse(ownerOnly)
-  @ApiResponse(notFound('OBJECTIVE_NOT_FOUND, COLLABORATOR_NOT_FOUND'))
+  @ApiResponse(collaboratorNotFound)
   async remove(
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
@@ -165,11 +171,11 @@ export class ObjectiveCollaborationController {
     operationId: 'leaveObjective',
     summary: 'Quitter un objectif partagé',
     description:
-      'Le collaborateur lui-même, quel que soit son droit. Il n’emporte rien de ce qu’il a ajouté.',
+      'Le collaborateur lui-même, quel que soit son droit. Il n’emporte rien de ce qu’il a ajouté. ' +
+      'Qui n’y collabore pas n’a rien à quitter, le propriétaire compris : `COLLABORATOR_NOT_FOUND`.',
   })
   @ApiResponse({ status: 204, description: 'Objectif quitté' })
-  @ApiResponse(notFound('OBJECTIVE_NOT_FOUND'))
-  @ApiResponse({ status: 409, description: 'OWNER_CANNOT_LEAVE', schema: openApiErrorSchema() })
+  @ApiResponse(collaboratorNotFound)
   async leave(
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,

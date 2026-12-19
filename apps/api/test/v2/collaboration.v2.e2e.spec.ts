@@ -293,8 +293,9 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
       [409, 'CANNOT_INVITE_YOURSELF', () => invite(alice, 'o1', { email: 'Alice@Apex.Test', right: 'read' })],
       [409, 'ALREADY_INVITED', () => invite(alice, 'o1', { email: 'DAVE@apex.test', right: 'write' })],
       [409, 'ALREADY_COLLABORATOR', () => invite(alice, 'o1', { email: 'bob@apex.test', right: 'read' })],
-      [409, 'OWNER_CANNOT_LEAVE', () => as(alice).post('/v2/objectives/o1/leave')],
-      [404, 'OBJECTIVE_NOT_FOUND', () => as(mallory).post('/v2/objectives/o1/leave')],
+      // Qui ne collabore pas n'a rien à quitter : une personne étrangère, et la propriétaire elle-même.
+      [404, 'COLLABORATOR_NOT_FOUND', () => as(mallory).post('/v2/objectives/o1/leave')],
+      [404, 'COLLABORATOR_NOT_FOUND', () => as(alice).post('/v2/objectives/o1/leave')],
       [
         404,
         'OBJECTIVE_NOT_FOUND',
@@ -302,6 +303,14 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
       ],
       // L'invitation est sur o1, pas sur o2 : introuvable depuis l'autre objectif.
       [404, 'INVITATION_NOT_FOUND', () => as(alice).delete('/v2/objectives/o2/invitations/i-dave')],
+      // Pour une personne étrangère, il n'y a ni invitation à annuler, ni collaborateur à régler.
+      [404, 'INVITATION_NOT_FOUND', () => as(mallory).delete('/v2/objectives/o1/invitations/i-dave')],
+      [
+        404,
+        'COLLABORATOR_NOT_FOUND',
+        () => as(mallory).patch(`/v2/objectives/o1/collaborators/${bob.id}/change-right`, { right: 'read' }),
+      ],
+      [404, 'COLLABORATOR_NOT_FOUND', () => as(mallory).delete(`/v2/objectives/o1/collaborators/${bob.id}`)],
       // Elle n'est pas faite à l'adresse de Mallory.
       [404, 'INVITATION_NOT_FOUND', () => as(mallory).post('/v2/invitations/i-dave/accept')],
       [404, 'INVITATION_NOT_FOUND', () => as(mallory).post('/v2/invitations/i-dave/decline')],

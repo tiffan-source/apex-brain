@@ -28,9 +28,9 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
     return {
       ...infra,
       tables,
-      changeRight: new ChangeCollaboratorRightUsecase(infra.treeLocator, infra.repository),
-      remove: new RemoveCollaboratorUsecase(infra.treeLocator, infra.repository),
-      leave: new LeaveObjectiveUsecase(infra.treeLocator, infra.repository),
+      changeRight: new ChangeCollaboratorRightUsecase(infra.repository),
+      remove: new RemoveCollaboratorUsecase(infra.repository),
+      leave: new LeaveObjectiveUsecase(infra.repository),
     };
   };
 
@@ -86,7 +86,7 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
       expect(rightsOn(db, 'o1')).toEqual({ bob: 'write', carol: 'read' });
     });
 
-    it("une autre personne, collaborateur compris, ne trouve pas l'objectif (OBJECTIVE_NOT_FOUND)", async () => {
+    it("pour toute autre personne que le propriétaire, collaborateur compris, il n'y a personne à trouver (COLLABORATOR_NOT_FOUND)", async () => {
       const { db, changeRight } = setup();
 
       for (const ownerId of ['mallory', 'bob', 'carol']) {
@@ -96,7 +96,7 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
           right: 'write',
           ownerId,
         });
-        expect(result).toMatchObject({ success: false, error: { code: 'OBJECTIVE_NOT_FOUND' } });
+        expect(result).toMatchObject({ success: false, error: { code: 'COLLABORATOR_NOT_FOUND' } });
       }
 
       expect(rightsOn(db, 'o1')).toEqual({ bob: 'write', carol: 'read' });
@@ -137,12 +137,12 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
       expect(rightsOn(db, 'o1')).toEqual({ carol: 'read' });
     });
 
-    it("une autre personne, collaborateur compris, ne trouve pas l'objectif (OBJECTIVE_NOT_FOUND)", async () => {
+    it("pour toute autre personne que le propriétaire, collaborateur compris, il n'y a personne à trouver (COLLABORATOR_NOT_FOUND)", async () => {
       const { db, remove } = setup();
 
       for (const ownerId of ['mallory', 'bob', 'carol']) {
         const result = await remove.execute({ objectiveId: 'o1', collaboratorId: 'carol', ownerId });
-        expect(result).toMatchObject({ success: false, error: { code: 'OBJECTIVE_NOT_FOUND' } });
+        expect(result).toMatchObject({ success: false, error: { code: 'COLLABORATOR_NOT_FOUND' } });
       }
 
       expect(rightsOn(db, 'o1')).toEqual({ bob: 'write', carol: 'read' });
@@ -190,17 +190,17 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
       expect(rightsOn(db, 'o1')).toEqual({ carol: 'read' });
     });
 
-    it('le propriétaire ne quitte pas son propre objectif (OWNER_CANNOT_LEAVE)', async () => {
+    it("le propriétaire n'a rien à quitter : il n'est pas collaborateur de son objectif (COLLABORATOR_NOT_FOUND)", async () => {
       const { db, leave } = setup();
 
       const result = await leave.execute({ objectiveId: 'o1', collaboratorId: 'alice' });
 
-      expect(result).toMatchObject({ success: false, error: { code: 'OWNER_CANNOT_LEAVE' } });
+      expect(result).toMatchObject({ success: false, error: { code: 'COLLABORATOR_NOT_FOUND' } });
       expect(rightsOn(db, 'o1')).toEqual({ bob: 'write', carol: 'read' });
     });
 
-    it("une personne étrangère ne trouve pas l'objectif, pas plus qu'un ancien collaborateur (OBJECTIVE_NOT_FOUND)", async () => {
-      const { leave } = setup();
+    it("qui n'y collabore pas n'a rien à quitter, pas plus qu'un ancien collaborateur (COLLABORATOR_NOT_FOUND)", async () => {
+      const { db, leave } = setup();
       await leave.execute({ objectiveId: 'o1', collaboratorId: 'bob' });
 
       for (const [objectiveId, collaboratorId] of [
@@ -211,8 +211,10 @@ describe('Les collaborateurs : changer un droit, retirer, quitter', () => {
         ['t1', 'alice'],
       ]) {
         const result = await leave.execute({ objectiveId, collaboratorId });
-        expect(result).toMatchObject({ success: false, error: { code: 'OBJECTIVE_NOT_FOUND' } });
+        expect(result).toMatchObject({ success: false, error: { code: 'COLLABORATOR_NOT_FOUND' } });
       }
+
+      expect(rightsOn(db, 'o1')).toEqual({ carol: 'read' });
     });
   });
 });

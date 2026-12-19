@@ -8,3 +8,4 @@ export * from './lib/memory/in-memory-email-sender';
 export * from './lib/memory/in-memory-invitation-email-composer';
 
 export * from './lib/errors/fail-to-send-invitation.error';
+export * from './lib/errors/not-a-main-objective.error';

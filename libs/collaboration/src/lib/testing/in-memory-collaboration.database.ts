@@ -18,7 +18,6 @@ import {
   SharedObjectiveTreeNode,
 } from '../bff/get-shared-objective-tree.query';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
-import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { Collaboration } from '../models/collaboration';
 import { normalizeEmail } from '../utils/email-address';
 import { Invitation } from '../models/invitation';
@@ -170,9 +169,9 @@ export class InMemoryCollaborationRepository extends CollaborationRepository {
     super();
   }
 
-  async insertInvitation(invitation: NewInvitation, ownerId: string): Promise<Invitation> {
+  async insertInvitation(invitation: NewInvitation, ownerId: string): Promise<Invitation | null> {
     const objective = this.db.ownedObjective(invitation.objectiveId, ownerId);
-    if (!objective) throw new ObjectiveNotFoundError(invitation.objectiveId);
+    if (!objective) return null;
 
     // Comme les contraintes de la base : un objectif principal, une adresse en minuscules, un id libre.
     if (objective.parentId) {

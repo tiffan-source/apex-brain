@@ -5,13 +5,12 @@ import {
   CannotInviteYourselfError,
   CollaborationRepository,
   CollaborationRight,
-  NotAMainObjectiveError,
-  ObjectiveNotFoundError,
 } from '@org/collaboration';
-import { ObjectiveRepository } from '@org/objective';
+import { ObjectiveNotFoundError, ObjectiveRepository } from '@org/objective';
 import type { WorkflowInstance, WorkflowRuntimeOptions } from '@org/workflow-runtime';
 import { ApplicationWorkflow, WorkflowRuntime, WorkflowStateStore } from '@org/workflow-runtime';
 import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.error';
+import { NotAMainObjectiveError } from '../errors/not-a-main-objective.error';
 import {
   COLLABORATION_INVITATION_WORKFLOW,
   INVITATION_INVITED,

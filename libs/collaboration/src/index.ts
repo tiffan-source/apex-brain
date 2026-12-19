@@ -18,11 +18,8 @@ export * from './lib/models/invitation';
 export * from './lib/models/collaboration';
 export * from './lib/utils/email-address';
 
-export * from './lib/errors/objective-not-found.error';
-export * from './lib/errors/not-a-main-objective.error';
 export * from './lib/errors/cannot-invite-yourself.error';
 export * from './lib/errors/already-invited.error';
 export * from './lib/errors/already-collaborator.error';
 export * from './lib/errors/invitation-not-found.error';
 export * from './lib/errors/collaborator-not-found.error';
-export * from './lib/errors/owner-cannot-leave.error';

@@ -38,7 +38,7 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
     return {
       ...infra,
       tables,
-      cancel: new CancelInvitationUsecase(infra.treeLocator, infra.repository),
+      cancel: new CancelInvitationUsecase(infra.repository),
       accept: {
         execute: (input: Omit<AcceptInvitationInput, 'inviteeEmail'>) =>
           accept.execute({ ...input, inviteeEmail: account(input.inviteeId).email }),
@@ -60,12 +60,12 @@ describe("La vie d'une invitation : annuler, accepter, refuser", () => {
       expect(db.invitationsOf('o1').map((invitation) => invitation.id)).toEqual(['i-dave']);
     });
 
-    it("une autre personne, l'invité compris, ne trouve pas l'objectif (OBJECTIVE_NOT_FOUND)", async () => {
+    it("pour toute autre personne que le propriétaire, l'invité compris, l'invitation est introuvable (INVITATION_NOT_FOUND)", async () => {
       const { db, cancel } = setup();
 
       for (const ownerId of ['mallory', 'bob']) {
         const result = await cancel.execute({ objectiveId: 'o1', invitationId: 'i-bob', ownerId });
-        expect(result).toMatchObject({ success: false, error: { code: 'OBJECTIVE_NOT_FOUND' } });
+        expect(result).toMatchObject({ success: false, error: { code: 'INVITATION_NOT_FOUND' } });
       }
 
       expect(db.invitations.has('i-bob')).toBe(true);

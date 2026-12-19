@@ -423,6 +423,17 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
     expect((await addStep(mallory, 'Volé')).status).toBe(404);
     expect((await http().get(`/v2/objectives/${objectiveId}/conversation`).set(as(bob))).status).toBe(404);
 
+    // La collaboration répond avec ses mots : une personne étrangère n'y trouve ni l'invitation en
+    // attente, ni le collaborateur ; et la propriétaire, qui n'est pas collaboratrice, n'a rien à quitter.
+    const cancelled = await http().delete(`${invitationsOf}/${invitedStranger.body.id}`).set(as(mallory));
+    expect([cancelled.status, cancelled.body.error.code]).toEqual([404, 'INVITATION_NOT_FOUND']);
+    const removed = await http()
+      .delete(`/v2/objectives/${objectiveId}/collaborators/${bob.id}`)
+      .set(as(mallory));
+    expect([removed.status, removed.body.error.code]).toEqual([404, 'COLLABORATOR_NOT_FOUND']);
+    const ownerLeaves = await http().post(`/v2/objectives/${objectiveId}/leave`).set(as(premiumAlice));
+    expect([ownerLeaves.status, ownerLeaves.body.error.code]).toEqual([404, 'COLLABORATOR_NOT_FOUND']);
+
     // Un droit changé compte dès la requête suivante ; après son départ, Bob n'est plus personne ici.
     const changed = await http()
       .patch(`/v2/objectives/${objectiveId}/collaborators/${bob.id}/change-right`)

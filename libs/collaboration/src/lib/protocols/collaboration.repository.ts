@@ -24,16 +24,19 @@ export type Invitee = {
  * Chaque chemin filtre sur une personne (ADR 0002) : le propriétaire de l'objectif, l'adresse
  * du compte de l'invité, ou le collaborateur lui-même. Pour toute autre personne, la ligne est
  * introuvable. Une écriture rend ce qui est enregistré, ou dit si elle a trouvé sa ligne.
+ *
+ * De l'objectif, ce dépôt ne connaît que l'id : il ne rend rien de lui, ni son titre, ni son arbre,
+ * ni son propriétaire. Savoir à qui il est reste l'affaire de l'adaptateur, pour filtrer.
  */
 export abstract class CollaborationRepository {
   // --- Le propriétaire : les invitations et les collaborateurs de son objectif.
 
   /**
-   * Enregistrer une invitation sur l'objectif principal de ce propriétaire.
-   * Lève `ObjectiveNotFoundError` si l'objectif n'est pas, ou plus, le sien, et `AlreadyInvitedError`
-   * si l'adresse y a déjà une invitation (une seule par objectif et par adresse).
+   * Enregistrer une invitation sur l'objectif de ce propriétaire, et la rendre telle qu'elle est
+   * enregistrée. `null` si l'objectif n'est pas, ou plus, le sien : rien n'est enregistré. Lève
+   * `AlreadyInvitedError` si l'adresse y a déjà une invitation (une seule par objectif et par adresse).
    */
-  abstract insertInvitation(invitation: NewInvitation, ownerId: string): Promise<Invitation>;
+  abstract insertInvitation(invitation: NewInvitation, ownerId: string): Promise<Invitation | null>;
 
   /** L'invitation en attente de cette adresse sur l'objectif de ce propriétaire ; `null` sinon. */
   abstract findInvitationByEmail(

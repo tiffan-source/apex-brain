@@ -48,6 +48,7 @@ describe.skipIf(!integrationEnabled)('Supabase — arbres partagés (intégratio
           { id: testId('i'), objectiveId, email: collaborator.email, right },
           ownerId,
         );
+        if (!invitation) throw new Error(`Objective ${objectiveId} does not belong to ${ownerId}`);
         await collaborations.acceptInvitation(invitation.id, collaborator);
       },
     };
