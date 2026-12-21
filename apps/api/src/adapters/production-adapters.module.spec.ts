@@ -10,10 +10,13 @@ import {
   FirebaseAkariRuleSource,
   FirebaseAkariUsageJournal,
   FirebaseInvitationEmailComposer,
+  FirebaseInvitationStateStore,
+  FirebaseWorkflowStateStore,
 } from '@org/firebase';
 import { ResendEmailSender } from '@org/resend';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import { loadEnvironment } from '../config/environment';
+import { INVITATION_WORKFLOW_STATES } from './ports';
 import { ProductionAdaptersModule } from './production-adapters.module';
 
 /** Les adaptateurs de production, construits d'après cette configuration. Rien n'est appelé sur le réseau. */
@@ -48,6 +51,26 @@ describe("Adaptateurs de production : où vivent les droits d'Akari", () => {
     expect(adapters.get(AkariRuleSource)).toBeInstanceOf(FirebaseAkariRuleSource);
     expect(adapters.get(AkariUsageJournal)).toBeInstanceOf(FirebaseAkariUsageJournal);
     expect(adapters.get(WorkflowStateStore)).toBeInstanceOf(InMemoryWorkflowStateStore);
+  });
+});
+
+describe("Adaptateurs de production : où vit l'état des workflows", () => {
+  it('WORKFLOW_STATE_STORE=firestore, la valeur par défaut : chaque workflow a son stockage dans Firestore, où reste la trace de ses instances terminées', async () => {
+    const adapters = await adaptersFor({ FIREBASE_PROJECT_ID: 'apex-test' });
+
+    expect(adapters.get(WorkflowStateStore)).toBeInstanceOf(FirebaseWorkflowStateStore);
+    expect(adapters.get(INVITATION_WORKFLOW_STATES)).toBeInstanceOf(FirebaseInvitationStateStore);
+  });
+
+  it('WORKFLOW_STATE_STORE=memory : deux stockages en mémoire, un par workflow, sans Firestore', async () => {
+    const adapters = await adaptersFor({ WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' });
+    const assistantStates = adapters.get(WorkflowStateStore);
+    const invitationStates = adapters.get(INVITATION_WORKFLOW_STATES);
+
+    expect(assistantStates).toBeInstanceOf(InMemoryWorkflowStateStore);
+    expect(invitationStates).toBeInstanceOf(InMemoryWorkflowStateStore);
+    // L'état d'une invitation ne se mêle pas à celui d'une conversation.
+    expect(invitationStates).not.toBe(assistantStates);
   });
 });
 

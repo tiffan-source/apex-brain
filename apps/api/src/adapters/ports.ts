@@ -16,6 +16,13 @@ import { TreeLocator } from '@org/tree-access';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 
 /**
+ * Où le workflow d'invitation garde l'état de ses instances : le même port que pour l'assistant
+ * (`WorkflowStateStore`), mais un stockage à lui. Chaque workflow a le sien, et deux stockages d'un même
+ * port demandent deux jetons : celui de l'assistant est la classe du port, celui-ci un symbole.
+ */
+export const INVITATION_WORKFLOW_STATES = Symbol('INVITATION_WORKFLOW_STATES');
+
+/**
  * Les ports que les modules métier attendent de l'infrastructure : ceux des domaines, ceux que les
  * workflows déclarent eux-mêmes, et ceux des mécanismes d'accès (le quota d'Akari, la place sur un
  * arbre). Un module d'adaptateurs (Supabase, Gemini, Firestore, Resend en production ; doublures en
@@ -40,6 +47,7 @@ export const PORTS = [
   AddMessageCommand,
   InteractiveAIProvider,
   WorkflowStateStore,
+  INVITATION_WORKFLOW_STATES,
   AkariRuleSource,
   AkariUsageJournal,
   Clock,

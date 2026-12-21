@@ -1,4 +1,4 @@
-import { IdGenerator } from '@org/chore';
+import { CoreError, IdGenerator, UNKNOWN_ERROR } from '@org/chore';
 import {
   AlreadyCollaboratorError,
   AlreadyInvitedError,
@@ -8,7 +8,7 @@ import {
   normalizeEmail,
 } from '@org/collaboration';
 import { ObjectiveNotFoundError, ObjectiveRepository } from '@org/objective';
-import { assign, fromPromise, setup } from 'xstate';
+import { assign, emit, fromPromise, setup } from 'xstate';
 import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.error';
 import { NotAMainObjectiveError } from '../errors/not-a-main-objective.error';
 import {
@@ -16,6 +16,7 @@ import {
   INVITATION_INVITED,
   INVITATION_NOT_INVITED,
   InvitationContext,
+  InvitationFailure,
   InviteCollaboratorInput,
   RecordedInvitation,
 } from '../model/invitation.model';
@@ -46,6 +47,18 @@ export type MachineDependencies = {
 
 export type InvitationEvent = { type: 'invitation.requested'; request: InviteCollaboratorInput };
 
+/**
+ * Les faits que la machine annonce (`emit`), sans savoir qui écoute : l'issue de l'invitation. Le runtime
+ * les remet au workflow (`InviteCollaboratorWorkflow`), qui en fait ses événements, sous
+ * `collaboration-invitation.<type>`, et les publie (leur catalogue : `events/invitation-events.ts` ;
+ * docs/adr/0010-runtime-des-workflows-et-bus-d-evenements.md).
+ */
+export type InvitationAnnouncement =
+  /** L'adresse est invitée : l'invitation est enregistrée, et son e-mail parti s'il en fallait un. */
+  | { type: 'invitation.succeeded'; invitationId: string }
+  /** L'invitation n'a pas abouti : le code du refus ou de la panne, son étape, son message. */
+  | { type: 'invitation.failed'; code: string; step: string; message: string };
+
 /** Celui à qui est l'arbre, et ce qu'il y vise. */
 type Target = { objectiveId: string; ownerId: string };
 
@@ -59,7 +72,31 @@ export function initialInvitationContext(): InvitationContext {
     objectiveTitle: '',
     writtenEmail: null,
     invitation: null,
-    failure: undefined,
+    failure: null,
+  };
+}
+
+/** Les refus que l'invitation dit par leur code. Toute autre erreur d'une étape est une panne. */
+const REFUSALS = [
+  ObjectiveNotFoundError,
+  NotAMainObjectiveError,
+  CannotInviteYourselfError,
+  AlreadyInvitedError,
+  AlreadyCollaboratorError,
+  FailToSendInvitationError,
+] as const;
+
+/**
+ * Ce que l'erreur d'une étape laisse dans le contexte : le code d'un refus listé, ou `UNKNOWN_ERROR` pour
+ * toute autre erreur, quel que soit le code qu'elle porte (celui d'une base de données, par exemple).
+ */
+function toFailure(error: unknown, step: string): InvitationFailure {
+  const refused = REFUSALS.some((Refusal) => error instanceof Refusal);
+
+  return {
+    code: refused ? (error as CoreError).code : UNKNOWN_ERROR,
+    step,
+    message: error instanceof Error ? error.message : String(error),
   };
 }
 
@@ -72,16 +109,21 @@ export function initialInvitationContext(): InvitationContext {
  * saisi n'enregistre rien) et envoyé après ; s'il ne part pas, l'invitation est défaite. Un compte existant
  * ne reçoit pas d'e-mail : il voit l'invitation dans l'application.
  *
- * Toute étape a un `onError` : une erreur arrête l'invitation (`NotInvited`), et le workflow la lit dans
- * `failure`. Une étape lève l'erreur qui dit son refus, celle du domaine qu'elle interroge
+ * Toute étape a un `onError` : une erreur arrête l'invitation (`NotInvited`), et laisse dans le contexte ce
+ * qui l'a arrêtée (`failure`). Une étape lève l'erreur qui dit son refus, celle du domaine qu'elle interroge
  * (`OBJECTIVE_NOT_FOUND` de l'objectif, `ALREADY_INVITED` de la collaboration…) ou la sienne
- * (`NOT_A_MAIN_OBJECTIVE`) ; toute autre erreur est une panne.
+ * (`NOT_A_MAIN_OBJECTIVE`) ; toute autre erreur est une panne (`UNKNOWN_ERROR`).
+ *
+ * Personne n'attend sa fin. La machine annonce son issue (`emit`) en entrant dans son état final,
+ * `invitation.succeeded` ou `invitation.failed` : c'est par là, et par les événements que le workflow en
+ * fait, que le reste de l'application l'apprend.
  */
 export const getMachine = (deps: MachineDependencies) =>
   setup({
     types: {
       context: {} as InvitationContext,
       events: {} as InvitationEvent,
+      emitted: {} as InvitationAnnouncement,
     },
     actors: {
       /**
@@ -199,7 +241,7 @@ export const getMachine = (deps: MachineDependencies) =>
           },
           onError: {
             target: INVITATION_NOT_INVITED,
-            actions: assign({ failure: ({ event }) => event.error }),
+            actions: assign({ failure: ({ event }) => toFailure(event.error, 'FindingObjective') }),
           },
         },
       },
@@ -221,7 +263,7 @@ export const getMachine = (deps: MachineDependencies) =>
           ],
           onError: {
             target: INVITATION_NOT_INVITED,
-            actions: assign({ failure: ({ event }) => event.error }),
+            actions: assign({ failure: ({ event }) => toFailure(event.error, 'CheckingInvitee') }),
           },
         },
       },
@@ -241,7 +283,7 @@ export const getMachine = (deps: MachineDependencies) =>
           },
           onError: {
             target: INVITATION_NOT_INVITED,
-            actions: assign({ failure: ({ event }) => event.error }),
+            actions: assign({ failure: ({ event }) => toFailure(event.error, 'WritingEmail') }),
           },
         },
       },
@@ -269,7 +311,7 @@ export const getMachine = (deps: MachineDependencies) =>
           ],
           onError: {
             target: INVITATION_NOT_INVITED,
-            actions: assign({ failure: ({ event }) => event.error }),
+            actions: assign({ failure: ({ event }) => toFailure(event.error, 'RecordingInvitation') }),
           },
         },
       },
@@ -301,20 +343,34 @@ export const getMachine = (deps: MachineDependencies) =>
           }),
           onDone: {
             target: INVITATION_NOT_INVITED,
-            // La panne du service d'e-mail, son adaptateur la journalise : le geste ne rend qu'un code.
-            actions: assign({ failure: () => new FailToSendInvitationError() }),
+            // La panne du service d'e-mail, son adaptateur la journalise : l'issue n'en dit que le code.
+            actions: assign({ failure: () => toFailure(new FailToSendInvitationError(), 'SendingEmail') }),
           },
-          // L'invitation n'a pas pu être défaite : elle reste, et c'est cette panne-là que le geste rend.
+          // L'invitation n'a pas pu être défaite : elle reste, et c'est cette panne-là que l'issue dit.
           onError: {
             target: INVITATION_NOT_INVITED,
-            actions: assign({ failure: ({ event }) => event.error }),
+            actions: assign({ failure: ({ event }) => toFailure(event.error, 'WithdrawingInvitation') }),
           },
         },
       },
 
-      [INVITATION_INVITED]: { type: 'final' },
+      [INVITATION_INVITED]: {
+        type: 'final',
+        entry: emit(({ context }) => ({
+          type: 'invitation.succeeded' as const,
+          // Ici, l'invitation est forcément enregistrée : on n'arrive à `Invited` qu'avec elle.
+          invitationId: (context.invitation as RecordedInvitation).id,
+        })),
+      },
 
-      [INVITATION_NOT_INVITED]: { type: 'final' },
+      [INVITATION_NOT_INVITED]: {
+        type: 'final',
+        // Annoncer ce que l'étape qui a arrêté l'invitation vient de poser dans le contexte.
+        entry: emit(({ context }) => ({
+          type: 'invitation.failed' as const,
+          ...(context.failure ?? toFailure(new Error('Unknown failure'), 'unknown')),
+        })),
+      },
     },
   });
 

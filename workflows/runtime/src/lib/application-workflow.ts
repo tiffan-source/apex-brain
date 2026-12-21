@@ -10,8 +10,10 @@ import type { WorkflowRuntime } from './workflow-runtime';
  * 1. décrire tout ce dont il a besoin (`TDependencies`) : les ports de sa machine, où garder l'état de ses
  *    instances, où publier ses événements. Le constructeur les reçoit et les garde dans `this.deps` ;
  * 2. dire dans `buildRuntime` comment bâtir son runtime : sa machine, sa définition, son stockage ;
- * 3. écrire ses gestes, qui demandent leurs instances à `this.runtime`. Un geste qui doit rendre l'issue
- *    d'une instance qui finit l'attend par `this.runtime.whenDone` : il n'écoute jamais l'acteur lui-même.
+ * 3. écrire ses gestes, qui demandent leurs instances à `this.runtime`. Un geste déclenche : il obtient
+ *    l'instance, lui envoie un événement et rend la main, sans attendre que la machine ait fini son
+ *    travail. Ce qu'elle en fait, elle l'annonce (`emit`) ; le workflow en fait ses événements
+ *    (`onAnnouncement`) et le reste de l'application y réagit.
  *
  * Tout ce qui fait le workflow se lit ainsi dans sa classe. Qui l'héberge (l'API) ne bâtit ni machine, ni
  * définition, ni runtime : il construit le workflow avec ses dépendances, et lui doit seulement son cycle

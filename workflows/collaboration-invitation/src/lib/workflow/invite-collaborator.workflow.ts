@@ -1,19 +1,12 @@
 import { IdGenerator, Result, runWithResult } from '@org/chore';
-import {
-  AlreadyCollaboratorError,
-  AlreadyInvitedError,
-  CannotInviteYourselfError,
-  CollaborationRepository,
-  CollaborationRight,
-} from '@org/collaboration';
-import { ObjectiveNotFoundError, ObjectiveRepository } from '@org/objective';
-import type { WorkflowInstance, WorkflowRuntimeOptions } from '@org/workflow-runtime';
+import { CollaborationRepository } from '@org/collaboration';
+import type { EventPublisher } from '@org/event-bus';
+import { ObjectiveRepository } from '@org/objective';
+import type { WorkflowAnnouncement, WorkflowInstance, WorkflowRuntimeOptions } from '@org/workflow-runtime';
 import { ApplicationWorkflow, WorkflowRuntime, WorkflowStateStore } from '@org/workflow-runtime';
-import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.error';
-import { NotAMainObjectiveError } from '../errors/not-a-main-objective.error';
+import { COLLABORATION_INVITATION_EVENTS, InvitationOutcomeEvent } from '../events/invitation-events';
 import {
   COLLABORATION_INVITATION_WORKFLOW,
-  INVITATION_INVITED,
   InvitationContext,
   InviteCollaboratorInput,
 } from '../model/invitation.model';
@@ -39,26 +32,37 @@ export type InviteCollaboratorWorkflowDependencies = {
 
   // Ce qu'il faut à son runtime.
 
-  /** Où l'état de chaque instance est gardé, le temps de l'invitation. */
+  /**
+   * Où l'état de chaque instance est gardé, pendant l'invitation et après : celui d'une invitation terminée
+   * y reste. Ce que dure cette trace dépend du stockage donné ici (en mémoire, elle s'arrête au redémarrage).
+   */
   workflowStates: WorkflowStateStore<InvitationContext>;
   /** Les journaux, l'inspection XState. */
   runtimeOptions?: WorkflowRuntimeOptions;
 
-  // Remplaçable dans les tests.
+  // Ce qu'il fait savoir au reste de l'application.
 
-  /** La clé d'une instance : une par invitation. Défaut : un UUID. */
-  newInstanceKey?: () => string;
+  /** Où il publie ses événements, sans savoir comment ils sont transportés ni qui les consomme. */
+  eventPublisher: EventPublisher;
+
+  // Remplaçables dans les tests.
+
+  /** L'id d'une demande d'invitation : la clé de son instance. Défaut : un UUID. */
+  newRequestId?: () => string;
+  /** L'id d'un événement. Défaut : un UUID. */
+  newEventId?: () => string;
 };
 
-/** Ce que rend l'invitation d'une adresse : l'invitation enregistrée, telle que le propriétaire la voit. */
+/**
+ * Ce que rend `invite` : la demande est prise en compte, rien de plus. Son issue n'est pas rendue ici : le
+ * workflow la publie (`events/invitation-events.ts`).
+ */
 export type InviteCollaboratorOutput = {
-  id: string;
-  objectiveId: string;
-  /** En minuscules et sans espaces autour. */
-  email: string;
-  right: CollaborationRight;
-  createdAt: Date;
+  /** La demande d'invitation : la clé de son instance, que portent les événements de son issue. */
+  requestId: string;
 };
+
+type InvitationInstance = WorkflowInstance<InvitationMachine>;
 
 /**
  * Le workflow « inviter un collaborateur ». Inviter n'est pas un cas d'usage de la collaboration : le geste
@@ -70,19 +74,24 @@ export type InviteCollaboratorOutput = {
  *   collaboration (qui est déjà invité, qui collabore déjà ; enregistrer, défaire), et trois ports à lui
  *   (le compte d'une adresse, la rédaction de l'e-mail, son envoi) ;
  * - comment il est hébergé : `buildRuntime` bâtit sa machine et la confie à un runtime, une instance par
- *   invitation. Elle finit avec l'invitation, invitée ou non : le runtime efface alors son état ;
- * - son geste : `invite`, qui lance une instance, attend sa fin et rend son issue.
+ *   demande d'invitation. Elle finit avec l'invitation, invitée ou non : elle quitte alors la mémoire, et
+ *   son état final reste dans le stockage ;
+ * - son geste : `invite`, qui déclenche une instance et rend la main. Il n'attend pas la fin de
+ *   l'invitation ;
+ * - ses événements : il fait de l'issue que sa machine annonce ses événements, typés (`toEvent`), et les
+ *   publie lui-même (`publish`). C'est par eux que le reste de l'application apprend qu'une invitation a
+ *   abouti ou non.
  *
  * Qui peut inviter se décide avant lui, à l'entrée de l'API (le rôle, la place sur l'arbre) : il ne
- * connaît ni rôles ni droits. Il vérifie seulement que l'objectif est à la personne, comme tout geste du
- * domaine.
+ * connaît ni rôles ni droits. Que l'objectif soit à la personne, sa machine le vérifie, comme tout geste du
+ * domaine : c'est sa première étape.
  */
 export class InviteCollaboratorWorkflow extends ApplicationWorkflow<
   InvitationMachine,
   InviteCollaboratorWorkflowDependencies
 > {
   /**
-   * Le runtime de l'invitation : sa machine, une instance par invitation.
+   * Le runtime de l'invitation : sa machine et sa définition, une instance par demande.
    *
    * Appelée par le constructeur de la classe mère : elle ne lit que `this.deps` (voir
    * `ApplicationWorkflow.buildRuntime`).
@@ -90,7 +99,7 @@ export class InviteCollaboratorWorkflow extends ApplicationWorkflow<
   protected buildRuntime(): WorkflowRuntime<InvitationMachine> {
     const { deps } = this;
 
-    // La machine ne reçoit que ses acteurs : elle ne connaît ni le runtime, ni le stockage.
+    // La machine ne reçoit que ses acteurs : elle ne connaît ni le runtime, ni le stockage, ni où publier.
     const machine = getMachine({
       objectives: deps.objectives,
       collaborations: deps.collaborations,
@@ -101,62 +110,83 @@ export class InviteCollaboratorWorkflow extends ApplicationWorkflow<
     });
 
     return new WorkflowRuntime(
-      { name: COLLABORATION_INVITATION_WORKFLOW, machine },
+      {
+        name: COLLABORATION_INVITATION_WORKFLOW,
+        machine,
+        // L'issue que la machine annonce devient un événement de l'invitation.
+        onAnnouncement: (announcement) => this.publish(announcement),
+      },
       deps.workflowStates,
       deps.runtimeOptions,
     );
   }
 
   /**
-   * Inviter une adresse e-mail à collaborer à son objectif principal, avec un droit.
+   * Demander l'invitation d'une adresse e-mail à collaborer à son objectif principal, avec un droit.
    *
-   * Dans l'ordre : l'objectif doit être à la personne, être principal, et l'adresse ne doit être ni la
-   * sienne, ni déjà invitée sur cet objectif, ni celle d'un collaborateur. L'invitation est alors
-   * enregistrée. Si aucun compte n'a l'adresse, un e-mail l'invite à rejoindre Apex : il est rédigé
-   * avant l'enregistrement (un modèle introuvable ou mal saisi n'enregistre rien et fait échouer le
-   * geste) et envoyé après ; s'il ne part pas, l'invitation est défaite et le geste échoue. Un compte
-   * existant ne reçoit pas d'e-mail : il voit l'invitation dans l'application.
+   * Le geste déclenche et rend la main : il crée l'instance de cette demande, lui remet la demande, et
+   * rend son id. L'invitation se déroule ensuite sans lui (`workflow/machine.ts`) : l'objectif doit être à
+   * la personne et être principal, l'adresse ne doit être ni la sienne, ni déjà invitée, ni celle d'un
+   * collaborateur ; l'invitation est alors enregistrée, et un e-mail part quand aucun compte n'a l'adresse.
    *
-   * La réponse est la même que l'adresse ait un compte ou non : le geste ne sert pas à savoir qui est
-   * inscrit. Personne ne devient collaborateur ici : il faut que l'invité accepte.
-   *
-   * Le geste attend la fin de l'invitation, e-mail compris. Seuls les refus listés ici sortent avec leur
-   * code ; toute autre erreur d'une étape est une panne (`UNKNOWN_ERROR`).
+   * Un échec rendu ici veut dire que la demande n'a pas été prise en compte (le stockage des états ne
+   * répond pas, par exemple) : aucune instance ne tourne. Un refus ou une panne de l'invitation elle-même
+   * n'est jamais rendu ici : le workflow le publie, comme sa réussite.
    */
   invite(input: InviteCollaboratorInput): Promise<Result<InviteCollaboratorOutput>> {
     return runWithResult<InviteCollaboratorOutput>(
       async () => {
-        // Une instance par invitation : deux invitations ne partagent rien, pas même une file d'attente.
-        const key = this.deps.newInstanceKey?.() ?? crypto.randomUUID();
-        const instance = (await this.runtime.obtain(key, { create: true })) as InvitationInstance;
+        // Une instance par demande, sous une clé neuve : deux invitations ne partagent rien, pas même une
+        // file d'attente. Le runtime refuse la clé d'une instance terminée plutôt que de la relancer.
+        const requestId = this.deps.newRequestId?.() ?? crypto.randomUUID();
+        const instance = (await this.runtime.obtain(requestId, { create: true })) as InvitationInstance;
 
         instance.actor.send({ type: 'invitation.requested', request: input });
-        const { value, context } = await this.runtime.whenDone(key);
-
-        if (value !== INVITATION_INVITED || !context.invitation) {
-          throw context.failure;
-        }
-
-        const { invitation } = context;
-        return {
-          id: invitation.id,
-          objectiveId: invitation.objectiveId,
-          email: invitation.email,
-          right: invitation.right,
-          createdAt: new Date(invitation.createdAt),
-        };
+        return { requestId };
       },
-      [
-        ObjectiveNotFoundError,
-        NotAMainObjectiveError,
-        CannotInviteYourselfError,
-        AlreadyInvitedError,
-        AlreadyCollaboratorError,
-        FailToSendInvitationError,
-      ],
-      'Failed to invite collaborator',
+      [],
+      'Failed to take the invitation request into account',
     );
   }
-}
 
-type InvitationInstance = WorkflowInstance<InvitationMachine>;
+  /**
+   * Publier l'événement d'une issue que la machine vient d'annoncer (docs/adr/0010). Le runtime la remet
+   * telle quelle, une fois sauvegardé l'état final qui l'a produite ; c'est ici qu'elle devient un événement
+   * de l'application. Une panne de la publication remonte au runtime, qui la journalise : elle n'atteint
+   * jamais la machine.
+   */
+  private publish(announcement: WorkflowAnnouncement<InvitationMachine>): Promise<void> {
+    return this.deps.eventPublisher.publish(this.toEvent(announcement));
+  }
+
+  /**
+   * L'événement d'une issue : son nom, et dans sa charge ce qu'il faut pour savoir de quelle demande il
+   * parle sans rien connaître du workflow. La demande est la clé de l'instance ; la personne et l'objectif
+   * sont dans le contexte de la machine, dont rien d'autre ne sort (ni l'adresse invitée, ni l'e-mail
+   * rédigé). Un fait ajouté à la machine doit trouver ici son événement : sans lui, ce fichier ne compile
+   * plus.
+   */
+  private toEvent({ key, fact, snapshot }: WorkflowAnnouncement<InvitationMachine>): InvitationOutcomeEvent {
+    const id = this.deps.newEventId?.() ?? crypto.randomUUID();
+    const request = {
+      requestId: key,
+      userId: snapshot.context.ownerId,
+      objectiveId: snapshot.context.objectiveId,
+    };
+
+    switch (fact.type) {
+      case 'invitation.succeeded':
+        return {
+          id,
+          type: COLLABORATION_INVITATION_EVENTS.invitationSucceeded,
+          payload: { ...request, invitationId: fact.invitationId },
+        };
+      case 'invitation.failed':
+        return {
+          id,
+          type: COLLABORATION_INVITATION_EVENTS.invitationFailed,
+          payload: { ...request, code: fact.code, step: fact.step, message: fact.message },
+        };
+    }
+  }
+}

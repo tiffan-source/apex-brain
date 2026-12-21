@@ -17,6 +17,9 @@ export type WorkflowAnnouncement<TMachine extends AnyStateMachine> = {
 /**
  * Ce qu'un workflow confie au runtime, dans son `buildRuntime` : son nom, sa machine (déjà munie de ses
  * ports), et ce que le runtime ne peut pas deviner seul. Le runtime ne sait rien d'autre du workflow.
+ *
+ * Rien ici ne dit si la machine finit ou non : le runtime héberge de la même façon celle qui revient au
+ * repos indéfiniment et celle qui atteint un état final.
  */
 export type WorkflowDefinition<TMachine extends AnyStateMachine> = {
   /** Le nom du workflow (`ai-assistant`). */
@@ -39,6 +42,10 @@ export type WorkflowDefinition<TMachine extends AnyStateMachine> = {
    * stockage est journalisée, le fait est remis quand même). Une erreur d'`onAnnouncement` est
    * journalisée, elle n'atteint jamais la machine. Au plus une fois : un fait se perd si le serveur tombe
    * entre la sauvegarde et la remise.
+   *
+   * C'est aussi par là qu'on apprend la fin d'une instance : la machine qui atteint un état final annonce
+   * son issue, et le runtime la remet ici une fois l'état final sauvegardé. Il n'y a pas d'autre moyen
+   * d'attendre cette fin.
    */
   onAnnouncement?: (announcement: WorkflowAnnouncement<TMachine>) => void | Promise<void>;
 };

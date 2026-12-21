@@ -21,14 +21,13 @@ import {
   collaboratorIdParam,
   collaboratorRightResponseSchema,
   invitationIdParam,
-  invitationResponseSchema,
+  invitationRequestResponseSchema,
   inviteCollaboratorSchema,
 } from './collaboration.schemas';
 import { TreeAccess } from '../tree-access/tree-access.decorators';
 
 const invalidBody = { status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() };
 const ownerOnly = { status: 403, description: 'OWNER_ONLY', schema: openApiErrorSchema() };
-const objectiveNotFound = { status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() };
 const invitationNotFound = { status: 404, description: 'INVITATION_NOT_FOUND', schema: openApiErrorSchema() };
 const collaboratorNotFound = {
   status: 404,
@@ -41,12 +40,15 @@ const collaboratorNotFound = {
  * celui du collaborateur qui le quitte (docs/adr/0012-collaboration-sur-un-objectif.md).
  *
  * Les gestes du propriétaire exigent le propriétaire : un collaborateur y reçoit `403 OWNER_ONLY`.
- * Une personne étrangère reçoit `404`, puisque chaque geste filtre sur le propriétaire : pour elle,
- * l'objectif à partager, l'invitation ou le collaborateur sont introuvables. Ils reçoivent donc
- * toujours l'id de la personne connectée.
+ * Chaque geste filtre sur le propriétaire, et reçoit donc toujours l'id de la personne connectée :
+ * pour une personne étrangère, l'objectif à partager, l'invitation ou le collaborateur sont
+ * introuvables.
  *
- * Inviter est un workflow (`InviteCollaboratorWorkflow`), les autres gestes des cas d'usage : la
- * route ne voit pas la différence, elle rend le résultat du geste.
+ * Les gestes qui sont des cas d'usage rendent leur résultat : la personne étrangère y reçoit `404`.
+ * Inviter est un workflow (`InviteCollaboratorWorkflow`) : la route le déclenche et répond `202` dès
+ * que la demande est prise en compte, sans attendre la fin de l'invitation. Ce que le workflow en
+ * décide (invitée, refusée, en panne), il le publie : ce n'est jamais la réponse de la route, pas même
+ * pour la personne étrangère, dont la demande est refusée par le workflow.
  */
 @ApiTags('collaboration')
 @ApiBearerAuth()
@@ -62,26 +64,30 @@ export class ObjectiveCollaborationController {
   ) {}
 
   @Post('invitations')
+  @HttpCode(HttpStatus.ACCEPTED)
   @Roles(['premium', 'admin'])
   @TreeAccess('owner', 'objectiveId')
   @ApiOperation({
     operationId: 'inviteCollaborator',
-    summary: 'Inviter une adresse e-mail à collaborer à son objectif principal, avec un droit',
+    summary:
+      'Demander l’invitation d’une adresse e-mail à collaborer à son objectif principal, avec un droit',
     description:
-      'Réservé aux rôles `premium` et `admin`. La réponse est la même que l’adresse ait un compte ou ' +
-      'non : sans compte, son titulaire reçoit un e-mail ; sinon il voit l’invitation dans ' +
-      'l’application. Personne ne devient collaborateur avant d’avoir accepté.',
+      'Réservé aux rôles `premium` et `admin`. La demande est prise en compte (`202`), et l’invitation se ' +
+      'déroule ensuite sans que la requête l’attende : la réponse ne dit pas si elle aboutit. Quand elle ' +
+      'aboutit, elle apparaît parmi les invitations en attente de l’objectif (`getObjectiveParticipants`) ; ' +
+      'sans compte à cette adresse, son titulaire reçoit un e-mail, sinon il la voit dans l’application. ' +
+      'Un refus (objectif introuvable ou qui n’est pas principal, sa propre adresse, adresse déjà invitée ' +
+      'ou déjà collaboratrice) ou une panne (l’e-mail qui ne part pas) n’est pas une réponse de cette ' +
+      'route : le serveur l’annonce par un événement, qui porte `requestId`. Personne ne devient ' +
+      'collaborateur avant d’avoir accepté.',
   })
-  @ApiResponse({ status: 201, schema: openApiSchema(invitationResponseSchema) })
+  @ApiResponse({
+    status: 202,
+    description: 'La demande est prise en compte ; son issue sera annoncée par un événement',
+    schema: openApiSchema(invitationRequestResponseSchema),
+  })
   @ApiResponse(invalidBody)
   @ApiResponse({ status: 403, description: 'FORBIDDEN, OWNER_ONLY', schema: openApiErrorSchema() })
-  @ApiResponse(objectiveNotFound)
-  @ApiResponse({
-    status: 409,
-    description: 'NOT_A_MAIN_OBJECTIVE, CANNOT_INVITE_YOURSELF, ALREADY_INVITED, ALREADY_COLLABORATOR',
-    schema: openApiErrorSchema(),
-  })
-  @ApiResponse({ status: 500, description: 'FAIL_TO_SEND_INVITATION', schema: openApiErrorSchema() })
   async invite(
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
@@ -209,7 +215,9 @@ export class InvitationsController {
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('invitationId', { schema: invitationIdParam }) invitationId: string,
   ) {
-    return unwrap(await this.acceptInvitation.execute({ invitationId, inviteeId: user.id, inviteeEmail: user.email }));
+    return unwrap(
+      await this.acceptInvitation.execute({ invitationId, inviteeId: user.id, inviteeEmail: user.email }),
+    );
   }
 
   @Post(':invitationId/decline')
@@ -221,6 +229,8 @@ export class InvitationsController {
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('invitationId', { schema: invitationIdParam }) invitationId: string,
   ): Promise<void> {
-    unwrap(await this.declineInvitation.execute({ invitationId, inviteeId: user.id, inviteeEmail: user.email }));
+    unwrap(
+      await this.declineInvitation.execute({ invitationId, inviteeId: user.id, inviteeEmail: user.email }),
+    );
   }
 }

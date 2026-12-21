@@ -1,9 +1,12 @@
+import { Logger } from '@nestjs/common';
+import type { InvitationOutcomeEvent } from '@org/collaboration-invitation';
+import { COLLABORATION_INVITATION_EVENTS, InviteCollaboratorWorkflow } from '@org/collaboration-invitation';
 import { seedCollaboration, seedInvitation } from '@org/collaboration/testing';
 import { seedObjective, seedTask } from '@org/objective/testing';
 import {
   acceptedInvitationResponseSchema,
   collaboratorRightResponseSchema,
-  invitationResponseSchema,
+  invitationRequestResponseSchema,
   invitationsResponseSchema,
   participantsResponseSchema,
   sharedObjectiveTreeResponseSchema,
@@ -12,14 +15,19 @@ import { objectiveTreeResponseSchema } from '../../src/objectives/bff/objective-
 import type { TestApp } from '../support/test-app';
 import { createTestApp } from '../support/test-app';
 
+const SUCCEEDED = COLLABORATION_INVITATION_EVENTS.invitationSucceeded;
+const FAILED = COLLABORATION_INVITATION_EVENTS.invitationFailed;
+
 describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () => {
   let t: TestApp;
+  let closed: boolean;
   let alice: ReturnType<TestApp['signIn']>;
   let bob: ReturnType<TestApp['signIn']>;
   let mallory: ReturnType<TestApp['signIn']>;
 
   beforeEach(async () => {
     t = await createTestApp();
+    closed = false;
     alice = t.signIn('alice@apex.test', ['premium'], { displayName: 'Alice Martin' });
     // Bob a un compte standard, sans nom : son nom affiché est son adresse.
     bob = t.signIn('bob@apex.test');
@@ -49,7 +57,10 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
     seedObjective(t.objectives.db, { id: 'o2', ownerId: alice.id, title: 'Apprendre le piano' });
   });
 
-  afterEach(() => t.close());
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    if (!closed) await t.close();
+  });
 
   const as = (who: { authorization: string }) => ({
     get: (path: string) => t.http().get(path).set('Authorization', who.authorization),
@@ -63,19 +74,58 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
   const invite = (who: { authorization: string }, objectiveId: string, body: object) =>
     as(who).post(`/v2/objectives/${objectiveId}/invitations`, body);
 
+  /**
+   * L'issue d'une demande d'invitation, telle que l'application l'apprend : l'événement que le workflow
+   * publie, une fois l'invitation faite, refusée ou en panne. La réponse de la route ne la dit pas.
+   */
+  const outcomeOf = (requestId: string) =>
+    vi.waitFor(() => {
+      const outcome = t.published.find(
+        (event) => (event.payload as { requestId?: string }).requestId === requestId,
+      );
+      expect(outcome, `l'issue de la demande ${requestId}`).toBeDefined();
+      return outcome as InvitationOutcomeEvent;
+    });
+
+  /** Demander une invitation (`202`), puis attendre son issue. */
+  const invited = async (who: { authorization: string }, objectiveId: string, body: object) => {
+    const response = await invite(who, objectiveId, body);
+    expect(response.status).toBe(202);
+    return outcomeOf(invitationRequestResponseSchema.parse(response.body).requestId);
+  };
+
+  const invitationEmailsOf = (objectiveId: string) =>
+    t.collaboration.db.invitationsOf(objectiveId).map((invitation) => invitation.email);
+
   it("de l'invitation au départ : l'invité ne voit rien avant d'accepter, puis tout l'arbre, puis plus rien", async () => {
-    // Alice invite Bob, qui a un compte : aucun e-mail ne part.
-    const invited = await invite(alice, 'o1', { email: 'bob@apex.test', right: 'write' });
-    expect(invited.status).toBe(201);
-    const invitation = invitationResponseSchema.parse(invited.body);
-    expect(invitation).toEqual({
+    // Alice demande l'invitation de Bob : la route prend la demande, sans rien dire de son issue.
+    const requested = await invite(alice, 'o1', { email: 'bob@apex.test', right: 'write' });
+    expect(requested.status).toBe(202);
+    const { requestId } = invitationRequestResponseSchema.strict().parse(requested.body);
+
+    // L'issue arrive par l'événement du workflow. Bob a un compte : aucun e-mail ne part.
+    const outcome = await outcomeOf(requestId);
+    if (outcome.type !== SUCCEEDED) throw new Error(`Invitation refusée : ${outcome.payload.code}`);
+    expect(outcome).toEqual({
       id: expect.any(String),
-      objectiveId: 'o1',
-      email: 'bob@apex.test',
-      right: 'write',
-      createdAt: expect.any(String),
+      type: 'collaboration-invitation.invitation.succeeded',
+      payload: { requestId, userId: alice.id, objectiveId: 'o1', invitationId: expect.any(String) },
     });
     expect(t.invitation.emailSender.outbox).toEqual([]);
+
+    // Alice la retrouve parmi les invitations en attente de son objectif : celle que l'événement nomme.
+    const pending = participantsResponseSchema.parse(
+      (await as(alice).get('/v2/bff/objectives/o1/participants')).body,
+    ).pendingInvitations;
+    expect(pending).toEqual([
+      {
+        id: outcome.payload.invitationId,
+        email: 'bob@apex.test',
+        right: 'write',
+        createdAt: expect.any(String),
+      },
+    ]);
+    const [invitation] = pending;
 
     // Bob voit qui l'invite, le titre et le droit proposé, et rien de l'arbre.
     const received = await as(bob).get('/v2/bff/invitations');
@@ -143,22 +193,60 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
   });
 
   describe('inviter (inviteCollaborator)', () => {
-    it("envoie un e-mail à l'adresse qui n'a pas de compte, et rend la même réponse", async () => {
-      const response = await invite(alice, 'o1', { email: '  Nouveau@Apex.Test ', right: 'read' });
+    it("prend la demande et répond 202 avec son id, sans attendre la fin de l'invitation", async () => {
+      // Le domaine objectif ne répond pas au workflow : l'invitation ne dépasse pas sa première étape.
+      vi.spyOn(t.objectives.objectiveRepository, 'findById').mockReturnValue(new Promise(() => undefined));
 
-      expect(response.status).toBe(201);
-      expect(invitationResponseSchema.parse(response.body)).toEqual({
-        id: expect.any(String),
-        objectiveId: 'o1',
-        email: 'nouveau@apex.test',
-        right: 'read',
-        createdAt: expect.any(String),
+      const response = await invite(alice, 'o1', { email: 'nouveau@apex.test', right: 'read' });
+
+      expect(response.status).toBe(202);
+      expect(invitationRequestResponseSchema.strict().parse(response.body)).toEqual({
+        requestId: expect.any(String),
       });
+      // Rien n'est encore fait, ni annoncé : la route n'a attendu ni l'un ni l'autre.
+      expect(t.app.get(InviteCollaboratorWorkflow).activeInstanceCount).toBe(1);
+      expect(t.published).toEqual([]);
+      expect(invitationEmailsOf('o1')).toEqual([]);
+    });
+
+    it("envoie un e-mail à l'adresse qui n'a pas de compte, et répond la même chose qu'elle en ait un ou non", async () => {
+      const withAccount = await invite(alice, 'o1', { email: 'bob@apex.test', right: 'read' });
+      const withoutAccount = await invite(alice, 'o1', { email: '  Nouveau@Apex.Test ', right: 'read' });
+
+      for (const response of [withAccount, withoutAccount]) {
+        expect(response.status).toBe(202);
+        expect(Object.keys(response.body)).toEqual(['requestId']);
+        await expect(outcomeOf(response.body.requestId)).resolves.toMatchObject({ type: SUCCEEDED });
+      }
+
+      expect(invitationEmailsOf('o1')).toEqual(['bob@apex.test', 'nouveau@apex.test']);
       const composed = await t.invitation.emailComposer.compose({
         invitedBy: { name: 'Alice Martin', email: 'alice@apex.test' },
         objectiveTitle: 'Courir un marathon',
       });
       expect(t.invitation.emailSender.outbox).toEqual([{ to: 'nouveau@apex.test', ...composed }]);
+    });
+
+    it('garde la trace de chaque demande terminée, invitée ou refusée, et plus aucune instance en mémoire', async () => {
+      const done = await invited(alice, 'o1', { email: 'bob@apex.test', right: 'write' });
+      const refused = await invited(alice, 'o1', { email: 'bob@apex.test', right: 'read' });
+      await vi.waitFor(() => expect(t.app.get(InviteCollaboratorWorkflow).activeInstanceCount).toBe(0));
+
+      await expect(t.invitationStates.findById(done.payload.requestId)).resolves.toMatchObject({
+        value: 'Invited',
+        context: {
+          objectiveId: 'o1',
+          ownerId: alice.id,
+          invitation: { email: 'bob@apex.test' },
+          failure: null,
+        },
+        persistedSnapshot: { status: 'done' },
+      });
+      await expect(t.invitationStates.findById(refused.payload.requestId)).resolves.toMatchObject({
+        value: 'NotInvited',
+        context: { failure: { code: 'ALREADY_INVITED', step: 'CheckingInvitee' } },
+        persistedSnapshot: { status: 'done' },
+      });
     });
 
     it('est réservé aux comptes premium et admin (403 FORBIDDEN), sur leur propre objectif', async () => {
@@ -170,9 +258,14 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
       const refused = await invite(standard, 'std', { email: 'bob@apex.test', right: 'read' });
       expect(refused.status).toBe(403);
       expect(refused.body).toEqual({ error: { code: 'FORBIDDEN', message: expect.any(String) } });
-      expect(t.collaboration.db.invitationsOf('std')).toEqual([]);
+      // Refusée à l'entrée : le workflow n'a rien lancé, il n'a donc rien à annoncer.
+      expect(t.published).toEqual([]);
 
-      expect((await invite(admin, 'adm', { email: 'bob@apex.test', right: 'read' })).status).toBe(201);
+      await expect(invited(admin, 'adm', { email: 'bob@apex.test', right: 'read' })).resolves.toMatchObject({
+        type: SUCCEEDED,
+      });
+      expect(invitationEmailsOf('std')).toEqual([]);
+      expect(invitationEmailsOf('adm')).toEqual(['bob@apex.test']);
     });
 
     it('un propriétaire redevenu standard garde ses invitations et ses collaborateurs, et peut toujours réduire un accès', async () => {
@@ -226,7 +319,25 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
         expect(response.status).toBe(400);
         expect(response.body.error.code).toBe('VALIDATION_ERROR');
       }
+      expect(t.published).toEqual([]);
       expect(t.collaboration.db.invitationsOf('o1')).toEqual([]);
+    });
+
+    it("répond 500 quand la demande ne peut pas être prise en compte : rien n'est lancé, rien n'est annoncé", async () => {
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      vi.spyOn(t.invitationStates, 'findById').mockRejectedValueOnce(new Error('Firestore indisponible'));
+
+      const response = await invite(alice, 'o1', { email: 'bob@apex.test', right: 'read' });
+
+      expect(response.status).toBe(500);
+      // Le détail de la panne reste au serveur.
+      expect(response.body).toEqual({
+        error: { code: 'UNKNOWN_ERROR', message: 'An unexpected error occurred' },
+      });
+      expect(logged).toHaveBeenCalledWith('UNKNOWN_ERROR: Firestore indisponible');
+      expect(t.app.get(InviteCollaboratorWorkflow).activeInstanceCount).toBe(0);
+      expect(t.published).toEqual([]);
+      expect(invitationEmailsOf('o1')).toEqual([]);
     });
   });
 
@@ -264,7 +375,10 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
       right: 'write',
     });
     expect(changed.status).toBe(200);
-    expect(collaboratorRightResponseSchema.strict().parse(changed.body)).toEqual({ id: bob.id, right: 'write' });
+    expect(collaboratorRightResponseSchema.strict().parse(changed.body)).toEqual({
+      id: bob.id,
+      right: 'write',
+    });
 
     const invalid = await as(alice).patch(`/v2/objectives/o1/collaborators/${bob.id}/change-right`, {
       right: 'owner',
@@ -289,18 +403,9 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
     });
 
     it.each([
-      [409, 'NOT_A_MAIN_OBJECTIVE', () => invite(alice, 's1', { email: 'nouveau@apex.test', right: 'read' })],
-      [409, 'CANNOT_INVITE_YOURSELF', () => invite(alice, 'o1', { email: 'Alice@Apex.Test', right: 'read' })],
-      [409, 'ALREADY_INVITED', () => invite(alice, 'o1', { email: 'DAVE@apex.test', right: 'write' })],
-      [409, 'ALREADY_COLLABORATOR', () => invite(alice, 'o1', { email: 'bob@apex.test', right: 'read' })],
       // Qui ne collabore pas n'a rien à quitter : une personne étrangère, et la propriétaire elle-même.
       [404, 'COLLABORATOR_NOT_FOUND', () => as(mallory).post('/v2/objectives/o1/leave')],
       [404, 'COLLABORATOR_NOT_FOUND', () => as(alice).post('/v2/objectives/o1/leave')],
-      [
-        404,
-        'OBJECTIVE_NOT_FOUND',
-        () => invite(alice, 'inconnu', { email: 'nouveau@apex.test', right: 'read' }),
-      ],
       // L'invitation est sur o1, pas sur o2 : introuvable depuis l'autre objectif.
       [404, 'INVITATION_NOT_FOUND', () => as(alice).delete('/v2/objectives/o2/invitations/i-dave')],
       // Pour une personne étrangère, il n'y a ni invitation à annuler, ni collaborateur à régler.
@@ -332,20 +437,122 @@ describe('v2 — collaboration sur un objectif : gestes et lectures (e2e)', () =
       expect(response.body).toEqual({ error: { code, message: expect.any(String) } });
     });
 
-    it("500 FAIL_TO_SEND_INVITATION quand l'e-mail ne part pas : aucune invitation ne reste", async () => {
+    it.each([
+      ['NOT_A_MAIN_OBJECTIVE', 's1', 'nouveau@apex.test'],
+      ['CANNOT_INVITE_YOURSELF', 'o1', 'Alice@Apex.Test'],
+      ['ALREADY_INVITED', 'o1', 'DAVE@apex.test'],
+      ['ALREADY_COLLABORATOR', 'o1', 'bob@apex.test'],
+      ['OBJECTIVE_NOT_FOUND', 'inconnu', 'nouveau@apex.test'],
+    ])(
+      "%s : un refus de l'invitation n'est pas la réponse de la route (202), le workflow le publie",
+      async (code, objectiveId, email) => {
+        const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+        const response = await invite(alice, objectiveId, { email, right: 'read' });
+
+        expect(response.status).toBe(202);
+        const { requestId } = invitationRequestResponseSchema.strict().parse(response.body);
+        await expect(outcomeOf(requestId)).resolves.toEqual({
+          id: expect.any(String),
+          type: 'collaboration-invitation.invitation.failed',
+          payload: {
+            requestId,
+            userId: alice.id,
+            objectiveId,
+            code,
+            step: expect.any(String),
+            message: expect.any(String),
+          },
+        });
+        // Rien de plus qu'avant la demande.
+        expect(invitationEmailsOf('o1')).toEqual(['dave@apex.test']);
+        // L'API le note sans alarme : il ne se voit dans aucune réponse.
+        await vi.waitFor(() =>
+          expect(warned).toHaveBeenCalledWith(
+            expect.stringContaining(
+              `Invitation request ${requestId} on objective ${objectiveId}: ${code} during `,
+            ),
+          ),
+        );
+      },
+    );
+
+    it("FAIL_TO_SEND_INVITATION quand l'e-mail ne part pas : publié par le workflow, journalisé en erreur, et aucune invitation ne reste", async () => {
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       t.invitation.emailSender.failure = new Error("Le service d'e-mail est en panne");
 
-      const response = await invite(alice, 'o1', { email: 'nouveau@apex.test', right: 'read' });
+      const outcome = await invited(alice, 'o1', { email: 'nouveau@apex.test', right: 'read' });
 
-      expect(response.status).toBe(500);
-      expect(response.body).toEqual({
-        error: { code: 'FAIL_TO_SEND_INVITATION', message: expect.any(String) },
+      expect(outcome).toMatchObject({
+        type: FAILED,
+        payload: { code: 'FAIL_TO_SEND_INVITATION', step: 'SendingEmail' },
       });
-      // Le message ne dit rien de la panne du service d'e-mail.
-      expect(response.body.error.message).not.toContain('en panne');
-      expect(t.collaboration.db.invitationsOf('o1').map((invitation) => invitation.email)).toEqual([
-        'dave@apex.test',
-      ]);
+      // L'événement ne dit rien de la panne du service d'e-mail.
+      expect(JSON.stringify(outcome)).not.toContain('en panne');
+      expect(invitationEmailsOf('o1')).toEqual(['dave@apex.test']);
+      // Une panne, pas un refus : la route en répondait `500`, l'API la journalise donc en erreur.
+      const line = expect.stringContaining(
+        `Invitation request ${outcome.payload.requestId} on objective o1: ` +
+          'FAIL_TO_SEND_INVITATION during SendingEmail: ',
+      );
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(line));
+      expect(warned).not.toHaveBeenCalledWith(line);
+    });
+
+    it("une panne de l'invitation est journalisée en erreur, avec son détail, qui ne sort pas du serveur", async () => {
+      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      t.invitation.emailComposer.failure = new Error('Missing e-mail template');
+
+      const response = await invite(alice, 'o1', { email: 'nouveau@apex.test', right: 'read' });
+      const outcome = await outcomeOf(response.body.requestId);
+
+      expect(response.status).toBe(202);
+      expect(JSON.stringify(response.body)).not.toContain('template');
+      expect(outcome).toMatchObject({
+        type: FAILED,
+        payload: { code: 'UNKNOWN_ERROR', step: 'WritingEmail' },
+      });
+      await vi.waitFor(() =>
+        expect(logged).toHaveBeenCalledWith(
+          `Invitation request ${response.body.requestId} on objective o1: ` +
+            'UNKNOWN_ERROR during WritingEmail: Missing e-mail template',
+        ),
+      );
+      expect(invitationEmailsOf('o1')).toEqual(['dave@apex.test']);
+    });
+  });
+
+  it("publie encore, à l'arrêt du serveur, l'issue d'une invitation qui s'achève, et garde son état final", async () => {
+    // Le stockage des états ne répond plus : l'invitation se fait, mais ni son état final ni son issue
+    // ne sont encore partis.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const save = t.invitationStates.save.bind(t.invitationStates);
+    vi.spyOn(t.invitationStates, 'save').mockImplementation(async (state) => {
+      await gate;
+      return save(state);
+    });
+
+    const response = await invite(alice, 'o1', { email: 'bob@apex.test', right: 'read' });
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(invitationEmailsOf('o1')).toEqual(['bob@apex.test']));
+    expect(t.published).toEqual([]);
+
+    // L'arrêt en est au workflow, qui attend ses sauvegardes : le stockage répond de nouveau.
+    const shutdown = vi.spyOn(t.app.get(InviteCollaboratorWorkflow), 'shutdown');
+    closed = true;
+    const closing = t.close();
+    await vi.waitFor(() => expect(shutdown).toHaveBeenCalled());
+    release();
+    await closing;
+
+    expect(t.published).toMatchObject([
+      { type: SUCCEEDED, payload: { requestId: response.body.requestId, objectiveId: 'o1' } },
+    ]);
+    await expect(t.invitationStates.findById(response.body.requestId)).resolves.toMatchObject({
+      value: 'Invited',
+      persistedSnapshot: { status: 'done' },
     });
   });
 

@@ -73,9 +73,13 @@ describe('v2 — document OpenAPI (e2e)', () => {
     expect(forbidden('/v2/objectives/{objectiveId}', 'delete')).toBe('OWNER_ONLY');
     expect(forbidden('/v2/tasks/{taskId}', 'delete')).toBe('OWNER_ONLY');
     expect(forbidden('/v2/objectives/{objectiveId}/invitations', 'post')).toBe('FORBIDDEN, OWNER_ONLY');
-    expect(operation('/v2/objectives/{objectiveId}/invitations', 'post').responses['409'].description).toBe(
-      'NOT_A_MAIN_OBJECTIVE, CANNOT_INVITE_YOURSELF, ALREADY_INVITED, ALREADY_COLLABORATOR',
-    );
+    // Inviter déclenche un workflow : la route prend la demande (202) et rend son id. Ce que le workflow
+    // en décide (invitée, refusée, en panne) n'est pas une réponse de la route.
+    const invite = operation('/v2/objectives/{objectiveId}/invitations', 'post');
+    expect(Object.keys(invite.responses).sort()).toEqual(['202', '400', '403']);
+    expect(invite.responses['202'].content['application/json'].schema.properties).toEqual({
+      requestId: expect.objectContaining({ type: 'string' }),
+    });
     // Rien à déclarer là où l'arbre d'un autre n'est pas visé.
     expect(operation('/v2/objectives', 'post').responses['403']).toBeUndefined();
     expect(operation('/v2/bff/objective-tree', 'get').responses['403']).toBeUndefined();

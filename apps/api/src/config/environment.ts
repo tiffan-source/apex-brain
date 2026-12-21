@@ -32,6 +32,11 @@ export const environmentSchema = z
     GEMINI_API_KEY: z.string().min(1),
     GEMINI_MODEL: z.string().min(1).default('gemini-3.8-flash'),
 
+    /**
+     * Où vit l'état des workflows (l'assistant, l'invitation), chacun dans son stockage : `firestore`, ou
+     * `memory` pour le développement et les tests. L'état d'une instance terminée y reste : en mémoire, sa
+     * trace s'arrête au redémarrage.
+     */
     WORKFLOW_STATE_STORE: z.enum(['firestore', 'memory']).default('firestore'),
     /** Où vivent les règles et le journal d'usage d'Akari (docs/adr/0009-droits-akari.md). */
     AKARI_ACCESS_STORE: z.enum(['firestore', 'memory']).default('firestore'),

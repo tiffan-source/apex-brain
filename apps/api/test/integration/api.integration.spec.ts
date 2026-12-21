@@ -1,9 +1,11 @@
 import type { INestApplication } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { InteractiveAIProvider } from '@org/ai';
 import { ScriptedAIProvider } from '@org/ai/testing';
-import type { InMemoryEmailSender } from '@org/collaboration-invitation';
+import type { InMemoryEmailSender, InvitationOutcomeEvent } from '@org/collaboration-invitation';
 import { EmailSender, InvitationEmailComposer } from '@org/collaboration-invitation';
+import type { BusEvent } from '@org/event-bus';
 import { SupabaseClientDataAccess } from '@org/supabase';
 import request from 'supertest';
 import { ProductionAdaptersModule } from '../../src/adapters/production-adapters.module';
@@ -22,6 +24,8 @@ const enabled = process.env['SUPABASE_INTEGRATION'] === '1';
 describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
   let app: INestApplication;
   const ai = new ScriptedAIProvider();
+  /** Tout ce que l'application publie, dans l'ordre : l'émetteur de NestJS, écouté à côté de ses handlers. */
+  const published: BusEvent[] = [];
 
   beforeAll(async () => {
     const environment = loadEnvironment({
@@ -49,6 +53,7 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
     app = moduleRef.createNestApplication({ logger: false });
     configureApp(app, environment);
     await app.init();
+    app.get(EventEmitter2).onAny((_type, event: BusEvent) => void published.push(event));
   });
 
   afterAll(() => app?.close());
@@ -316,40 +321,75 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
     const premiumAlice = { authorization: `Bearer ${renewed.body.session.accessToken}` };
     expect((await http().get('/v2/auth/me').set(as(premiumAlice))).body.roles).toEqual(['premium']);
 
-    // Inviter : Bob a un compte à cette adresse (écrite autrement), aucun e-mail ne part.
-    const sent = outbox.length;
-    const invited = await http()
-      .post(invitationsOf)
-      .set(as(premiumAlice))
-      .send({ email: ` ${bob.email.toUpperCase()} `, right: 'write' });
-    expect(invited.status).toBe(201);
-    expect(invited.body).toMatchObject({ objectiveId, email: bob.email, right: 'write' });
-    expect(outbox).toHaveLength(sent);
-    const invitationId = invited.body.id as string;
+    // Inviter déclenche un workflow : la route prend la demande (202), et l'issue arrive par
+    // l'événement que le workflow publie.
+    const request = async (email: string, right: string, target = invitationsOf) => {
+      const response = await http().post(target).set(as(premiumAlice)).send({ email, right });
+      expect(response.status).toBe(202);
+      expect(Object.keys(response.body)).toEqual(['requestId']);
+      const requestId = response.body.requestId as string;
 
-    // Une adresse sans compte reçoit un e-mail, et la réponse est la même.
+      return vi.waitFor(
+        () => {
+          const outcome = published.find(
+            (event) => (event.payload as { requestId?: string }).requestId === requestId,
+          );
+          expect(outcome, `l'issue de la demande ${requestId}`).toBeDefined();
+          return outcome as InvitationOutcomeEvent;
+        },
+        { timeout: 3_000, interval: 20 },
+      );
+    };
+    /** L'invitation en attente de cette adresse, telle que la propriétaire la lit. */
+    const pendingInvitation = async (email: string) => {
+      const participants = await http()
+        .get(`/v2/bff/objectives/${objectiveId}/participants`)
+        .set(as(premiumAlice));
+      const pending = participants.body.pendingInvitations as Array<{ id: string; email: string }>;
+      return pending.find((invitation) => invitation.email === email) as {
+        id: string;
+        email: string;
+        right: string;
+        createdAt: string;
+      };
+    };
+
+    // Bob a un compte à cette adresse (écrite autrement) : aucun e-mail ne part.
+    const sent = outbox.length;
+    const invitedBob = await request(` ${bob.email.toUpperCase()} `, 'write');
+    expect(invitedBob).toMatchObject({
+      type: 'collaboration-invitation.invitation.succeeded',
+      payload: { userId: alice.id, objectiveId },
+    });
+    expect(outbox).toHaveLength(sent);
+    const invited = await pendingInvitation(bob.email);
+    expect(invited).toMatchObject({ email: bob.email, right: 'write' });
+    const invitationId = invited.id;
+
+    // Une adresse sans compte reçoit un e-mail, et l'issue est la même.
     const stranger = `sans-compte-${Date.now()}@apex.test`;
-    const invitedStranger = await http()
-      .post(invitationsOf)
-      .set(as(premiumAlice))
-      .send({ email: stranger, right: 'read' });
-    expect(invitedStranger.status).toBe(201);
-    expect(Object.keys(invitedStranger.body).sort()).toEqual(Object.keys(invited.body).sort());
+    const invitedStrangerOutcome = await request(stranger, 'read');
+    expect(invitedStrangerOutcome.type).toBe(invitedBob.type);
+    expect(Object.keys(invitedStrangerOutcome.payload).sort()).toEqual(
+      Object.keys(invitedBob.payload).sort(),
+    );
     const composed = await app.get(InvitationEmailComposer, { strict: false }).compose({
       invitedBy: { name: alice.email, email: alice.email },
       objectiveTitle: 'Courir un marathon',
     });
     expect(outbox.slice(sent)).toEqual([{ to: stranger, ...composed }]);
+    const invitedStranger = await pendingInvitation(stranger);
 
-    // Les mêmes refus que sur les doublures : déjà invitée, soi-même, une étape.
+    // Les mêmes refus que sur les doublures : déjà invitée, soi-même, une étape. Le workflow les publie.
     const codeOf = async (email: string, target = invitationsOf) => {
-      const response = await http().post(target).set(as(premiumAlice)).send({ email, right: 'read' });
-      return [response.status, response.body.error?.code];
+      const outcome = await request(email, 'read', target);
+      return [outcome.type, (outcome.payload as { code?: string }).code];
     };
-    await expect(codeOf(bob.email)).resolves.toEqual([409, 'ALREADY_INVITED']);
-    await expect(codeOf(alice.email)).resolves.toEqual([409, 'CANNOT_INVITE_YOURSELF']);
+    const failed = 'collaboration-invitation.invitation.failed';
+    await expect(codeOf(bob.email)).resolves.toEqual([failed, 'ALREADY_INVITED']);
+    await expect(codeOf(alice.email)).resolves.toEqual([failed, 'CANNOT_INVITE_YOURSELF']);
     await expect(codeOf(mallory.email, `/v2/objectives/${stage.body.id}/invitations`)).resolves.toEqual([
-      409,
+      failed,
       'NOT_A_MAIN_OBJECTIVE',
     ]);
 
@@ -361,7 +401,7 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
         objectiveTitle: 'Courir un marathon',
         right: 'write',
         invitedBy: { name: alice.email, email: alice.email },
-        createdAt: invited.body.createdAt,
+        createdAt: invited.createdAt,
       },
     ]);
     expect((await http().get('/v2/bff/shared-objective-tree').set(as(bob))).body).toEqual({ objectives: [] });
@@ -410,10 +450,10 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
     const forOwner = await http().get(`/v2/bff/objectives/${objectiveId}/participants`).set(as(premiumAlice));
     expect(forOwner.body.pendingInvitations).toEqual([
       {
-        id: invitedStranger.body.id,
+        id: invitedStranger.id,
         email: stranger,
         right: 'read',
-        createdAt: invitedStranger.body.createdAt,
+        createdAt: invitedStranger.createdAt,
       },
     ]);
 
@@ -425,7 +465,7 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
 
     // La collaboration répond avec ses mots : une personne étrangère n'y trouve ni l'invitation en
     // attente, ni le collaborateur ; et la propriétaire, qui n'est pas collaboratrice, n'a rien à quitter.
-    const cancelled = await http().delete(`${invitationsOf}/${invitedStranger.body.id}`).set(as(mallory));
+    const cancelled = await http().delete(`${invitationsOf}/${invitedStranger.id}`).set(as(mallory));
     expect([cancelled.status, cancelled.body.error.code]).toEqual([404, 'INVITATION_NOT_FOUND']);
     const removed = await http()
       .delete(`/v2/objectives/${objectiveId}/collaborators/${bob.id}`)

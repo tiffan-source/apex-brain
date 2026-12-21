@@ -35,11 +35,22 @@ export type WorkflowInstance<TMachine extends AnyStateMachine> = {
   readonly actor: Actor<TMachine>;
 };
 
-/** Qui attend la fin d'une instance (`whenDone`). */
-type Waiter<TMachine extends AnyStateMachine> = {
-  resolve: (snapshot: SnapshotFrom<TMachine>) => void;
-  reject: (reason: Error) => void;
-};
+/**
+ * `obtain(clé, { create: true })` refuse la clé d'une instance terminée : la créer écraserait son état
+ * final, la restaurer la relancerait. Une nouvelle exécution est une nouvelle instance, sous sa propre clé.
+ */
+export class WorkflowInstanceFinishedError extends Error {
+  constructor(
+    readonly workflow: string,
+    readonly key: string,
+  ) {
+    super(
+      `Workflow ${workflow}: the instance ${key} has finished and is never started again. ` +
+        'A new run is a new instance: give it its own key.',
+    );
+    this.name = 'WorkflowInstanceFinishedError';
+  }
+}
 
 type Tracked<TMachine extends AnyStateMachine> = {
   key: string;
@@ -50,8 +61,11 @@ type Tracked<TMachine extends AnyStateMachine> = {
   subscription?: Subscription;
   /** Les faits annoncés pendant la transition en cours, remis au workflow après la sauvegarde de son état. */
   announced: Array<EmittedFrom<TMachine>>;
-  /** Ceux qui attendent que la machine atteigne un état final. */
-  waiting: Array<Waiter<TMachine>>;
+  /**
+   * L'état final que le stockage a refusé. Tant qu'il est là, l'instance terminée reste en mémoire : le
+   * stockage tient peut-être encore son état d'avant la fin, que rien ne doit restaurer.
+   */
+  unsavedFinalState?: StoredWorkflowState<ContextFrom<TMachine>>;
 };
 
 const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -64,6 +78,11 @@ const consoleLogger: WorkflowLogger = {
 /** Au repos par défaut : aucune étape en cours, c'est-à-dire aucun acteur invoqué. */
 function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
   return Object.keys((snapshot as AnyMachineSnapshot).children ?? {}).length === 0;
+}
+
+/** L'état stocké est-il celui d'une instance terminée ? Son snapshot XState le dit. */
+function isFinished(state: StoredWorkflowState): boolean {
+  return (state.persistedSnapshot as Snapshot<unknown> | undefined)?.status === 'done';
 }
 
 /**
@@ -81,10 +100,15 @@ function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
  * événements de l'application et les publier, c'est l'affaire du workflow. Une erreur du workflow ne
  * remonte jamais dans la machine.
  *
- * Une machine peut ne jamais finir (une conversation, qui revient au repos entre deux tours) ou finir (un
- * geste mené jusqu'à son terme). Quand elle atteint un état final, l'instance a fini : ses derniers faits
- * sont remis au workflow, son état stocké est effacé, elle quitte la mémoire, et qui attendait sa fin
- * (`whenDone`) reçoit son dernier état. Sa clé est de nouveau libre.
+ * Une machine peut ne jamais finir (une conversation, qui revient au repos entre deux tours) ou atteindre
+ * un état final (un geste mené jusqu'à son terme) : le runtime héberge les deux de la même façon. La
+ * transition vers un état final est une transition comme les autres : son snapshot est sauvegardé à son
+ * tour dans la file, puis ses faits sont remis au workflow. L'instance quitte alors la mémoire, et son
+ * état final reste dans le stockage : finir n'efface pas la trace d'une instance. Une instance terminée
+ * n'est plus jamais restaurée ni relancée, et sa clé ne redevient pas libre (seul `forget` l'efface).
+ *
+ * Personne n'attend la fin d'une instance par le runtime : qui veut la connaître réagit aux événements
+ * que le workflow publie.
  *
  * C'est le workflow qui bâtit son runtime, dès sa construction (`ApplicationWorkflow.buildRuntime`) :
  * l'application qui héberge le workflow n'en construit pas.
@@ -133,51 +157,45 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   /**
    * L'instance de cette clé : en mémoire, sinon restaurée depuis son état stocké, sinon (si `create`)
    * créée. `null` quand rien n'existe et que `create` est faux.
+   *
+   * Une instance terminée n'est jamais rendue, restaurée ni recréée : `null` si `create` est faux, comme
+   * pour une clé sans instance vivante ; avec `create`, la demande est refusée
+   * (`WorkflowInstanceFinishedError`) plutôt que d'écraser son état final en silence.
    */
   obtain(key: string, { create }: { create: boolean }): Promise<WorkflowInstance<TMachine> | null> {
     return this.withLock(key, async () => {
       const tracked = this.instances.get(key);
 
-      if (tracked && (tracked.actor.getSnapshot() as AnyMachineSnapshot).status === 'active') {
-        tracked.lastActivity = Date.now();
-        return tracked;
-      }
-
       if (tracked) {
-        // Acteur arrêté par une erreur inattendue : on repart de son dernier état stocké. Une machine
-        // arrivée à son terme n'en a plus : sa clé repart de zéro.
+        const { status } = tracked.actor.getSnapshot() as AnyMachineSnapshot;
+
+        if (status === 'active') {
+          tracked.lastActivity = Date.now();
+          return tracked;
+        }
+
+        // Sa machine vient d'atteindre un état final, et son dernier snapshot est peut-être encore en
+        // route vers le stockage, qui tient alors l'état d'avant la fin. La mémoire fait foi : on ne
+        // relit pas le stockage, on n'y restaure rien.
+        if (status === 'done') return this.refuseFinished(key, create);
+
+        // Acteur arrêté par une erreur inattendue : on repart de son dernier état stocké.
         await this.release(key, tracked);
       }
 
       const state = await this.store.findById(key);
 
-      if (state) return this.startRestored(key, state);
+      if (!state) return create ? this.track(key, this.createActor()) : null;
+      if (isFinished(state)) return this.refuseFinished(key, create);
 
-      return create ? this.track(key, this.createActor()) : null;
+      return this.startRestored(key, state);
     });
   }
 
   /**
-   * Attendre la fin de l'instance de cette clé : rend son dernier état une fois que sa machine a atteint un
-   * état final, que ses derniers faits ont été remis au workflow et que son état stocké est effacé.
-   *
-   * À appeler dans la foulée de l'événement qui lance l'instance : une instance qui a fini n'est plus en
-   * mémoire. Échoue si aucune instance de cette clé ne s'y trouve, ou si elle s'arrête avant d'avoir fini
-   * (arrêt du serveur, oubli, erreur inattendue de son acteur).
-   */
-  whenDone(key: string): Promise<SnapshotFrom<TMachine>> {
-    const tracked = this.instances.get(key);
-
-    if (!tracked) {
-      return Promise.reject(new Error(`Workflow ${this.name}: no instance ${key} in memory to wait for`));
-    }
-
-    return new Promise((resolve, reject) => tracked.waiting.push({ resolve, reject }));
-  }
-
-  /**
-   * Oublier une instance : l'acteur s'arrête, même en pleine étape, et l'état stocké disparaît. Une panne du
-   * stockage est journalisée sans remonter.
+   * Oublier une instance : l'acteur s'arrête, même en pleine étape, et l'état stocké disparaît, final ou
+   * non. C'est la seule suppression : sa clé redevient alors libre. Une panne du stockage est journalisée
+   * sans remonter.
    */
   forget(key: string): Promise<void> {
     return this.withLock(key, async () => {
@@ -190,7 +208,6 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
         tracked.subscription?.unsubscribe();
         tracked.actor.stop();
         await tracked.persisting;
-        this.abandon(tracked);
       }
 
       try {
@@ -204,6 +221,9 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   /**
    * Libérer la mémoire des instances au repos depuis plus que le délai d'inactivité. Elles restent stockées
    * et seront restaurées au prochain accès. Rend les clés libérées.
+   *
+   * C'est aussi le nouvel essai d'une instance terminée dont l'état final n'a pas pu être sauvegardé : elle
+   * ne quitte la mémoire qu'une fois cet état dans le stockage.
    */
   async evictIdle(now = Date.now()): Promise<string[]> {
     const evicted: string[] = [];
@@ -212,6 +232,18 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       await this.withLock(key, async () => {
         const tracked = this.instances.get(key);
         if (!tracked) return;
+
+        if ((tracked.actor.getSnapshot() as AnyMachineSnapshot).status === 'done') {
+          // Une instance terminée ne se libère pas au délai d'inactivité : c'est la fin de sa file qui
+          // la libère, une fois son état final sauvegardé et ses derniers faits remis. On l'attend,
+          // puis on retente la sauvegarde si le stockage l'avait refusée.
+          await tracked.persisting;
+          if (tracked.unsavedFinalState && (await this.saveFinalState(tracked))) {
+            this.conclude(tracked);
+            evicted.push(key);
+          }
+          return;
+        }
 
         if (!this.isResting(tracked.actor.getSnapshot()) || now - tracked.lastActivity < this.idleTimeoutMs)
           return;
@@ -224,10 +256,18 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     return evicted;
   }
 
-  /** Attendre les sauvegardes en cours puis arrêter toutes les instances (arrêt du serveur). */
+  /**
+   * Attendre les sauvegardes en cours puis arrêter toutes les instances (arrêt du serveur). Une instance en
+   * train de finir est attendue comme les autres : son état final est sauvegardé, ses derniers faits remis.
+   */
   async shutdown(): Promise<void> {
     for (const [key, tracked] of [...this.instances]) {
-      await this.withLock(key, () => this.release(key, tracked));
+      await this.withLock(key, async () => {
+        await this.release(key, tracked);
+        // Dernier essai pour un état final que le stockage avait refusé : après l'arrêt, plus rien en
+        // mémoire ne dira que cette instance a fini.
+        await this.saveFinalState(tracked);
+      });
     }
   }
 
@@ -239,6 +279,12 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       const current = [...this.instances.values()].map((tracked) => tracked.persisting);
       if (current.every((chain) => chains.includes(chain))) return;
     }
+  }
+
+  /** Une instance terminée ne se rend pas : rien pour qui ne crée pas, un refus pour qui voulait créer. */
+  private refuseFinished(key: string, create: boolean): null {
+    if (create) throw new WorkflowInstanceFinishedError(this.name, key);
+    return null;
   }
 
   private startRestored(key: string, state: StoredWorkflowState<ContextFrom<TMachine>>): Tracked<TMachine> {
@@ -263,7 +309,6 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
       lastActivity: Date.now(),
       persisting: Promise.resolve(),
       announced: [],
-      waiting: [],
     };
 
     // XState remet les faits d'une transition avant de notifier ses observateurs : ils attendent ici la
@@ -277,10 +322,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
         tracked.lastActivity = Date.now();
         this.schedulePersist(tracked, snapshot);
       },
-      error: (error) => {
-        this.logger.error(`Workflow ${key} stopped on an unexpected error`, error);
-        this.abandon(tracked, error);
-      },
+      error: (error) => this.logger.error(`Workflow ${key} stopped on an unexpected error`, error),
     });
 
     actor.start();
@@ -288,17 +330,18 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     return tracked;
   }
 
+  /**
+   * Une transition : sauvegarder son snapshot, remettre ses faits, et, si elle mène à un état final, libérer
+   * l'instance. Un seul chemin pour toutes les transitions, la dernière comprise.
+   *
+   * XState ne remet ici que des snapshots actifs ou finaux (`done`). Un acteur arrêté par une erreur
+   * inattendue (`error`) ou par le runtime lui-même (`stopped`) ne passe pas par là : son dernier état
+   * stocké reste celui d'une instance à reprendre.
+   */
   private schedulePersist(tracked: Tracked<TMachine>, snapshot: SnapshotFrom<TMachine>): void {
     const machineSnapshot = snapshot as AnyMachineSnapshot;
     const facts = tracked.announced.splice(0);
-
-    if (machineSnapshot.status !== 'active') {
-      // La machine a atteint un état final : ses derniers faits, puis la fin de l'instance.
-      tracked.persisting = tracked.persisting
-        .then(() => this.announce(tracked.key, facts, snapshot))
-        .then(() => this.conclude(tracked, snapshot));
-      return;
-    }
+    const finished = machineSnapshot.status === 'done';
 
     // Copie figée au moment de la transition (les dates deviennent des chaînes, comme en base).
     const state = JSON.parse(
@@ -314,8 +357,22 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     // Sauvegarder, puis remettre les faits : qui relit l'état après un fait ne le trouve pas en retard sur lui.
     tracked.persisting = tracked.persisting
       .then(() => this.store.save(state))
-      .catch((error) => this.logger.error(`Failed to persist workflow ${tracked.key}`, error))
-      .then(() => this.announce(tracked.key, facts, snapshot));
+      .catch((error) => {
+        this.logger.error(`Failed to persist workflow ${tracked.key}`, error);
+        if (!finished) return;
+
+        // Aucune transition ne viendra réécrire l'état d'une instance terminée : on garde celui-ci pour
+        // un nouvel essai (`evictIdle`, `shutdown`), et l'instance reste en mémoire d'ici là.
+        tracked.unsavedFinalState = state;
+        this.logger.warn(
+          `Workflow ${tracked.key} has finished but its final state is not persisted: ` +
+            'it stays in memory until it is',
+        );
+      })
+      .then(() => this.announce(tracked.key, facts, snapshot))
+      .then(() => {
+        if (finished && !tracked.unsavedFinalState) this.conclude(tracked);
+      });
   }
 
   /**
@@ -343,35 +400,33 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   }
 
   /**
-   * Une instance dont la machine a atteint un état final a fini : plus rien ne la reprendra. Son état
-   * stocké est effacé (le restaurer relancerait sa dernière étape), elle quitte la mémoire, et qui attendait
-   * sa fin reçoit son dernier état. Une panne du stockage est journalisée sans remonter.
+   * Libérer la mémoire d'une instance terminée : plus rien ne la reprendra. Son état final, lui, reste
+   * dans le stockage.
+   *
+   * Appelée depuis la file des sauvegardes, elle n'attend rien : `release`, qui attend cette file,
+   * s'attendrait elle-même. XState a déjà arrêté l'acteur d'une machine arrivée à son terme.
    */
-  private async conclude(tracked: Tracked<TMachine>, snapshot: SnapshotFrom<TMachine>): Promise<void> {
-    try {
-      await this.store.delete(tracked.key);
-    } catch (error) {
-      this.logger.error(
-        `Workflow ${tracked.key}: the state of the finished instance could not be deleted`,
-        error,
-      );
-    }
-
+  private conclude(tracked: Tracked<TMachine>): void {
     tracked.subscription?.unsubscribe();
     if (this.instances.get(tracked.key) === tracked) this.instances.delete(tracked.key);
-    tracked.waiting.splice(0).forEach(({ resolve }) => resolve(snapshot));
   }
 
-  /** L'instance s'arrête sans avoir fini : qui attendait sa fin l'apprend. */
-  private abandon(tracked: Tracked<TMachine>, cause?: unknown): void {
-    const waiting = tracked.waiting.splice(0);
-    if (waiting.length === 0) return;
+  /**
+   * Nouvel essai pour un état final que le stockage avait refusé. Vrai quand il n'en reste pas à
+   * sauvegarder. Une nouvelle panne est journalisée sans remonter.
+   */
+  private async saveFinalState(tracked: Tracked<TMachine>): Promise<boolean> {
+    const state = tracked.unsavedFinalState;
+    if (!state) return true;
 
-    const reason =
-      cause instanceof Error
-        ? cause
-        : new Error(`Workflow ${this.name}: the instance ${tracked.key} stopped before it finished`);
-    waiting.forEach(({ reject }) => reject(reason));
+    try {
+      await this.store.save(state);
+      tracked.unsavedFinalState = undefined;
+      return true;
+    } catch (error) {
+      this.logger.error(`Workflow ${tracked.key}: its final state still could not be persisted`, error);
+      return false;
+    }
   }
 
   private isResting(snapshot: SnapshotFrom<TMachine>): boolean {
@@ -389,7 +444,6 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     tracked.subscription?.unsubscribe();
     tracked.actor.stop();
     if (this.instances.get(key) === tracked) this.instances.delete(key);
-    this.abandon(tracked);
   }
 
   /** Un acteur de la machine, neuf ou repris d'un snapshot. */

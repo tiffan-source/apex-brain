@@ -13,6 +13,7 @@ import { AuthProvider } from '@org/auth';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
 import { CollaborationRepository } from '@org/collaboration';
+import type { InvitationContext } from '@org/collaboration-invitation';
 import {
   AccountLookup,
   EmailSender,
@@ -30,6 +31,7 @@ import {
   FirebaseAkariUsageJournal,
   FirebaseClientDataAccess,
   FirebaseInvitationEmailComposer,
+  FirebaseInvitationStateStore,
   FirebaseWorkflowStateStore,
 } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
@@ -54,7 +56,7 @@ import {
 import { TreeLocator } from '@org/tree-access';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import type { Environment } from '../config/environment';
-import { PORTS } from './ports';
+import { INVITATION_WORKFLOW_STATES, PORTS } from './ports';
 
 @Module({})
 export class ProductionAdaptersModule {
@@ -88,6 +90,7 @@ export class ProductionAdaptersModule {
         privateKey: environment.FIREBASE_PRIVATE_KEY,
         databaseId: environment.FIREBASE_DATABASE_ID,
       }));
+    const workflowStatesInMemory = environment.WORKFLOW_STATE_STORE === 'memory';
     const akariInMemory = environment.AKARI_ACCESS_STORE === 'memory';
     const invitationsInMemory = environment.INVITATION_MAILER === 'memory';
 
@@ -143,12 +146,21 @@ export class ProductionAdaptersModule {
               model: environment.GEMINI_MODEL,
             }),
         },
+        // L'état des workflows (`WORKFLOW_STATE_STORE`) : chacun a son stockage, dans Firestore ou en
+        // mémoire. Celui d'une instance terminée y reste : en mémoire, sa trace s'arrête au redémarrage.
         {
           provide: WorkflowStateStore,
           useFactory: () =>
-            environment.WORKFLOW_STATE_STORE === 'memory'
+            workflowStatesInMemory
               ? new InMemoryWorkflowStateStore()
               : new FirebaseWorkflowStateStore(firebase()),
+        },
+        {
+          provide: INVITATION_WORKFLOW_STATES,
+          useFactory: () =>
+            workflowStatesInMemory
+              ? new InMemoryWorkflowStateStore<InvitationContext>()
+              : new FirebaseInvitationStateStore(firebase()),
         },
         { provide: Clock, useFactory: () => new SystemClock() },
         // Les droits d'Akari (docs/adr/0009-droits-akari.md). En mémoire, pour le développement : les

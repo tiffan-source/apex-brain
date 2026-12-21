@@ -1,7 +1,12 @@
 import { assign, emit, fromPromise, setup } from 'xstate';
 import { InMemoryWorkflowStateStore } from './memory/in-memory-workflow-state-store';
 import { WorkflowAnnouncement, WorkflowDefinition } from './workflow-definition';
-import { WorkflowLogger, WorkflowRuntime, WorkflowRuntimeOptions } from './workflow-runtime';
+import {
+  WorkflowInstanceFinishedError,
+  WorkflowLogger,
+  WorkflowRuntime,
+  WorkflowRuntimeOptions,
+} from './workflow-runtime';
 
 type Context = { done: number };
 
@@ -138,19 +143,22 @@ function createRuntime(definition: Partial<WorkflowDefinition<CounterMachine>> =
 
 function createJobRuntime(definition: Partial<WorkflowDefinition<JobMachine>> = {}) {
   const step = slowStep();
+  const machine = jobMachine(step);
   const store = new InMemoryWorkflowStateStore<JobContext>();
   /** Ce que le runtime a remis au workflow, dans l'ordre. */
   const announced: Array<WorkflowAnnouncement<JobMachine>> = [];
-  const runtime = new WorkflowRuntime<JobMachine>(
-    {
-      name: 'job',
-      machine: jobMachine(step),
-      onAnnouncement: (announcement) => void announced.push(announcement),
-      ...definition,
-    },
-    store,
-    { logger },
-  );
+  const build = () =>
+    new WorkflowRuntime<JobMachine>(
+      {
+        name: 'job',
+        machine,
+        onAnnouncement: (announcement) => void announced.push(announcement),
+        ...definition,
+      },
+      store,
+      { logger },
+    );
+  const runtime = build();
 
   /** Lancer l'instance de cette clé : elle reste dans son étape tant que le test ne la termine pas. */
   const start = async (key: string) => {
@@ -159,7 +167,16 @@ function createJobRuntime(definition: Partial<WorkflowDefinition<JobMachine>> = 
     return instance;
   };
 
-  return { runtime, store, step, announced, start };
+  /** Lancer l'instance de cette clé et la mener à son terme : elle a quitté la mémoire. */
+  const finish = async (key: string) => {
+    const instance = await start(key);
+    step.finishAll();
+    await vi.waitFor(() => expect(runtime.peek(key)).toBeUndefined());
+    return instance;
+  };
+
+  /** `restart` : un autre processus sur le même stockage (un redémarrage du serveur). */
+  return { runtime, restart: build, store, step, announced, start, finish };
 }
 
 describe('WorkflowRuntime', () => {
@@ -364,13 +381,36 @@ describe('WorkflowRuntime', () => {
     expect(announced.map(({ fact }) => fact.type)).toEqual(['counted', 'audited']);
   });
 
-  describe('un workflow qui finit', () => {
-    it('une instance dont la machine atteint un état final a fini : ses derniers faits sont remis, son état stocké est effacé, elle quitte la mémoire', async () => {
+  it("repart du dernier état stocké quand une erreur inattendue a arrêté l'acteur : il n'a pas fini pour autant", async () => {
+    const { runtime, store } = createJobRuntime();
+    const instance = await runtime.obtain('k', { create: true });
+    await runtime.idle();
+
+    instance?.actor.send({ type: 'crash' });
+    expect(instance?.actor.getSnapshot().status).toBe('error');
+    expect(logger.errors).toEqual([new Error('action en panne')]);
+
+    // L'acteur arrêté n'est pas rendu, et rien n'a marqué son état comme final : l'instance reprend.
+    const restored = await runtime.obtain('k', { create: false });
+    expect(restored).not.toBe(instance);
+    expect(restored?.actor.getSnapshot()).toMatchObject({ status: 'active', value: 'idle' });
+    await runtime.shutdown();
+    await expect(store.findById('k')).resolves.toMatchObject({
+      value: 'idle',
+      persistedSnapshot: { status: 'active' },
+    });
+  });
+
+  describe('une machine qui atteint un état final', () => {
+    it("sauvegarde son dernier snapshot, remet ses derniers faits, puis libère l'acteur : l'état final reste stocké", async () => {
       const { runtime, store, step, announced, start } = createJobRuntime();
-      await start('k');
+      const instance = await start('k');
       await runtime.idle();
       // Tant qu'elle n'a pas fini, son état est gardé comme celui de toute instance.
-      await expect(store.findById('k')).resolves.toMatchObject({ value: 'working' });
+      await expect(store.findById('k')).resolves.toMatchObject({
+        value: 'working',
+        persistedSnapshot: { status: 'active' },
+      });
 
       step.finishAll();
       await vi.waitFor(() => expect(runtime.peek('k')).toBeUndefined());
@@ -378,120 +418,309 @@ describe('WorkflowRuntime', () => {
       expect(announced.map(({ key, fact }) => ({ key, fact }))).toEqual([
         { key: 'k', fact: { type: 'finished', result: 42 } },
       ]);
+      // La fin d'une instance n'efface pas sa trace : son état final, son contexte, son issue.
+      await expect(store.findById('k')).resolves.toMatchObject({
+        id: 'k',
+        value: 'finished',
+        context: { result: 42 },
+        persistedSnapshot: { status: 'done', output: { result: 42 } },
+      });
+      expect(runtime.activeCount).toBe(0);
+      expect(instance?.actor.getSnapshot().status).toBe('done');
+      expect(logger.errors).toEqual([]);
+    });
+
+    it("finit dans l'ordre : les sauvegardes déjà parties, celle de l'état final, ses faits, puis la libération", async () => {
+      const order: string[] = [];
+      const { runtime, store, step, start } = createJobRuntime({
+        onAnnouncement: async ({ key, fact }) => {
+          // Qui relit l'état après le fait y trouve l'état final ; l'instance, elle, est encore là.
+          const stored = await store.findById(key);
+          order.push(
+            `remise ${fact.type} (stocké : ${String(stored?.value)}, en mémoire : ${runtime.peek(key) !== undefined})`,
+          );
+        },
+      });
+      const save = store.save.bind(store);
+      vi.spyOn(store, 'save').mockImplementation(async (state) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await save(state);
+        order.push(`sauvegarde ${String(state.value)}`);
+      });
+
+      // La machine a fini avant même que sa première sauvegarde soit faite.
+      await start('k');
+      step.finishAll();
+      await vi.waitFor(() => expect(runtime.peek('k')).toBeUndefined());
+
+      expect(order).toEqual([
+        'sauvegarde idle',
+        'sauvegarde working',
+        'sauvegarde finished',
+        'remise finished (stocké : finished, en mémoire : true)',
+      ]);
+    });
+
+    it("n'est jamais restaurée ni relancée, même après un redémarrage", async () => {
+      const { runtime, restart, store, step, finish } = createJobRuntime();
+      await finish('k');
+
+      for (const host of [runtime, restart()]) {
+        await expect(host.obtain('k', { create: false })).resolves.toBeNull();
+        expect(host.activeCount).toBe(0);
+      }
+
+      // Sa dernière étape n'a tourné qu'une fois, et son état final n'a pas bougé.
+      expect(step.started).toBe(1);
+      await expect(store.findById('k')).resolves.toMatchObject({
+        value: 'finished',
+        context: { result: 42 },
+      });
+    });
+
+    it('refuse de créer sous sa clé : ni nouvelle exécution, ni état final écrasé', async () => {
+      const { runtime, restart, store, step, start, finish } = createJobRuntime();
+      await finish('k');
+      const saves = store.saves;
+
+      for (const host of [runtime, restart()]) {
+        await expect(host.obtain('k', { create: true })).rejects.toThrow(WorkflowInstanceFinishedError);
+        await expect(host.obtain('k', { create: true })).rejects.toThrow(
+          'Workflow job: the instance k has finished and is never started again',
+        );
+        expect(host.activeCount).toBe(0);
+      }
+
+      expect(step.started).toBe(1);
+      expect(store.saves).toBe(saves);
+      await expect(store.findById('k')).resolves.toMatchObject({
+        value: 'finished',
+        context: { result: 42 },
+      });
+
+      // Une nouvelle exécution est une nouvelle instance, sous sa propre clé.
+      const next = await start('k-2');
+      expect(next?.actor.getSnapshot().value).toBe('working');
+      expect(step.started).toBe(2);
+      await runtime.shutdown();
+    });
+
+    it("est tenue pour terminée dès qu'elle a fini, même si son état final est encore en route vers le stockage", async () => {
+      const { runtime, store, step, start } = createJobRuntime();
+      // Un stockage qui ne prend l'état final que quand le test le décide.
+      let storeFinalState: (() => void) | undefined;
+      const save = store.save.bind(store);
+      vi.spyOn(store, 'save').mockImplementation(async (state) => {
+        if (state.value === 'finished') await new Promise<void>((resolve) => (storeFinalState = resolve));
+        return save(state);
+      });
+
+      const instance = await start('k');
+      step.finishAll();
+      await vi.waitFor(() => expect(storeFinalState).toBeDefined());
+
+      // La machine a fini, mais le stockage tient encore l'état d'avant : celui qui relancerait l'étape.
+      expect(instance?.actor.getSnapshot().status).toBe('done');
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'working' });
+      expect(runtime.peek('k')).toBeDefined();
+
+      await expect(runtime.obtain('k', { create: false })).resolves.toBeNull();
+      await expect(runtime.obtain('k', { create: true })).rejects.toThrow(WorkflowInstanceFinishedError);
+      expect(step.started).toBe(1);
+
+      storeFinalState?.();
+      await vi.waitFor(() => expect(runtime.peek('k')).toBeUndefined());
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'finished' });
+      await expect(runtime.obtain('k', { create: false })).resolves.toBeNull();
+      expect(step.started).toBe(1);
+    });
+
+    it("à l'arrêt du serveur, son état final en cours de sauvegarde est attendu, et ses derniers faits remis", async () => {
+      const { runtime, store, step, announced, start } = createJobRuntime();
+      // Un stockage qui ne répond que quand le test le décide.
+      const waiting: Array<() => void> = [];
+      const save = store.save.bind(store);
+      vi.spyOn(store, 'save').mockImplementation(async (state) => {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+        return save(state);
+      });
+
+      const instance = await start('k');
+      step.finishAll();
+      await vi.waitFor(() => expect(instance?.actor.getSnapshot().status).toBe('done'));
+
+      // L'arrêt arrive alors que rien n'est encore stocké : il attend.
+      let stopped = false;
+      const stopping = runtime.shutdown().then(() => {
+        stopped = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(stopped).toBe(false);
       await expect(store.findById('k')).resolves.toBeNull();
+
+      while (!stopped) {
+        waiting.splice(0).forEach((respond) => respond());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      await stopping;
+
+      await expect(store.findById('k')).resolves.toMatchObject({
+        value: 'finished',
+        context: { result: 42 },
+        persistedSnapshot: { status: 'done' },
+      });
+      expect(announced.map(({ fact }) => fact.type)).toEqual(['finished']);
       expect(runtime.activeCount).toBe(0);
       expect(logger.errors).toEqual([]);
     });
 
-    it('qui a lancé une instance peut attendre sa fin : il reçoit son dernier état, une fois ses faits remis et son état effacé', async () => {
-      const order: string[] = [];
-      const { runtime, store, step, start } = createJobRuntime({
-        onAnnouncement: ({ fact }) => void order.push(`remise ${fact.type}`),
-      });
-      const remove = store.delete.bind(store);
-      vi.spyOn(store, 'delete').mockImplementation(async (id) => {
-        await remove(id);
-        order.push('effacement');
+    it("reste en mémoire tant que son état final n'a pas pu être sauvegardé : rien ne restaure l'état d'avant, et la sauvegarde est retentée", async () => {
+      const { runtime, store, step, announced, start } = createJobRuntime();
+      // Le stockage refuse l'état final, et lui seul, tant que le test le décide.
+      const failure = new Error('stockage injoignable');
+      let down = true;
+      const save = store.save.bind(store);
+      vi.spyOn(store, 'save').mockImplementation(async (state) => {
+        if (down && state.value === 'finished') throw failure;
+        return save(state);
       });
 
       await start('k');
-      const done = runtime.whenDone('k').then((snapshot) => {
-        order.push('fin');
-        return snapshot;
-      });
       step.finishAll();
+      await vi.waitFor(() => expect(announced).toHaveLength(1));
+      await runtime.idle();
 
-      await expect(done).resolves.toMatchObject({
-        status: 'done',
+      // Ses derniers faits sont remis quand même, comme après toute sauvegarde manquée.
+      expect(announced.map(({ fact }) => fact.type)).toEqual(['finished']);
+      expect(logger.errors).toEqual([failure]);
+      // Le stockage tient encore l'état d'avant la fin. L'instance, terminée, reste en mémoire : tant
+      // qu'elle y est, personne ne le restaure pour rejouer son étape.
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'working' });
+      expect(runtime.peek('k')).toBeDefined();
+      await expect(runtime.obtain('k', { create: false })).resolves.toBeNull();
+      await expect(runtime.obtain('k', { create: true })).rejects.toThrow(WorkflowInstanceFinishedError);
+      expect(step.started).toBe(1);
+
+      // Le stockage ne répond toujours pas : elle reste, quel que soit le délai d'inactivité.
+      await expect(runtime.evictIdle(Date.now() + 24 * 60 * 60 * 1000)).resolves.toEqual([]);
+      expect(runtime.peek('k')).toBeDefined();
+      expect(logger.errors).toEqual([failure, failure]);
+
+      // Il répond de nouveau : l'état final est sauvegardé, et l'instance quitte la mémoire.
+      down = false;
+      await expect(runtime.evictIdle()).resolves.toEqual(['k']);
+      expect(runtime.peek('k')).toBeUndefined();
+      await expect(store.findById('k')).resolves.toMatchObject({
         value: 'finished',
         context: { result: 42 },
-        output: { result: 42 },
+        persistedSnapshot: { status: 'done' },
       });
-      expect(order).toEqual(['remise finished', 'effacement', 'fin']);
-      expect(runtime.peek('k')).toBeUndefined();
-    });
-
-    it("plusieurs peuvent attendre la même fin, tant que le runtime n'a pas conclu", async () => {
-      const { runtime, store, step, start } = createJobRuntime();
-      // Un stockage qui n'efface que quand le test le décide.
-      let erase: () => void = () => undefined;
-      vi.spyOn(store, 'delete').mockImplementation(() => new Promise<void>((resolve) => (erase = resolve)));
-
-      const instance = await start('k');
-      const first = runtime.whenDone('k');
-      step.finishAll();
-      await vi.waitFor(() => expect(instance?.actor.getSnapshot().status).toBe('done'));
-      // La machine a fini, l'effacement de son état est en cours : l'instance est encore là.
-      const second = runtime.whenDone('k');
-      erase();
-
-      await expect(Promise.all([first, second])).resolves.toMatchObject([
-        { output: { result: 42 } },
-        { output: { result: 42 } },
-      ]);
-    });
-
-    it("la clé d'une instance qui a fini repart de zéro : sa dernière étape n'est jamais rejouée", async () => {
-      const { runtime, step, start } = createJobRuntime();
-      await start('k');
-      const done = runtime.whenDone('k');
-      step.finishAll();
-      await done;
-
       await expect(runtime.obtain('k', { create: false })).resolves.toBeNull();
-      const again = await runtime.obtain('k', { create: true });
+      // Ni l'étape, ni la remise des faits n'ont été rejouées.
+      expect(step.started).toBe(1);
+      expect(announced).toHaveLength(1);
+    });
 
+    it("ne se libère pas au délai d'inactivité pendant qu'elle finit : l'éviction attend sa file, puis retente l'état final refusé", async () => {
+      const { runtime, store, step, announced, start } = createJobRuntime();
+      // Un stockage qui garde l'état final en suspens, puis le refuse, tant que le test le décide.
+      const failure = new Error('stockage injoignable');
+      let refuseFinalState: (() => void) | undefined;
+      let down = true;
+      const save = store.save.bind(store);
+      vi.spyOn(store, 'save').mockImplementation(async (state) => {
+        if (state.value !== 'finished' || !down) return save(state);
+        if (refuseFinalState) throw failure;
+        await new Promise<void>((_resolve, reject) => (refuseFinalState = () => reject(failure)));
+      });
+
+      await start('k');
+      step.finishAll();
+      await vi.waitFor(() => expect(refuseFinalState).toBeDefined());
+
+      // L'éviction passe pendant la sauvegarde de l'état final, bien après le délai d'inactivité.
+      let evicted: string[] | undefined;
+      const evicting = runtime.evictIdle(Date.now() + 24 * 60 * 60 * 1000).then((keys) => (evicted = keys));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(evicted).toBeUndefined();
+      expect(runtime.peek('k')).toBeDefined();
+
+      // Le stockage refuse l'état final : l'instance reste, et ses derniers faits sont remis quand même.
+      refuseFinalState?.();
+      await evicting;
+      expect(evicted).toEqual([]);
+      expect(runtime.peek('k')).toBeDefined();
+      expect(announced.map(({ fact }) => fact.type)).toEqual(['finished']);
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'working' });
+      await expect(runtime.obtain('k', { create: false })).resolves.toBeNull();
+      expect(step.started).toBe(1);
+
+      down = false;
+      await expect(runtime.evictIdle()).resolves.toEqual(['k']);
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'finished' });
+    });
+
+    it("à l'arrêt du serveur, la sauvegarde d'un état final refusé est tentée une dernière fois", async () => {
+      const { runtime, restart, store, step, announced, start } = createJobRuntime();
+      const failure = new Error('stockage injoignable');
+      let down = true;
+      const save = store.save.bind(store);
+      vi.spyOn(store, 'save').mockImplementation(async (state) => {
+        if (down && state.value === 'finished') throw failure;
+        return save(state);
+      });
+
+      await start('k');
+      step.finishAll();
+      await vi.waitFor(() => expect(announced).toHaveLength(1));
+      await runtime.idle();
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'working' });
+
+      down = false;
+      await runtime.shutdown();
+
+      expect(runtime.activeCount).toBe(0);
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'finished' });
+      // Après le redémarrage, le stockage dit ce que la mémoire savait : rien n'est relancé.
+      await expect(restart().obtain('k', { create: false })).resolves.toBeNull();
+      expect(step.started).toBe(1);
+      expect(logger.errors).toEqual([failure]);
+    });
+
+    it("s'oublie comme une autre, quand on le demande : son état final disparaît, et sa clé redevient libre", async () => {
+      const { runtime, store, step, finish } = createJobRuntime();
+      await finish('k');
+      await expect(store.findById('k')).resolves.toMatchObject({ value: 'finished' });
+
+      await runtime.forget('k');
+
+      await expect(store.findById('k')).resolves.toBeNull();
+      const again = await runtime.obtain('k', { create: true });
       expect(again?.actor.getSnapshot()).toMatchObject({ value: 'idle', context: { result: 0 } });
       expect(step.started).toBe(1);
       await runtime.shutdown();
     });
 
-    it("l'attente échoue si l'instance s'arrête avant d'avoir fini : arrêt du serveur, oubli", async () => {
-      const stopped = createJobRuntime();
-      await stopped.start('k');
-      const afterShutdown = expect(stopped.runtime.whenDone('k')).rejects.toThrow(
-        'Workflow job: the instance k stopped before it finished',
-      );
-      await stopped.runtime.shutdown();
-      await afterShutdown;
-
-      const forgotten = createJobRuntime();
-      await forgotten.start('k');
-      const afterForget = expect(forgotten.runtime.whenDone('k')).rejects.toThrow(
-        'Workflow job: the instance k stopped before it finished',
-      );
-      await forgotten.runtime.forget('k');
-      await afterForget;
-    });
-
-    it("l'attente échoue avec l'erreur inattendue qui arrête l'acteur, et tout de suite si aucune instance n'est en mémoire", async () => {
-      const { runtime } = createJobRuntime();
-
-      await expect(runtime.whenDone('absente')).rejects.toThrow(
-        'Workflow job: no instance absente in memory to wait for',
-      );
-
-      const instance = await runtime.obtain('k', { create: true });
-      const crashed = expect(runtime.whenDone('k')).rejects.toThrow('action en panne');
-      instance?.actor.send({ type: 'crash' });
-      await crashed;
-
-      expect(logger.errors).toEqual([new Error('action en panne')]);
-      await runtime.shutdown();
-    });
-
-    it("une panne du stockage à l'effacement est journalisée : l'instance a fini quand même", async () => {
+    it("s'oublie aussi pendant qu'elle finit : aucune écriture ne recrée son état après sa suppression", async () => {
       const { runtime, store, step, start } = createJobRuntime();
-      const failure = new Error('stockage injoignable');
-      vi.spyOn(store, 'delete').mockRejectedValue(failure);
+      let storeFinalState: (() => void) | undefined;
+      const save = store.save.bind(store);
+      vi.spyOn(store, 'save').mockImplementation(async (state) => {
+        if (state.value === 'finished') await new Promise<void>((resolve) => (storeFinalState = resolve));
+        return save(state);
+      });
 
       await start('k');
-      const done = runtime.whenDone('k');
       step.finishAll();
+      await vi.waitFor(() => expect(storeFinalState).toBeDefined());
 
-      await expect(done).resolves.toMatchObject({ output: { result: 42 } });
+      const forgetting = runtime.forget('k');
+      storeFinalState?.();
+      await forgetting;
+
       expect(runtime.peek('k')).toBeUndefined();
-      expect(logger.errors).toEqual([failure]);
+      await expect(store.findById('k')).resolves.toBeNull();
+      expect(logger.errors).toEqual([]);
     });
   });
 

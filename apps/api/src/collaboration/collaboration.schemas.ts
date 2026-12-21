@@ -27,14 +27,13 @@ export type ChangeCollaboratorRightBody = z.infer<typeof changeCollaboratorRight
 
 // #region réponses des gestes
 
-/** L'invitation créée. La même, que l'adresse ait un compte ou non. */
-export const invitationResponseSchema = z.object({
-  id: z.string(),
-  objectiveId: z.string(),
-  /** En minuscules. */
-  email: z.string(),
-  right: rightSchema,
-  createdAt: dateOutputSchema,
+/**
+ * La demande d'invitation prise en compte. L'invitation, elle, n'existe pas encore : son issue n'est pas
+ * dans cette réponse.
+ */
+export const invitationRequestResponseSchema = z.object({
+  /** L'id de la demande, que portent les événements de son issue. */
+  requestId: z.string(),
 });
 
 /** Un collaborateur : la personne (son nom vaut son adresse quand elle n'en a pas donné) et son droit. */

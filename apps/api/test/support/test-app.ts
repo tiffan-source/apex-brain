@@ -1,5 +1,6 @@
 import type { DynamicModule, INestApplication, Type } from '@nestjs/common';
 import { Module } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { InteractiveAIProvider } from '@org/ai';
 import { ScriptedAIProvider } from '@org/ai/testing';
@@ -17,6 +18,7 @@ import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
 import { CollaborationRepository } from '@org/collaboration';
+import type { InvitationContext } from '@org/collaboration-invitation';
 import { AccountLookup, EmailSender, InvitationEmailComposer } from '@org/collaboration-invitation';
 import { createInMemoryInvitationInfrastructure } from '@org/collaboration-invitation/testing';
 import {
@@ -25,6 +27,7 @@ import {
   GetSharedObjectiveTreeQuery,
 } from '@org/collaboration/bff';
 import { createInMemoryCollaborationInfrastructure } from '@org/collaboration/testing';
+import type { BusEvent } from '@org/event-bus';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
@@ -33,7 +36,7 @@ import { InMemoryTreeLocator } from '@org/tree-access/testing';
 import type { Role } from '@org/user';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import request from 'supertest';
-import { PORTS } from '../../src/adapters/ports';
+import { INVITATION_WORKFLOW_STATES, PORTS } from '../../src/adapters/ports';
 import { AppModule } from '../../src/app.module';
 import type { Environment } from '../../src/config/environment';
 import { loadEnvironment } from '../../src/config/environment';
@@ -82,6 +85,8 @@ export async function createTestApp(
   });
   // Les ports du workflow d'invitation : le compte d'une adresse, la rédaction et la boîte d'envoi.
   const invitation = createInMemoryInvitationInfrastructure({ accounts: auth.accounts });
+  // Où il garde l'état de ses instances, à part de celui de l'assistant.
+  const invitationStates = new InMemoryWorkflowStateStore<InvitationContext>();
 
   // Comme le trigger de la base : chaque objectif principal reçoit sa conversation.
   objectives.db.onObjectiveCreated((row) => {
@@ -116,6 +121,7 @@ export async function createTestApp(
       { provide: AddMessageCommand, useValue: chat.addMessageCommand },
       { provide: InteractiveAIProvider, useValue: ai },
       { provide: WorkflowStateStore, useValue: workflowStates },
+      { provide: INVITATION_WORKFLOW_STATES, useValue: invitationStates },
       { provide: AkariRuleSource, useValue: akariRules },
       { provide: AkariUsageJournal, useValue: akariJournal },
       { provide: Clock, useValue: clock },
@@ -133,6 +139,13 @@ export async function createTestApp(
   await app.init();
 
   const http = () => request(app.getHttpServer());
+
+  /**
+   * Tout ce que l'application publie, dans l'ordre. Les événements ne sont pas doublés : ils passent par
+   * l'émetteur de NestJS et ses vrais handlers, que cette écoute ne remplace pas.
+   */
+  const published: BusEvent[] = [];
+  app.get(EventEmitter2).onAny((_type, event: BusEvent) => void published.push(event));
 
   /**
    * Attendre que l'assistant ait sauvegardé ses transitions et publié leurs événements. Ce que les
@@ -164,6 +177,8 @@ export async function createTestApp(
     auth,
     ai,
     workflowStates,
+    invitationStates,
+    published,
     akariRules,
     akariJournal,
     clock,

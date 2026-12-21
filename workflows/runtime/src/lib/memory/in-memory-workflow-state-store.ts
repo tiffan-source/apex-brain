@@ -1,10 +1,11 @@
 import { StoredWorkflowState, WorkflowStateStore } from '../protocols/workflow-state-store';
 
 /**
- * L'état des instances en mémoire du processus : pour les tests, le développement local sans
- * Firestore, et les workflows dont une instance ne vit que le temps d'un appel (elle n'a rien à
- * reprendre après un redémarrage). Tout est perdu au redémarrage. Les états sont copiés en JSON,
- * comme dans un vrai stockage (aucune référence partagée, les dates deviennent des chaînes).
+ * L'état des instances en mémoire du processus : pour les tests et le développement local sans
+ * Firestore. Tout est perdu au redémarrage, l'état des instances terminées compris : garder leur
+ * trace demande un stockage durable. Rien n'en sort non plus tant que le processus tourne (seul
+ * `delete` efface). Les états sont copiés en JSON, comme dans un vrai stockage (aucune référence
+ * partagée, les dates deviennent des chaînes).
  */
 export class InMemoryWorkflowStateStore<TContext = unknown, TValue = unknown> extends WorkflowStateStore<
   TContext,

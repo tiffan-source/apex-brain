@@ -4,6 +4,13 @@ Les adaptateurs Firestore (`firebase-admin`) :
 
 - `FirebaseWorkflowStateStore` : le port `WorkflowStateStore` du runtime des workflows
   (`@org/workflow-runtime`), pour les états de l'assistant (collection `workflow-states`).
+- `FirebaseInvitationStateStore` : le même port, pour les états du workflow d'invitation
+  (`@org/collaboration-invitation`), dans une collection à lui : `collaboration-invitation-states`,
+  un document par demande d'invitation. L'état d'une invitation terminée y reste : la demande, son
+  issue (`value` : `Invited` ou `NotInvited`) et, quand elle n'a pas abouti, pourquoi
+  (`failureCode`). Rien ne purge ces documents, qui portent l'adresse invitée et l'e-mail rédigé :
+  les règles de sécurité Firestore doivent refuser cette collection à tout client (le serveur passe
+  par le SDK Admin, qu'elles ne concernent pas).
 - `FirebaseAkariRuleSource` et `FirebaseAkariUsageJournal` : les ports de `@org/akari-access`, pour
   les règles d'Akari (collection `akari-rules`, un document par rôle, réglé à la main dans la
   console) et son journal d'usage (collection `akari-usages`, un document par tour réussi). Voir

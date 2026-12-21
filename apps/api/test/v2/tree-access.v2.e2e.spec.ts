@@ -65,18 +65,23 @@ const WRITE_ROUTES: Array<[string, Call]> = [
   ['reopenTask', { method: 'patch', path: '/v2/tasks/t1/reopen' }],
 ];
 
-/** Ce que le propriétaire reste seul à faire dans l'arbre et pour l'ouvrir : effacer, inviter. */
+/** Ce que le propriétaire reste seul à faire dans l'arbre : effacer. */
 const OWNER_TREE_ROUTES: Array<[string, Call]> = [
   ['deleteObjective', { method: 'delete', path: '/v2/objectives/s1' }],
   ['deleteTask', { method: 'delete', path: '/v2/tasks/t1' }],
-  [
-    'inviteCollaborator',
-    {
-      method: 'post',
-      path: '/v2/objectives/o1/invitations',
-      body: { email: 'nouveau@apex.test', right: 'read' },
-    },
-  ],
+];
+
+/**
+ * Ce que le propriétaire reste seul à faire pour ouvrir son arbre : inviter. La route déclenche un
+ * workflow et répond `202` : pour une personne étrangère, c'est le workflow qui refuse, pas la route.
+ */
+const INVITE_ROUTE: [string, Call] = [
+  'inviteCollaborator',
+  {
+    method: 'post',
+    path: '/v2/objectives/o1/invitations',
+    body: { email: 'nouveau@apex.test', right: 'read' },
+  },
 ];
 
 /**
@@ -103,6 +108,7 @@ const OWNER_COLLABORATION_ROUTES: Array<[string, Call, string]> = [
 
 const OWNER_ROUTES: Array<[string, Call]> = [
   ...OWNER_TREE_ROUTES,
+  INVITE_ROUTE,
   ...OWNER_COLLABORATION_ROUTES.map(([operationId, route]): [string, Call] => [operationId, route]),
 ];
 
@@ -236,7 +242,9 @@ describe("v2 — le droit d'un collaborateur, à l'entrée de l'API (e2e)", () =
           expect(response.body).toEqual({ error: { code: 'OWNER_ONLY', message: expect.any(String) } });
         }
 
-        // Rien n'a bougé : l'étape, le pas, l'invitation et le droit de Carol sont toujours là.
+        // Rien n'a bougé : l'étape, le pas, l'invitation et le droit de Carol sont toujours là, et aucun
+        // workflow n'a été déclenché.
+        expect(t.published).toEqual([]);
         expect(t.objectives.db.objectives.has('s1')).toBe(true);
         expect(t.objectives.db.tasks.has('t1')).toBe(true);
         expect(t.collaboration.db.invitationsOf('o1').map((invitation) => invitation.id)).toEqual(['i1']);
@@ -250,7 +258,7 @@ describe("v2 — le droit d'un collaborateur, à l'entrée de l'API (e2e)", () =
     it.each(OWNER_ROUTES)('%s reste ouvert au propriétaire', async (_operationId, route) => {
       const response = await call(alice, route);
 
-      expect([200, 201, 204]).toContain(response.status);
+      expect([200, 201, 202, 204]).toContain(response.status);
     });
   });
 
@@ -267,6 +275,30 @@ describe("v2 — le droit d'un collaborateur, à l'entrée de l'API (e2e)", () =
 
       expect(response.status).toBe(404);
       expect(response.body.error.code).toBe(code);
+    });
+
+    it("inviteCollaborator : sa demande est prise comme une autre (202), et c'est le workflow qui la refuse", async () => {
+      const [, route] = INVITE_ROUTE;
+
+      const response = await call(mallory, route);
+
+      // La réponse ne dit rien de l'objectif, pas même s'il existe : seulement l'id de la demande.
+      expect(response.status).toBe(202);
+      expect(Object.keys(response.body)).toEqual(['requestId']);
+
+      // Pour elle, l'objectif est introuvable : le workflow le dit, à elle, par son événement.
+      const outcome = await vi.waitFor(() => {
+        const event = t.published.find(
+          ({ payload }) => (payload as { requestId?: string }).requestId === response.body.requestId,
+        );
+        expect(event).toBeDefined();
+        return event;
+      });
+      expect(outcome).toMatchObject({
+        type: 'collaboration-invitation.invitation.failed',
+        payload: { userId: mallory.id, objectiveId: 'o1', code: 'OBJECTIVE_NOT_FOUND' },
+      });
+      expect(t.collaboration.db.invitationsOf('o1').map((invitation) => invitation.id)).toEqual(['i1']);
     });
 
     it('un collaborateur est un étranger sur les autres objectifs du propriétaire', async () => {

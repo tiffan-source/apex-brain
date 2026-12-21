@@ -1,7 +1,7 @@
 import type { CollaborationRight } from '@org/collaboration';
 import type { ComposedEmail } from '../workflow/actors.protocols';
 
-/** Le nom du workflow d'invitation, pour son runtime. */
+/** Le nom du workflow d'invitation : pour son runtime, et le préfixe du nom de ses événements. */
 export const COLLABORATION_INVITATION_WORKFLOW = 'collaboration-invitation';
 
 /** L'état de la machine avant la demande : une instance ne sert qu'à une invitation. */
@@ -38,8 +38,23 @@ export type RecordedInvitation = {
 };
 
 /**
- * Ce que la machine sait d'une invitation en cours : la demande, puis ce que chaque étape en a appris ou
- * en a fait.
+ * Ce qui a arrêté une invitation : un refus, dit par son code (`ALREADY_INVITED`…), ou une panne
+ * (`UNKNOWN_ERROR`, avec son message technique). Rien que du texte : le contexte d'une machine est
+ * sauvegardé en JSON, et celui d'une invitation terminée reste dans le stockage.
+ */
+export type InvitationFailure = {
+  /** Le code du refus, ou `UNKNOWN_ERROR` pour une panne. */
+  code: string;
+  /** L'étape de la machine où l'invitation s'est arrêtée. */
+  step: string;
+  /** Le message de l'erreur (en anglais, technique pour une panne) : jamais à montrer tel quel. */
+  message: string;
+};
+
+/**
+ * Ce que la machine sait d'une invitation : la demande, puis ce que chaque étape en a appris ou en a
+ * fait, jusqu'à son issue. Sauvegardé à chaque transition, la dernière comprise : c'est la trace que
+ * l'invitation laisse dans le stockage.
  */
 export type InvitationContext = {
   // La demande. Ces champs sont vides tant qu'elle n'est pas arrivée.
@@ -59,9 +74,6 @@ export type InvitationContext = {
   writtenEmail: ComposedEmail | null;
   /** L'invitation, une fois enregistrée. */
   invitation: RecordedInvitation | null;
-  /**
-   * Ce qui a arrêté l'invitation : l'erreur de l'étape, telle quelle, pour que le workflow dise le refus
-   * par son code. Posée en entrant dans l'état final, elle n'est donc jamais sauvegardée.
-   */
-  failure?: unknown;
+  /** Ce qui a arrêté l'invitation, quand elle finit sans inviter (`NotInvited`) ; `null` sinon. */
+  failure: InvitationFailure | null;
 };
