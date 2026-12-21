@@ -3,7 +3,9 @@
 - Statut : accepté
 - Date : 2026-12-16 (révisée le 2026-12-19 : inviter est un workflow, les six autres gestes restent
   des cas d'usage ; puis la collaboration ne sait plus rien de l'objectif, et la place d'une
-  personne sur un arbre a sa lib, [ADR 0015](./0015-librairies-metier-independantes.md))
+  personne sur un arbre a sa lib, [ADR 0015](./0015-librairies-metier-independantes.md) ; le
+  2026-12-21 : inviter se déclenche et ne s'attend plus, son issue est publiée, la route répond
+  `202`)
 
 ## Contexte
 
@@ -88,18 +90,21 @@ objectif reste intact : il ne sait pas qu'un objectif se partage.
   passe et neutralise ce que les personnes ont écrit (une ligne, HTML échappé) ; un modèle absent ou
   mal saisi est une erreur, jamais un e-mail deviné. L'envoi passe par un service d'e-mail
   transactionnel (Resend), qui n'envoie que ce qu'on lui donne, avec l'expéditeur de la
-  configuration. L'e-mail est rédigé avant d'enregistrer l'invitation et envoyé dans le geste : s'il
-  ne part pas, le geste échoue et l'invitation est défaite. Écarté : l'invitation de
-  Supabase Auth (`inviteUserByEmail`), qui crée le compte avant tout consentement.
+  configuration. L'e-mail est rédigé avant d'enregistrer l'invitation et envoyé juste après : s'il
+  ne part pas, l'invitation est défaite et la demande a échoué (`FAIL_TO_SEND_INVITATION`).
+  Écarté : l'invitation de Supabase Auth (`inviteUserByEmail`), qui crée le compte avant tout
+  consentement.
 - **Les rôles** : seul le geste d'inviter est réservé à `premium` et `admin` (`@Roles`,
   [ADR 0008](./0008-roles.md)). Tout compte peut être invité, accepter et collaborer. Un
   propriétaire qui perd son rôle garde ses collaborateurs et ses invitations, et peut toujours
   changer un droit, retirer ou annuler : réduire un accès reste possible.
-- **Ce que le serveur refuse** : sa propre adresse (`409 CANNOT_INVITE_YOURSELF`), une adresse
-  déjà invitée sur cet objectif (`409 ALREADY_INVITED`), l'adresse d'un collaborateur
-  (`409 ALREADY_COLLABORATOR`), une étape au lieu d'un objectif principal
-  (`409 NOT_A_MAIN_OBJECTIVE`). Une invitation annulée, ou dont l'objectif a été effacé, répond
-  `404 INVITATION_NOT_FOUND`.
+- **Ce que le serveur refuse** : l'objectif d'une autre personne (`OBJECTIVE_NOT_FOUND`), une étape
+  au lieu d'un objectif principal (`NOT_A_MAIN_OBJECTIVE`), sa propre adresse
+  (`CANNOT_INVITE_YOURSELF`), une adresse déjà invitée sur cet objectif (`ALREADY_INVITED`),
+  l'adresse d'un collaborateur (`ALREADY_COLLABORATOR`). Ce sont les codes d'une invitation qui
+  n'aboutit pas, dits par son événement, pas des statuts HTTP
+  ([plus bas](#inviter-est-un-workflow)). Répondre à une invitation annulée, ou dont l'objectif a
+  été effacé, répond `404 INVITATION_NOT_FOUND`.
 
 ### Inviter est un workflow
 
@@ -125,9 +130,49 @@ enchaîne alors dans un ordre, avec quelque chose à défaire si une étape éch
   l'erreur du domaine qui le dit : `OBJECTIVE_NOT_FOUND` vient de l'objectif, `ALREADY_INVITED` de
   la collaboration. `NOT_A_MAIN_OBJECTIVE` est la sienne : lui seul voit que ce qui se partage est
   un objectif, et qu'il doit être principal.
-- **Le geste attend la fin de l'invitation**, e-mail compris, et rend le même résultat qu'avant :
-  le contrat ne change pas. Une instance par invitation, qui finit avec elle ; son état reste en
-  mémoire, puisqu'elle ne vit que le temps de la requête qui l'attend.
+- **Le geste déclenche, il n'attend pas** ([ADR 0010](./0010-runtime-des-workflows-et-bus-d-evenements.md),
+  « un workflow se déclenche, il ne s'attend pas »). `invite` crée l'instance de la demande, lui
+  remet la demande et rend son id (`requestId`). L'invitation se déroule ensuite sans lui :
+
+  ```text
+  invite(demande)
+    ├─ une clé neuve : l'id de la demande
+    ├─ l'instance de cette clé
+    ├─ l'événement qui la lance
+    └─ retour à l'appelant : { requestId }
+
+            la machine, sans l'appelant
+                      │
+            ┌─────────┴─────────┐
+        invitée            pas invitée (refus ou panne)
+            │ emit                │ emit
+            └─────────┬─────────┘
+                  le workflow
+                      │ publish
+                      ▼
+               EventPublisher ──► handlers de l'API
+  ```
+
+- **L'issue est un événement.** En entrant dans son état final, la machine annonce
+  `invitation.succeeded` (l'id de l'invitation enregistrée) ou `invitation.failed` (le code du
+  refus ou de la panne, l'étape, le message). Le workflow en fait
+  `collaboration-invitation.invitation.succeeded` et `collaboration-invitation.invitation.failed`,
+  avec dans leur charge la demande (`requestId`), la personne qui l'a faite (`userId`) et
+  l'objectif (`objectiveId`). Rien d'autre du contexte de la machine n'en sort : ni l'adresse
+  invitée, ni l'e-mail rédigé. Ils se déclarent et se publient comme ceux de l'assistant, par le
+  même contrat : la collaboration n'a pas de système d'événements à elle.
+- **La route prend la demande et répond `202`.** Elle ne rapporte que ce qui empêche de la prendre
+  en compte : un corps invalide (`400`), un compte ni `premium` ni `admin` (`403 FORBIDDEN`), un
+  collaborateur (`403 OWNER_ONLY`), un stockage qui ne répond pas (`500`). Les refus de
+  l'invitation ne sont plus des réponses HTTP : la machine les décide, étape par étape, et ils
+  restent chez elle. Les vérifier dans le contrôleur pour garder l'ancien contrat aurait sorti le
+  métier de la machine. Une personne étrangère à l'objectif reçoit donc `202` elle aussi ; c'est le
+  workflow qui lui refuse (`OBJECTIVE_NOT_FOUND`), sans que la réponse dise si l'objectif existe.
+- **Une instance par demande, qui laisse sa trace.** Elle finit avec l'invitation, quitte la
+  mémoire, et son état final reste dans le stockage : la demande, son issue, et ce qui l'a arrêtée.
+  Ce stockage est durable en production : une collection Firestore à elle
+  (`collaboration-invitation-states`), choisie comme pour l'assistant par `WORKFLOW_STATE_STORE`.
+  En mémoire (développement, tests), la trace s'arrête au redémarrage.
 - **Les six autres gestes restent des cas d'usage.** Chacun ne dépend que du dépôt de la
   collaboration, qui filtre sur la personne : le propriétaire pour annuler, changer le droit et
   retirer ; le collaborateur pour quitter ; l'adresse de l'invité pour accepter et refuser. Aucun
@@ -140,9 +185,11 @@ enchaîne alors dans un ordre, avec quelque chose à défaire si une étape éch
   de l'e-mail, un autre canal) en ajoutait une ;
 - **un service d'application sans machine**, qui appellerait les mêmes ports l'un après l'autre :
   une seconde façon d'orchestrer à côté des workflows, sans leurs étapes nommées ;
-- **envoyer l'e-mail après avoir répondu** : le propriétaire n'apprendrait plus que l'e-mail n'est
-  pas parti, et il faudrait garder l'état d'une invitation pour la reprendre après un redémarrage.
-  Le workflow rend ce choix possible plus tard, sans toucher au domaine.
+- **attendre la fin de l'invitation dans le geste** (`runtime.whenDone`, entre les révisions du
+  19 et du 21 décembre 2026) : la requête rendait l'invitation enregistrée, ou son refus, comme le
+  faisait le cas d'usage. C'était traiter un workflow comme un cas d'usage qui dure, et faire tenir
+  par le runtime un second canal de communication, à côté des faits et des événements. Retiré : le
+  propriétaire n'apprend plus l'issue par la réponse, et l'état d'une invitation est gardé.
 
 ### Le droit, à l'entrée de l'API
 
@@ -194,7 +241,7 @@ lui : `libs/tree-access`. La garde l'appelle et traduit sa réponse en HTTP
 
 | Geste | `operationId` | Route |
 |---|---|---|
-| inviter | `inviteCollaborator` | `POST /v2/objectives/{objectiveId}/invitations` avec `{ email, right }` |
+| inviter | `inviteCollaborator` | `POST /v2/objectives/{objectiveId}/invitations` avec `{ email, right }` : `202 { requestId }` |
 | annuler | `cancelInvitation` | `DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` |
 | changer le droit | `changeCollaboratorRight` | `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` avec `{ right }` |
 | retirer | `removeCollaborator` | `DELETE /v2/objectives/{objectiveId}/collaborators/{collaboratorId}` |
@@ -220,16 +267,30 @@ Trois lectures nouvelles ; `GET /v2/bff/objective-tree` ne change pas :
 
 ## Conséquences
 
-- **Deux prérequis hors du code** : la confirmation d'e-mail activée sur le projet hébergé (elle
+- **Trois prérequis hors du code** : la confirmation d'e-mail activée sur le projet hébergé (elle
   est désactivée dans la configuration locale), sans quoi n'importe qui accepterait l'invitation
   d'une adresse qu'il ne possède pas : la collaboration ne vérifie pas elle-même qu'une adresse est
   confirmée, elle s'en remet à Supabase Auth, qui refuse la connexion d'un compte non confirmé ;
-  un domaine d'envoi vérifié chez le service d'e-mail.
+  un domaine d'envoi vérifié chez le service d'e-mail ; et des règles de sécurité Firestore qui
+  refusent la collection `collaboration-invitation-states` à tout client : l'état d'une invitation
+  porte l'adresse invitée, le nom et l'adresse de qui invite, et l'e-mail rédigé. Le serveur, lui,
+  passe par le SDK Admin, que ces règles ne concernent pas.
 - **Une faute de frappe dans l'adresse** montre le titre de l'objectif à un inconnu, qui peut
   créer un compte et accepter. Le propriétaire le voit parmi les participants et peut le retirer.
+- **Le propriétaire n'apprend pas l'issue de sa demande par la réponse.** Quand l'invitation
+  aboutit, il la retrouve parmi les invitations en attente de l'objectif (`getObjectiveParticipants`).
+  Un refus ou une panne ne lui parvient pas encore : l'événement est publié, et l'API ne fait
+  aujourd'hui que le journaliser. Le lui dire, et prévenir l'invité, revient au flux par personne
+  ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md),
+  [#22](https://github.com/tiffan-source/apex-brain/issues/22)) : un handler de plus sur ces
+  événements, sans toucher au workflow.
 - **Un échec d'envoi** révèle au propriétaire que l'adresse n'a pas de compte, seulement quand le
-  service d'e-mail est en panne. Sans plafond, annuler puis réinviter renvoie un e-mail à chaque
-  fois, freiné par la seule limite de débit de l'API.
+  service d'e-mail est en panne, et seulement s'il apprend l'issue de sa demande. Sans plafond,
+  annuler puis réinviter renvoie un e-mail à chaque fois, freiné par la seule limite de débit de
+  l'API.
+- **Chaque demande laisse un état**, même refusée dès sa première étape : un document par
+  demande, que rien ne purge, et qui porte l'adresse invitée et l'e-mail rédigé. La limite de
+  débit de l'API borne ce qu'une personne peut en créer.
 - **Un invité qui a déjà un compte** n'apprend l'invitation qu'en ouvrant l'application : aucun
   client n'a de notification push.
 - **Les participants voient les adresses les uns des autres** : le nom affiché vaut l'adresse
@@ -248,9 +309,12 @@ Trois lectures nouvelles ; `GET /v2/bff/objective-tree` ne change pas :
 - **Inviter lit l'objectif par le domaine objectif**, dont le port charge tout l'arbre (deux
   requêtes) alors que le geste n'en lit que le titre et s'il est principal. C'est accepté sur un
   geste rare ; une lecture plus légère du domaine objectif l'éviterait.
-- **Une invitation interrompue par un arrêt du serveur n'est pas reprise** : son état ne vit qu'en
-  mémoire. Enregistrée sans que son e-mail soit parti, elle reste en attente, et le propriétaire
-  peut l'annuler et réinviter. C'était déjà le cas avec le cas d'usage.
+- **Une invitation interrompue par un arrêt du serveur n'est pas reprise.** Son état stocké dit où
+  elle s'est arrêtée, mais personne ne redemande sa clé, et aucun événement n'en dit l'issue : la
+  requête, elle, a déjà répondu `202`. Enregistrée sans que son e-mail soit parti, elle reste en
+  attente, et le propriétaire peut l'annuler et réinviter. La reprendre au démarrage demanderait
+  de lister les états interrompus, et que chaque étape se rejoue sans dommage (l'enregistrement
+  d'une invitation ne le permet pas aujourd'hui) : hors de cette décision.
 - **Rien ne dit au propriétaire**, dans sa liste, lesquels de ses objectifs sont partagés : il le
   voit en ouvrant l'objectif. Une lecture légère pourra s'ajouter sans toucher à `objective-tree`.
 - **Tant qu'Akari n'est pas livré par participant** ([ADR 0013](./0013-akari-par-participant.md)),

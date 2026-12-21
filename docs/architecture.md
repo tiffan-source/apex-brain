@@ -144,10 +144,17 @@ domaine, rien hors du dossier `bff/` ne les lit.
   de l'invitation (`CollaborationRepository`), l'envoi, et la défaite de l'invitation quand
   l'e-mail ne part pas. Ses ports à lui : `AccountLookup` (l'id du compte d'une adresse, s'il y en
   a un), `InvitationEmailComposer` (l'e-mail d'invitation, rédigé) et `EmailSender` (l'envoi d'un
-  e-mail déjà rédigé). Son geste, `invite`, lance une instance, attend sa fin et rend un `Result` :
-  un refus sort avec l'erreur du domaine qui le dit (`OBJECTIVE_NOT_FOUND`, `ALREADY_INVITED`…) ou
-  avec la sienne (`NOT_A_MAIN_OBJECTIVE`), toute autre erreur est une panne. Le nom et l'adresse de la personne connectée, que l'e-mail montre, viennent de l'entrée de
-  l'API. Une instance par invitation, qui finit avec elle : son état reste en mémoire.
+  e-mail déjà rédigé). Son geste, `invite`, déclenche une instance et rend la main avec l'id de la
+  demande (`requestId`) : il n'attend pas la fin de l'invitation. L'issue, la machine l'annonce en
+  entrant dans son état final, et le workflow la publie
+  (`collaboration-invitation.invitation.succeeded` ou `.failed`, déclarés dans
+  `events/invitation-events.ts`) : un refus y garde le code du domaine qui le dit
+  (`OBJECTIVE_NOT_FOUND`, `ALREADY_INVITED`…) ou le sien (`NOT_A_MAIN_OBJECTIVE`,
+  `FAIL_TO_SEND_INVITATION`), toute autre erreur est une panne (`UNKNOWN_ERROR`). La route répond
+  `202` ; l'API reçoit l'issue dans `collaboration.event-handlers.ts`. Le nom et l'adresse de la
+  personne connectée, que l'e-mail montre, viennent de l'entrée de l'API. Une instance par demande,
+  qui finit avec l'invitation : elle quitte la mémoire, et son état final reste dans son stockage
+  (une collection Firestore à elle, ou la mémoire avec `WORKFLOW_STATE_STORE=memory`).
 - **Le droit d'un collaborateur** se vérifie à l'entrée de l'API, jamais dans un domaine : celui
   des objectifs ne sait pas qu'un objectif se partage, celui de la collaboration ne sait pas ce
   qu'est un arbre. C'est un mécanisme d'accès, `libs/tree-access`
@@ -169,7 +176,9 @@ domaine, rien hors du dossier `bff/` ne les lit.
 
   Une route sans `@TreeAccess` reste fermée aux collaborateurs : un oubli ne peut pas ouvrir un
   accès. La déclaration se lit sur la route seulement, jamais sur son contrôleur.
-- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase` (dont le modèle de l'e-mail
+- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase` (dont l'état des workflows,
+  une collection par workflow : `workflow-states` pour l'assistant, `collaboration-invitation-states`
+  pour l'invitation ; et le modèle de l'e-mail
   d'invitation, `email-templates/collaboration-invitation`, réglé à la main dans la console et
   relu à chaque invitation : l'adaptateur le remplit et neutralise ce que les personnes ont écrit),
   `libs/resend` (l'envoi seul, par l'API HTTP de Resend, sans rien de la rédaction ;
@@ -185,16 +194,20 @@ domaine, rien hors du dossier `bff/` ne les lit.
   événements de l'assistant, typés, et les publie lui-même par `EventPublisher` (ils sont déclarés
   dans `events/assistant-events.ts`).
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
-  Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
-  sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,
-  `libs/firebase`), éviction des instances au repos, arrêt, oubli. Il ne sait ni à qui appartient
-  une instance, ni ce que deviennent les faits que la machine annonce (`emit`) : seul à écouter les
-  acteurs, il les remet au workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui
-  les a produits. Il ne publie rien. Une machine peut ne jamais finir (l'assistant) ou atteindre un
-  état final (l'invitation) : l'instance a alors fini, son état stocké est effacé, elle quitte la
-  mémoire, et le geste qui l'attendait (`whenDone`) reçoit son dernier état. La lib porte aussi
-  `ApplicationWorkflow`, la classe mère des workflows : chacun y bâtit son runtime (`buildRuntime`),
-  l'API n'en construit jamais.
+  Il héberge les instances d'un workflow, une par clé (l'objectif pour l'assistant, la demande pour
+  l'invitation) : création ou restauration, sauvegarde ordonnée de chaque transition par le port
+  `WorkflowStateStore` (Firestore, `libs/firebase`, un stockage par workflow), éviction des
+  instances au repos, arrêt, oubli. Il ne sait ni à qui appartient une instance, ni ce que
+  deviennent les faits que la machine annonce (`emit`) : seul à écouter les acteurs, il les remet au
+  workflow tels quels (`onAnnouncement`), après avoir sauvegardé l'état qui les a produits. Il ne
+  publie rien, et n'offre aucun moyen d'attendre la fin d'une instance. Une machine peut ne jamais
+  finir (l'assistant) ou atteindre un état final (l'invitation) : il héberge les deux de la même
+  façon. La transition vers un état final est sauvegardée comme les autres, ses derniers faits sont
+  remis, puis l'acteur quitte la mémoire ; l'état final, lui, reste dans le stockage. Une instance
+  terminée n'est plus jamais restaurée ni relancée, et sa clé ne redevient pas libre : `obtain`
+  rend `null` à qui ne crée pas, et refuse à qui voulait créer (`WorkflowInstanceFinishedError`).
+  La lib porte aussi `ApplicationWorkflow`, la classe mère des workflows : chacun y bâtit son
+  runtime (`buildRuntime`), l'API n'en construit jamais.
 - **Événements** ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) :
   - *Publier* : `libs/event-bus` ne porte que le contrat, `EventPublisher.publish(event)`, et
     l'enveloppe `BusEvent`, trois champs (`id`, `type`, `payload`). Chaque workflow déclare ses
@@ -206,19 +219,24 @@ domaine, rien hors du dossier `bff/` ne les lit.
     transport.
   - *Consommer* : l'API déclare ses handlers avec `@OnEvent`, comme un contrôleur déclare ses
     routes (`apps/api/src/assistant/assistant.event-handlers.ts` : le comptage d'usage d'Akari, la
-    notification du client, la journalisation des pannes de tour). NestJS les branche au
-    démarrage ; un handler confie le travail à un service, et son erreur est journalisée sans
-    atteindre le workflow.
+    notification du client, la journalisation des pannes de tour ;
+    `apps/api/src/collaboration/collaboration.event-handlers.ts` : la journalisation d'une
+    invitation qui n'aboutit pas). NestJS les branche au démarrage ; un handler confie le travail à
+    un service, et son erreur est journalisée sans atteindre le workflow.
   - *Prévenir les clients* : le flux SSE (`assistant-event-stream.ts`) est un autre mécanisme. Les
     clients s'y abonnent, objectif par objectif ; il leur porte les notifications que l'application
     lui adresse, filtrées par personne et par objectif (RxJS). Un handler décide de ce qu'un
     événement donne à voir : pour un tour réussi, l'id de la réponse ; pour une panne, rien.
-    L'état n'y passe pas, il se lit par `GET …/assistant`.
+    L'état n'y passe pas, il se lit par `GET …/assistant`. L'issue d'une invitation n'a pas encore
+    de chemin vers un client : ce flux est celui d'Akari, par objectif, et elle reviendra au flux
+    par personne ([ADR 0014](./adr/0014-temps-reel-un-flux-par-personne.md)).
   - Au plus une fois, et dans un seul processus : un événement se perd si le serveur tombe entre la
     sauvegarde et la publication, et une autre instance de l'API ne le recevrait pas.
 - **Arrêt** : les flux SSE se terminent avant que le serveur HTTP ne ferme ses connexions
   (`beforeApplicationShutdown`), le runtime termine ses sauvegardes et la remise des faits (que le
-  workflow publie), puis NestJS retire les handlers, en dernier.
+  workflow publie), puis NestJS retire les handlers, en dernier. Une instance en train de finir est
+  attendue comme les autres : son état final est sauvegardé, son issue publiée. Une machine encore
+  en pleine étape s'arrête là, et son état stocké reste celui d'une instance à reprendre.
 - **Racine de composition** : `apps/api/src/adapters/production-adapters.module.ts` (ports →
   adaptateurs) et `apps/api/src/<contexte>/<contexte>.module.ts` (cas d'usage ← ports ; pour un
   workflow, un seul provider : `new SendMessageToAIWorkflow({ … })`,
@@ -286,33 +304,44 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
      ses options. Le constructeur de la classe mère l'appelle : le runtime existe dès que le
      workflow est construit. Elle ne lit donc que `this.deps`, et garde la machine dans une
      variable locale.
-   - Ses gestes (`sendMessage`…) demandent leur instance à `this.runtime`
-     (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`. Ils vérifient
-     d'abord à qui est l'instance : le runtime ne le sait pas.
-   - Deux formes de workflow. Celui dont l'instance dure (l'assistant : une par objectif, au repos
-     entre deux tours) répond aussitôt, et son état se lit ensuite. Celui dont l'instance mène un
-     geste à son terme (l'invitation : une par geste, sous une clé à elle) a une machine qui finit :
-     le geste attend sa fin par `this.runtime.whenDone(clé)` et rend son issue. Dans les deux cas,
-     le workflow n'écoute jamais l'acteur lui-même.
-   - Ses événements, s'il en a : `onAnnouncement` reçoit les faits de la machine ; le workflow en
-     fait ses événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce
-     qu'il faut pour les comprendre : la personne, l'objectif), et les publie par `EventPublisher`.
-     Ils sont déclarés dans `events/`.
+   - Ses gestes (`sendMessage`, `invite`…) déclenchent : ils demandent leur instance à
+     `this.runtime` (`obtain(clé, { create })`), lui envoient un événement, et rendent un `Result`
+     sans attendre que la machine ait fini. Un échec du geste veut dire que la demande n'a pas été
+     prise en compte ; ce que la machine en fait ensuite n'est jamais sa réponse. Quand l'instance
+     appartient à quelqu'un, ils le vérifient d'abord : le runtime ne le sait pas.
+   - Une instance peut durer (l'assistant : une par objectif, au repos entre deux tours) ou mener
+     un geste à son terme (l'invitation : une par demande, sous une clé à elle, dont la machine
+     atteint un état final). Rien ne change pour le workflow, ni dans ses types ni dans sa classe :
+     dans les deux cas le geste rend la main, et la suite s'apprend par les événements. Une
+     instance terminée quitte la mémoire, laisse son état final dans le stockage, et sa clé ne sert
+     pas deux fois. Le workflow n'écoute jamais l'acteur lui-même, et n'attend jamais sa fin.
+   - Ses événements : `onAnnouncement` reçoit les faits de la machine ; le workflow en fait ses
+     événements, typés (`BusEvent<'<workflow>.<fait>', { … }>`, avec dans la charge ce qu'il faut
+     pour les comprendre : la personne, l'objectif, la demande), et les publie par
+     `EventPublisher`. Ils sont déclarés dans `events/`. Une machine qui finit annonce son issue,
+     réussite comme échec : c'est la seule façon de l'apprendre.
 3. **Tests** : à côté du workflow, avec `InMemoryWorkflowStateStore`, un `EventPublisher` qui garde
-   ce qu'il reçoit, et les doublures des domaines (voir `workflow.harness.ts`).
+   ce qu'il reçoit, et les doublures des domaines (voir `workflow.harness.ts`). Un test apprend
+   l'issue d'un geste comme le reste de l'application : par l'événement publié.
 4. **Composition** : un seul provider dans le module du contexte (`useFactory` →
-   `new …Workflow({ … })`), qui lui doit son cycle de vie : `evictIdle()` régulièrement,
-   `shutdown()` à l'arrêt (voir `AssistantModule`). Un workflow dont les instances finissent n'a
-   rien à libérer : son module ne lui doit que `shutdown()` (voir `CollaborationModule`). Ni
-   machine, ni définition, ni runtime ne se câblent dans l'API.
-5. **Réactions** : ce que l'API fait des événements du workflow, dans des handlers `@OnEvent` qui
-   confient le travail à un service (`assistant.event-handlers.ts`), jamais par un rappel dans la
-   machine. Ce qu'un client doit en apprendre, un handler le décide et l'adresse au flux SSE.
+   `new …Workflow({ … })`), qui lui doit son cycle de vie, le même pour tous : `evictIdle()`
+   régulièrement, `shutdown()` à l'arrêt (voir `AssistantModule`, `CollaborationModule`). Son
+   stockage vient des adaptateurs, un par workflow (`WorkflowStateStore` pour l'assistant,
+   `INVITATION_WORKFLOW_STATES` pour l'invitation) : c'est lui qui décide de ce que dure la trace
+   des instances terminées. Ni machine, ni définition, ni runtime ne se câblent dans l'API.
+5. **Route** : celle qui déclenche un workflow répond `202` avec de quoi reconnaître la demande
+   (l'état de l'assistant, l'id de la demande d'invitation), et ne rapporte que les erreurs de sa
+   prise en compte. Elle n'attend pas la suite, et le contrôleur ne refait pas le travail de la
+   machine pour pouvoir répondre à sa place.
+6. **Réactions** : ce que l'API fait des événements du workflow, dans des handlers `@OnEvent` qui
+   confient le travail à un service (`assistant.event-handlers.ts`,
+   `collaboration.event-handlers.ts`), jamais par un rappel dans la machine. Ce qu'un client doit
+   en apprendre, un handler le décide et l'adresse au flux SSE.
 
 Trois exemples : `CounterWorkflow`, le plus petit possible
 (`workflows/runtime/src/lib/application-workflow.spec.ts`) ; `SendMessageToAIWorkflow`, dont une
 instance dure et publie des événements ; `InviteCollaboratorWorkflow`, dont une instance mène un
-geste à son terme.
+geste à son terme et publie son issue.
 
 ## Les tests
 
@@ -335,4 +364,6 @@ même façon sur Supabase. Les tests d'intégration le vérifient. Pour une lect
 construit son résultat à sa façon, sans le code de l'adaptateur : c'est la suite de contrat commune
 qui garantit qu'elles rendent la même chose (`src/lib/testing/*.contract.ts`). Les événements, eux, ne sont pas
 doublés : les tests e2e passent par l'émetteur de NestJS et les vrais handlers, et attendent l'effet
-qu'ils vérifient (`vi.waitFor`), puisque la publication n'attend pas ses consommateurs.
+qu'ils vérifient (`vi.waitFor`), puisque la publication n'attend pas ses consommateurs. L'issue d'un
+workflow déclenché par une route s'y lit comme l'application l'apprend, par l'événement publié
+(`t.published` garde ce qui passe par l'émetteur), jamais par la réponse HTTP.

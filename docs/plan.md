@@ -100,7 +100,7 @@ Ce tableau est celui de la **v1**, retirée le 8 novembre 2026
 | `DeleteObjectiveUsecase`, `DeleteTaskUsecase` | commandes | `DELETE /v2/objectives/{objectiveId}`, `DELETE /v2/tasks/{taskId}` |
 | `WhatIsTodayFocusUsecase` | cas d'usage | `GET /v2/tasks/today-focus` |
 | `GetObjectiveTreeQuery` *(remplace `GetMyObjectivesUsecase`)* | lecture BFF | `GET /v2/bff/objective-tree` |
-| `InviteCollaboratorWorkflow.invite` *(nouveau)* | workflow | `POST /v2/objectives/{objectiveId}/invitations` |
+| `InviteCollaboratorWorkflow.invite` *(nouveau)* | workflow, déclenché sans être attendu (`202`) | `POST /v2/objectives/{objectiveId}/invitations` |
 | `CancelInvitationUsecase` *(nouveau)* | commande | `DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` |
 | `ChangeCollaboratorRightUsecase`, `RemoveCollaboratorUsecase`, `LeaveObjectiveUsecase` *(nouveaux)* | commandes | `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right`, `DELETE …/collaborators/{collaboratorId}`, `POST …/leave` |
 | `AcceptInvitationUsecase`, `DeclineInvitationUsecase` *(nouveaux)* | commandes | `POST /v2/invitations/{invitationId}/accept`, `/decline` |
@@ -229,7 +229,9 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
 - **Base de données** : lancer Supabase depuis `apex-brain` et retirer `supabase/` d'Apex une
   fois le client migré ; verrouiller les règles Firestore (le navigateur n'y écrit plus). Dès
   maintenant, elles doivent refuser `akari-rules` et `akari-usages` à tout client
-  ([ADR 0009](./adr/0009-droits-akari.md)).
+  ([ADR 0009](./adr/0009-droits-akari.md)), et `collaboration-invitation-states`, où l'état des
+  invitations porte des adresses e-mail
+  ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)).
 - **Assistant** : remplacer l'interrogation chaque seconde. Le flux SSE existe
   (`GET …/assistant/events`) et annonce la réponse d'Akari (`turn.succeeded`), mais il ne porte pas
   l'état : les clients l'interrogent toujours pendant un tour. Publier l'état à chaque transition a
@@ -248,11 +250,19 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   journalisation des pannes, et la notification du client, qu'un handler adresse au flux SSE de la
   propriétaire de l'objectif. Le système d'abonnement que nous avions écrit, le bus Redis et la
   livraison par instance sont retirés (14 décembre 2026). Depuis le 19 décembre 2026, le runtime
-  héberge aussi des workflows qui finissent (l'invitation d'un collaborateur) : une instance dont la
-  machine atteint un état final est effacée, et son geste attend sa fin par `whenDone`. Restent :
+  héberge aussi des workflows qui finissent (l'invitation d'un collaborateur). Depuis le
+  21 décembre 2026, **un workflow se déclenche et ne s'attend pas** : le geste rend la main, la
+  machine avance sans lui, et son issue s'apprend par les événements. `whenDone`, qui faisait
+  attendre la fin d'une instance, est retiré, et rien ne le remplace. La transition vers un état
+  final est sauvegardée comme les autres : l'état final d'une instance reste dans le stockage,
+  son acteur quitte la mémoire, et elle n'est plus jamais restaurée ni relancée (sa clé ne sert pas
+  deux fois ; `forget` reste la seule suppression). Restent :
   **plusieurs instances** (un événement ne quitte pas l'instance qui le publie ; lire l'état d'une
   conversation sur une autre instance la restaure et relance l'étape en cours, voir l'ADR) ; une
-  boîte d'envoi si un consommateur ne doit jamais perdre un événement.
+  boîte d'envoi si un consommateur ne doit jamais perdre un événement ; **reprendre au démarrage
+  les instances interrompues** que personne ne redemande (une invitation coupée par un arrêt reste
+  où elle en était, sans événement) ; **une durée de conservation** pour les états des instances
+  terminées, que rien ne purge.
 - **Rôles** ([ADR 0008](./adr/0008-roles.md)) : `standard`, `premium` et `admin`, lus dans
   `app_metadata.roles`, rendus par `/v2/auth/me`, vérifiés par `@Roles` et `RolesGuard`. Tout
   nouveau compte reçoit `standard` (trigger SQL), les comptes existants l'ont reçu par migration ;
@@ -318,8 +328,13 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   `email-templates/collaboration-invitation`, réglé à la main et relu à chaque invitation
   (`FirebaseInvitationEmailComposer`, qui neutralise le nom et le titre) ; Resend (`libs/resend`)
   ne fait que l'envoyer. `INVITATION_MAILER=memory` remplace les deux par une rédaction fixe et une
-  boîte d'envoi en mémoire. Le geste attend l'e-mail : s'il ne part pas, l'invitation est défaite.
-  Seul inviter est réservé à `premium` et `admin`.
+  boîte d'envoi en mémoire. Si l'e-mail ne part pas, l'invitation est défaite.
+  Seul inviter est réservé à `premium` et `admin`. Depuis le 21 décembre 2026, le geste d'inviter
+  déclenche son workflow sans en attendre la fin : la route répond `202 { requestId }`, et l'issue
+  (invitée, refusée avec son code, en panne) est publiée par le workflow
+  (`collaboration-invitation.invitation.succeeded`, `.failed`). L'API la reçoit dans un handler, qui
+  journalise ce qui n'aboutit pas. L'état de chaque demande terminée reste dans Firestore
+  (`collaboration-invitation-states`), ou en mémoire avec `WORKFLOW_STATE_STORE=memory`.
   **Deux prérequis hors du code avant la mise en production**, à faire par une personne :
   activer la confirmation d'e-mail sur le projet Supabase hébergé (désactivée en local ; sans elle,
   n'importe qui accepterait l'invitation d'une adresse qu'il ne possède pas), et faire vérifier un
@@ -329,14 +344,15 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   Restent : Akari par participant ([ADR 0013](./adr/0013-akari-par-participant.md),
   [#21](https://github.com/tiffan-source/apex-brain/issues/21)) : d'ici là, la conversation et
   l'assistant d'un objectif partagé répondent `404 CONVERSATION_NOT_FOUND` à un collaborateur ; le
-  temps réel, pour prévenir les autres participants d'un changement
+  temps réel, pour prévenir les autres participants d'un changement, et pour dire à la personne qui
+  invite l'issue de sa demande, que la réponse de la route ne porte plus (d'ici là, une invitation
+  faite se lit parmi les invitations en attente, et un refus n'atteint pas le client)
   ([ADR 0014](./adr/0014-temps-reel-un-flux-par-personne.md),
   [#22](https://github.com/tiffan-source/apex-brain/issues/22)) ; les écrans des clients web et
   mobile, à partir de [`docs/api.md`](./api.md). Laissé pour plus tard : le focus du jour (calculé
   sur les seuls objectifs dont on est propriétaire), le transfert de propriété, des droits plus
   fins, un plafond et l'expiration des invitations, dire au propriétaire lesquels de ses objectifs
-  sont partagés, les notifications push, et envoyer l'e-mail d'invitation après avoir répondu (il
-  faudrait alors garder l'état d'une invitation pour la reprendre après un redémarrage).
+  sont partagés, les notifications push.
   **À trancher** ([ADR 0015](./adr/0015-librairies-metier-independantes.md)) : où vivent les
   lectures BFF qui croisent plusieurs domaines. Celles de la collaboration rendent l'arbre d'un
   objectif, son titre et le nom des personnes, et déclarent donc encore la forme d'un nœud

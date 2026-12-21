@@ -6,7 +6,9 @@
   événements, l'état n'est plus publié ; un workflow bâtit lui-même son runtime ; et le 2026-12-14 :
   `event-bus` réduit au contrat de publication, les consommateurs en handlers NestJS, l'enveloppe
   à trois champs, le système d'abonnement, le bus Redis et la livraison par instance retirés ; le
-  2026-12-19 : le runtime héberge aussi des workflows qui finissent)
+  2026-12-19 : le runtime héberge aussi des workflows qui finissent ; le 2026-12-21 : un workflow se
+  déclenche et ne s'attend pas, `whenDone` est retiré, l'état final d'une instance est gardé, une
+  instance terminée n'est plus jamais restaurée)
 
 ## Contexte
 
@@ -18,6 +20,29 @@ réaction à un tour (statistiques, notification, coût par modèle…) aurait a
 machine. Et les clients interrogent l'état chaque seconde pour suivre un tour.
 
 ## Décision
+
+**Le principe : un workflow se déclenche, il ne s'attend pas.** Un workflow est un processus qui
+enchaîne plusieurs opérations et qui peut durer. Ce qui le déclenche (une route de l'API, un handler)
+n'a pas vocation à attendre qu'il ait fini. Il attend au plus que sa demande soit prise en compte :
+que l'instance existe et qu'elle ait reçu son événement. Tout le reste s'apprend par ce que le
+workflow fait savoir :
+
+```text
+Application
+    │ déclenche (un geste du workflow)
+    ▼
+Workflow ──► WorkflowRuntime ──► machine XState
+                                     │ emit(fait)
+Workflow ◄── onAnnouncement ── WorkflowRuntime
+    │ publish(événement)
+    ▼
+EventPublisher ──► handler A, handler B… (@OnEvent)
+```
+
+La machine avance sans celui qui l'a déclenchée, annonce des faits, le workflow en fait des
+événements de l'application, et le reste du système y réagit. La fin d'un workflow n'est donc pas
+quelque chose qu'on attend : c'est quelque chose dont on est informé. Ce principe vaut pour tout
+workflow, celui de l'assistant comme celui de l'invitation, et pour ceux qui viendront.
 
 1. **Un runtime générique héberge les workflows.** `workflows/runtime` (`@org/workflow-runtime`, tag
    `type:runtime`) garde une instance XState par clé : verrou par clé, création ou restauration
@@ -39,15 +64,67 @@ machine. Et les clients interrogent l'état chaque seconde pour suivre un tour.
    définition, ni runtime : elle construit le workflow avec ses dépendances. Tout ce qui fait un
    workflow se lit ainsi dans sa classe.
 
-   **Une machine peut finir.** Celle de l'assistant ne finit jamais : elle revient au repos entre
-   deux tours. Celle d'un geste mené jusqu'à son terme (inviter un collaborateur,
-   [ADR 0012](./0012-collaboration-sur-un-objectif.md)) atteint un état final. L'instance a alors
-   fini : le runtime remet ses derniers faits au workflow, efface son état stocké et la retire de
-   la mémoire ; sa clé est de nouveau libre. Sans cela, le dernier état stocké, celui d'avant la
-   fin, relançait sa dernière étape à la prochaine demande de sa clé. Un geste qui doit rendre
-   l'issue de son instance l'attend par `whenDone(clé)`, que le runtime résout avec le dernier
-   état : le workflow n'écoute pas l'acteur, le runtime reste seul à le faire. L'attente échoue
-   si l'instance s'arrête avant d'avoir fini (arrêt du serveur, oubli, erreur inattendue).
+   **Une machine peut atteindre un état final.** Celle de l'assistant ne finit jamais : elle
+   revient au repos entre deux tours. Celle d'un geste mené jusqu'à son terme (inviter un
+   collaborateur, [ADR 0012](./0012-collaboration-sur-un-objectif.md)) atteint un état final. Le
+   runtime héberge les deux de la même façon : rien, dans ses types ni dans ses classes, ne
+   distingue un workflow qui finit d'un workflow qui ne finit jamais.
+
+   **La fin d'une machine n'efface pas son état.** La transition vers un état final est une
+   transition comme les autres : son snapshot est sauvegardé à son tour, dans la même file que les
+   précédents, puis ses derniers faits sont remis au workflow. L'acteur est alors libéré de la
+   mémoire, puisque l'instance n'ira pas plus loin. Son état final, lui, reste dans le stockage :
+
+   ```text
+   la machine atteint un état final
+       ↓ sauvegarde du snapshot final, après celles qui étaient déjà parties
+       ↓ remise des derniers faits au workflow
+       ↓ libération de l'acteur en mémoire
+   l'état final reste dans le stockage
+   ```
+
+   Ce dernier snapshot dit que l'instance a existé, son état et son contexte finaux, son issue, et
+   ce qui l'a arrêtée quand elle a échoué. Ce n'est pas un historique des transitions : un seul
+   état par instance, le dernier. Seul `forget` l'efface, quand on le lui demande.
+
+   **Une instance terminée n'est jamais restaurée ni relancée.** `obtain(clé, { create })`
+   distingue cinq situations :
+
+   | Situation | Ce que fait `obtain` |
+   |---|---|
+   | instance active en mémoire | la rend |
+   | instance active dans le stockage | la restaure (l'étape en cours est relancée) |
+   | instance terminée, en mémoire ou dans le stockage | ne la rend pas, ne la relance pas : `null` sans `create`, un refus (`WorkflowInstanceFinishedError`) avec `create` |
+   | aucune instance, `create` vrai | en crée une |
+   | aucune instance, `create` faux | ne crée rien : `null` |
+
+   La clé d'une instance terminée ne redevient pas libre : une nouvelle exécution est une nouvelle
+   instance, sous sa propre clé. Qui demande à créer sous une clé terminée reçoit un refus
+   explicite, plutôt qu'un `null` qu'il ne s'attend pas à recevoir ou un état final écrasé en
+   silence ; qui ne crée pas reçoit `null`, comme pour toute clé sans instance vivante, et lit
+   l'état final dans le stockage s'il en a besoin. Une instance qui vient de finir est tenue pour
+   terminée d'après la mémoire, sans relire le stockage : tant que son snapshot final est en route,
+   il tient encore l'état d'avant la fin. Un acteur arrêté par une erreur inattendue, ou par le
+   runtime lui-même (éviction, arrêt du serveur), n'a pas fini pour autant : son dernier état
+   stocké reste celui d'une instance à reprendre.
+
+   **Si la sauvegarde de l'état final échoue.** Aucune transition ne viendra plus réécrire l'état
+   de cette instance : le stockage peut garder indéfiniment son état d'avant la fin, et le
+   restaurer rejouerait une étape déjà faite. Une instance terminée ne quitte donc la mémoire
+   qu'une fois son état final sauvegardé. D'ici là, elle y reste, terminée : rien ne la restaure.
+   Ses derniers faits sont remis quand même, comme après toute sauvegarde manquée. Le runtime
+   retente la sauvegarde à chaque passage d'`evictIdle` et une dernière fois à `shutdown`, sans
+   minuterie ni file à lui. Si le serveur s'arrête sans y être parvenu, le risque redevient celui
+   de toute sauvegarde manquée ([ADR 0004](./0004-orchestrateur.md)) : l'état resté actif sera
+   restauré si quelqu'un redemande sa clé, et son étape rejouée.
+
+   **Personne n'attend la fin d'une instance par le runtime.** `whenDone(clé)`, ajouté à la
+   révision du 19 décembre 2026 pour qu'un geste rende l'issue de son instance, est retiré à celle
+   du 21 : c'était un second canal de communication, des promesses de fin tenues par le runtime, à
+   côté des faits et des événements. Il n'est remplacé par rien d'équivalent : ni `toPromise`
+   d'XState, ni une souscription à l'acteur depuis le workflow, ni une interrogation en boucle, ni
+   une promesse résolue par un événement, ni un service d'attente. On ne cherche pas une autre
+   façon d'attendre la fin d'un workflow, on cesse d'en dépendre.
 2. **La machine annonce des faits ; le workflow en fait ses événements et les publie.** La machine
    déclare ses faits avec l'action `emit` d'XState, sans dépendance. Le runtime est le seul à
    écouter les acteurs, parce que lui seul sait quand il en crée, en restaure ou en libère un. Mais
@@ -162,9 +239,31 @@ l'[ADR 0005](./0005-activite-de-l-assistant.md) pour `activity` vaut pour ses co
   est à régler avant d'en lancer plusieurs : le transport des événements, qui reçoit quoi (une
   réaction du serveur une seule fois, un flux SSE sur chaque instance), et le routage ou le
   verrou d'une conversation.
+- **Une route qui déclenche un workflow ne rend pas son issue.** Elle répond dès que la demande
+  est prise en compte (`202`), et ne rapporte que les erreurs de cette prise en compte : une
+  requête mal formée, un droit qui manque, un stockage qui ne répond pas. Ce que le workflow
+  décide ensuite, réussite, refus ou panne, il le publie. Pour l'invitation, le contrat de la route
+  a changé en conséquence ([ADR 0012](./0012-collaboration-sur-un-objectif.md),
+  [`api.md`](../api.md)).
+- **Garder les états finaux et les faire durer sont deux choses.** Le runtime laisse l'état final
+  d'une instance dans le stockage qu'on lui donne, sans rien savoir de ce stockage. Ce que dure
+  cette trace dépend du choix de chaque workflow : en mémoire (`InMemoryWorkflowStateStore`), elle
+  s'arrête au redémarrage, et grossit sans borne d'ici là. Un workflow qui finit a donc besoin, en
+  production, d'un stockage durable à lui. Celui de l'invitation est dans Firestore
+  (`FirebaseInvitationStateStore`, une collection à part de celle de l'assistant, dont l'adaptateur
+  reste taillé pour lui) ; `WORKFLOW_STATE_STORE` choisit, pour tous les workflows, entre
+  Firestore et la mémoire.
+- **Les états finaux s'accumulent.** Rien ne les purge : un document par instance terminée, qui
+  porte le contexte de sa machine. Une durée de conservation reste à décider, workflow par
+  workflow (Firestore sait faire expirer des documents).
+- **Une instance interrompue n'est reprise que si on la redemande.** L'arrêt du serveur n'attend
+  pas qu'une machine ait fini son étape : son état stocké reste actif, et sera restauré à la
+  prochaine demande de sa clé. Celle d'une conversation revient avec la lecture suivante de son
+  état ; celle d'une invitation, que personne ne redemande, reste où elle s'est arrêtée, et aucun
+  événement n'en dit l'issue. Reprendre au démarrage les instances interrompues demanderait de
+  les lister dans le stockage : hors de cette décision.
 - Le runtime héberge un deuxième workflow, l'invitation d'un collaborateur
-  ([ADR 0012](./0012-collaboration-sur-un-objectif.md)). Il ne répète rien de l'assistant au-delà
-  de `buildRuntime` (ni événements, ni appartenance d'une instance) : rien n'est remonté dans la
-  classe mère. Une instance n'y vit que le temps d'une requête, et son état reste en mémoire : un
-  workflow dont l'instance devrait survivre à un redémarrage aura besoin d'un stockage durable à
-  lui, celui de Firestore étant aujourd'hui taillé pour l'assistant.
+  ([ADR 0012](./0012-collaboration-sur-un-objectif.md)). Il a comme l'assistant sa machine, sa
+  définition et ses événements, et publie de la même façon (`publish`, `toEvent`) : quelques
+  lignes se répètent, laissées dans chaque classe pour l'instant. Elles remonteront dans la classe
+  mère si un troisième workflow les répète encore.

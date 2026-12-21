@@ -23,9 +23,9 @@ npx nx serve api                     # http://localhost:3000, documentation sur 
 ```
 
 En local, `WORKFLOW_STATE_STORE=memory` et `AKARI_ACCESS_STORE=memory` évitent d'avoir besoin de
-Firestore : l'état des conversations en cours et le journal d'usage d'Akari sont alors perdus au
-redémarrage, et les règles d'Akari sont celles de départ (3 messages pour `standard`, illimité pour
-`premium` et `admin`). `INVITATION_MAILER=memory` évite d'avoir besoin de Resend et du modèle d'e-mail
+Firestore : l'état des conversations en cours, la trace des invitations terminées et le journal
+d'usage d'Akari sont alors perdus au redémarrage, et les règles d'Akari sont celles de départ
+(3 messages pour `standard`, illimité pour `premium` et `admin`). `INVITATION_MAILER=memory` évite d'avoir besoin de Resend et du modèle d'e-mail
 dans Firestore : aucun e-mail d'invitation ne part.
 
 ## Commandes
@@ -81,4 +81,6 @@ vérifié** chez Resend, les variables `RESEND_API_KEY`, `INVITATION_EMAIL_FROM`
 d'invitation** dans Firestore : le document `email-templates/collaboration-invitation`, avec trois
 textes `subject`, `text` et `html` (le lien vers le client web s'y écrit), où peuvent figurer
 `{{inviter}}`, `{{inviterName}}`, `{{inviterEmail}}` et `{{objectiveTitle}}`. Sans lui, inviter une
-adresse sans compte échoue.
+adresse sans compte échoue. L'état de chaque demande d'invitation est gardé dans la collection
+Firestore `collaboration-invitation-states`, qui se crée toute seule : vérifier que les **règles de
+sécurité Firestore la refusent à tout client**, car elle porte des adresses e-mail.

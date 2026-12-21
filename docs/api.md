@@ -21,6 +21,12 @@ générer un client typé). Ce document-ci en donne la vue d'ensemble et les rè
 - **Réponses** : le corps d'une réponse réussie est la sortie du cas d'usage, telle quelle (mêmes
   noms de champs que dans Apex). Les commandes rendent toujours l'entité entière (`null` ou `""`
   pour ce qui est vide).
+- **Une route qui déclenche un workflow répond `202`**, dès que la demande est prise en compte, sans
+  attendre la fin du traitement : l'envoi d'un message à Akari, l'invitation d'un collaborateur.
+  Sa réponse ne dit que les erreurs de cette prise en compte (une requête mal formée, un droit qui
+  manque). Ce que le workflow en fait ensuite, il le fait savoir par ses événements
+  ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)) : ce n'est jamais dans la
+  réponse.
 - **Propriété** : on ne voit et ne modifie que ce qui nous appartient, ou ce qu'un propriétaire a
   partagé avec nous, dans la limite de notre droit
   (voir [Collaboration sur un objectif](#collaboration-sur-un-objectif)). Un élément d'une autre
@@ -48,9 +54,14 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
 | 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé), `WRITE_RIGHT_REQUIRED` (un collaborateur en lecture tente de changer), `OWNER_ONLY` (un collaborateur tente un geste du propriétaire) |
 | 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `INVITATION_NOT_FOUND`, `COLLABORATOR_NOT_FOUND`, `NOT_FOUND` (route) |
-| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION`, `NOT_A_MAIN_OBJECTIVE`, `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED`, `ALREADY_COLLABORATOR` |
+| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
 | 429 | `TOO_MANY_REQUESTS` |
-| 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `FAIL_TO_SEND_INVITATION` (l'e-mail d'invitation n'est pas parti), `UNKNOWN_ERROR` |
+| 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `UNKNOWN_ERROR` |
+
+`OBJECTIVE_NOT_FOUND`, `NOT_A_MAIN_OBJECTIVE`, `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED`,
+`ALREADY_COLLABORATOR` et `FAIL_TO_SEND_INVITATION` sont aussi les codes d'une invitation qui
+n'aboutit pas. Ceux-là ne sont pas des réponses HTTP : le workflow d'invitation les publie (voir
+[Inviter : une demande, puis une issue](#inviter--une-demande-puis-une-issue)).
 
 ## Authentification
 
@@ -175,6 +186,9 @@ arbre avant le geste :
   propriétaire (`404 OBJECTIVE_NOT_FOUND`).
 - Une route qui n'exige rien (`—`) ne s'ouvre pas aux collaborateurs : `getObjectiveTree` et
   `whatIsTodayFocus` ne rendent que ce dont la personne est propriétaire.
+- `inviteCollaborator` répond `202` à une personne étrangère à l'arbre, comme au propriétaire : la
+  route ne fait que prendre la demande, et c'est le workflow d'invitation qui la lui refuse
+  (`OBJECTIVE_NOT_FOUND`). Un collaborateur, lui, est refusé à l'entrée (`403 OWNER_ONLY`).
 - **Akari n'est pas encore ouvert aux collaborateurs** : sur un objectif partagé, les routes de la
   conversation et de l'assistant leur répondent `404 CONVERSATION_NOT_FOUND`
   ([ADR 0013](./adr/0013-akari-par-participant.md)).
@@ -183,7 +197,7 @@ arbre avant le geste :
 
 | Méthode et route | `operationId` | Corps | Réponse | Qui |
 |---|---|---|---|---|
-| `POST /v2/objectives/{objectiveId}/invitations` | `inviteCollaborator` | `{ email, right }` | `201 Invitation` | le propriétaire, rôle `premium` ou `admin` |
+| `POST /v2/objectives/{objectiveId}/invitations` | `inviteCollaborator` | `{ email, right }` | `202 { requestId }` | le propriétaire, rôle `premium` ou `admin` |
 | `DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` | `cancelInvitation` | — | `204` | le propriétaire |
 | `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` | `changeCollaboratorRight` | `{ right }` | `200 { id, right }` | le propriétaire |
 | `DELETE /v2/objectives/{objectiveId}/collaborators/{collaboratorId}` | `removeCollaborator` | — | `204` | le propriétaire |
@@ -191,20 +205,12 @@ arbre avant le geste :
 | `POST /v2/invitations/{invitationId}/accept` | `acceptInvitation` | — | `200 { objectiveId, right }` | l'invité |
 | `POST /v2/invitations/{invitationId}/decline` | `declineInvitation` | — | `204` | l'invité |
 
-- `Invitation` : `{ id, objectiveId, email, right, createdAt }` ; `Collaborator` :
-  `{ id, name, email, right }`, où `id` est celui de la personne (c'est le `collaboratorId` des
-  routes) et `name` son nom affiché, à défaut son adresse.
+- `Collaborator` : `{ id, name, email, right }`, où `id` est celui de la personne (c'est le
+  `collaboratorId` des routes) et `name` son nom affiché, à défaut son adresse.
 - **Inviter** vise une adresse e-mail, pas un compte. L'adresse est nettoyée (espaces autour,
-  minuscules) et se compare partout sans tenir compte de la casse. La réponse est la même que
-  l'adresse ait un compte ou non : rien ne dit qui a un compte. Sans compte à cette adresse,
-  son titulaire reçoit un e-mail qui l'invite à rejoindre Apex ; sinon il n'est prévenu que dans
-  l'application. Si l'e-mail ne part pas, le geste échoue (`500 FAIL_TO_SEND_INVITATION`) et aucune
-  invitation ne reste : le propriétaire peut recommencer.
-- Les refus de l'invitation, dans l'ordre : `404 OBJECTIVE_NOT_FOUND` (l'objectif n'est pas à la
-  personne), `409 NOT_A_MAIN_OBJECTIVE` (une étape), `409 CANNOT_INVITE_YOURSELF` (sa propre
-  adresse), `409 ALREADY_INVITED` (adresse déjà invitée sur cet objectif), `409 ALREADY_COLLABORATOR`
-  (adresse d'un collaborateur). Avant eux : `403 FORBIDDEN` pour un compte ni `premium` ni `admin`,
-  `403 OWNER_ONLY` pour un collaborateur.
+  minuscules) et se compare partout sans tenir compte de la casse. La route prend la demande et
+  répond `202` : l'invitation se fait ensuite, sans que la requête l'attende (voir
+  [Inviter : une demande, puis une issue](#inviter--une-demande-puis-une-issue)).
 - **Seul inviter est réservé à un rôle.** Tout compte peut être invité, accepter et collaborer. Un
   propriétaire qui n'est plus `premium` garde ses collaborateurs et ses invitations, et peut
   toujours annuler, changer un droit et retirer.
@@ -228,6 +234,67 @@ arbre avant le geste :
   (`404 COLLABORATOR_NOT_FOUND`). C'est le cas d'une personne étrangère, d'un ancien collaborateur,
   et du propriétaire lui-même, qui n'est pas collaborateur de son objectif. Ce qu'un collaborateur a
   ajouté reste dans l'arbre après son départ ou son retrait.
+
+### Inviter : une demande, puis une issue
+
+Inviter déclenche un workflow ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)).
+La route ne l'attend pas :
+
+```text
+POST /v2/objectives/{objectiveId}/invitations  { email, right }
+  └─► 202 { requestId }             la demande est prise en compte, rien de plus
+
+      le workflow, sans la requête
+        ├─ invitée     ─► collaboration-invitation.invitation.succeeded  { requestId, userId, objectiveId, invitationId }
+        └─ pas invitée ─► collaboration-invitation.invitation.failed     { requestId, userId, objectiveId, code, step, message }
+```
+
+- **`202 { requestId }`** : `requestId` identifie la demande, et se retrouve dans l'événement de
+  son issue. La réponse est la même que l'adresse ait un compte ou non, que l'objectif existe ou
+  non : elle ne dit rien de l'invitation, qui n'existe pas encore.
+- **Ce que la route refuse elle-même**, avant de prendre la demande : `400 VALIDATION_ERROR` (le
+  corps), `401`, `403 FORBIDDEN` (un compte ni `premium` ni `admin`), `403 OWNER_ONLY` (un
+  collaborateur de l'objectif), `429`. Et `500 UNKNOWN_ERROR` si la demande ne peut pas être prise
+  en compte : aucun workflow n'est alors lancé.
+- **Ce que le workflow décide**, et que la réponse ne dit jamais. Une invitation faite : elle est
+  enregistrée ; sans compte à cette adresse, son titulaire reçoit un e-mail qui l'invite à
+  rejoindre Apex, sinon il n'est prévenu que dans l'application. Une invitation qui n'aboutit pas
+  porte un code, dans l'ordre des vérifications :
+
+  | `code` | Pourquoi |
+  |---|---|
+  | `OBJECTIVE_NOT_FOUND` | l'objectif n'est pas à la personne, ou n'existe pas (ou plus) |
+  | `NOT_A_MAIN_OBJECTIVE` | c'est une étape : seul un objectif principal se partage |
+  | `CANNOT_INVITE_YOURSELF` | c'est sa propre adresse |
+  | `ALREADY_INVITED` | l'adresse est déjà invitée sur cet objectif |
+  | `ALREADY_COLLABORATOR` | l'adresse est celle d'un collaborateur |
+  | `FAIL_TO_SEND_INVITATION` | l'e-mail n'est pas parti : l'invitation est défaite, le propriétaire peut recommencer |
+  | `UNKNOWN_ERROR` | une panne ; son message, technique, ne sort pas du serveur |
+
+- **Comment un client apprend l'issue, aujourd'hui.** Une invitation faite apparaît dans
+  `pendingInvitations` de `GET /v2/bff/objectives/{objectiveId}/participants` : le client relit
+  cette lecture après sa demande. Un refus ou une panne n'est pas encore porté jusqu'à lui :
+  l'événement est publié dans le serveur, qui le journalise. Le porter au client, à celui qui a
+  invité (l'issue de sa demande, avec son `requestId` et le code d'un refus) comme à l'invité (une
+  invitation reçue), revient au flux par personne
+  ([ADR 0014](./adr/0014-temps-reel-un-flux-par-personne.md),
+  [#22](https://github.com/tiffan-source/apex-brain/issues/22)), qui n'existe pas encore.
+- **Une invitation interrompue par un redémarrage du serveur n'est pas reprise**, et aucun
+  événement n'en dit l'issue. Si elle était déjà enregistrée, elle reste en attente : le
+  propriétaire la voit, et peut l'annuler.
+
+Ce qui a changé le 21 décembre 2026, quand le geste a cessé d'attendre la fin de l'invitation :
+
+| | Avant | Maintenant |
+|---|---|---|
+| Réussite | `201` et l'invitation `{ id, objectiveId, email, right, createdAt }` | `202 { requestId }` ; l'invitation se lit dans `pendingInvitations` |
+| Objectif d'une autre personne, ou inconnu | `404 OBJECTIVE_NOT_FOUND` | `202`, puis l'événement d'échec `OBJECTIVE_NOT_FOUND` |
+| Étape, sa propre adresse, adresse déjà invitée ou collaboratrice | `409` et le code | `202`, puis l'événement d'échec avec le même code |
+| E-mail qui ne part pas | `500 FAIL_TO_SEND_INVITATION` | `202`, puis l'événement d'échec `FAIL_TO_SEND_INVITATION` |
+| Panne pendant l'invitation | `500 UNKNOWN_ERROR` | `202`, puis l'événement d'échec `UNKNOWN_ERROR` |
+| Corps invalide, rôle, collaborateur | `400`, `403 FORBIDDEN`, `403 OWNER_ONLY` | inchangé |
+
+Aucun client n'appelait encore cette route.
 
 ### Lectures BFF
 

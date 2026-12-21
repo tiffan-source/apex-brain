@@ -1,7 +1,8 @@
 # ADR 0014 — Temps réel : un flux par personne, qui porte des signaux
 
 - Statut : proposé
-- Date : 2026-12-16
+- Date : 2026-12-16 (complétée le 2026-12-21 : l'invitation se déclenche sans être attendue, elle
+  s'annonce donc par l'événement de son workflow)
 
 ## Contexte
 
@@ -61,13 +62,26 @@ Qui annonce un changement :
   ([ADR 0013](./0013-akari-par-participant.md)) : un handler de l'application en fait
   `tree.changed` pour les autres participants. La personne qui parle à Akari relit après son tour,
   comme aujourd'hui.
+- **Une invitation arrive de la même façon, pas par l'intercepteur.** Inviter déclenche un workflow
+  et la route répond `202` avant que l'invitation existe
+  ([ADR 0012](./0012-collaboration-sur-un-objectif.md#inviter-est-un-workflow)) : une commande
+  « réussie » n'y dit rien de l'invitation. Son signal viendra de l'événement que publie le
+  workflow, par un handler de l'application : `collaboration-invitation.invitation.succeeded` donne
+  `invitations.changed` pour l'invité, s'il a un compte. Et la personne qui a invité doit apprendre
+  l'issue de sa propre demande, puisque la réponse ne la lui dit plus : sa réussite
+  (`participants.changed`, pour relire ses invitations en attente) comme son échec
+  (`collaboration-invitation.invitation.failed`, dont l'application choisit ce qu'elle montre : le
+  code du refus, jamais le message d'une panne). C'est la seule exception à « l'auteur d'un geste
+  ne reçoit pas son propre signal », et elle reste à écrire avec ce flux
+  ([#22](https://github.com/tiffan-source/apex-brain/issues/22)).
 
-Qui reçoit quoi, l'auteur du geste toujours exclu :
+Qui reçoit quoi, l'auteur du geste exclu, sauf pour l'issue de sa demande d'invitation :
 
 | Ce qui arrive | Signal | À qui |
 |---|---|---|
 | un geste sur l'arbre, ou un ajout d'Akari | `tree.changed` | les autres participants |
-| inviter, annuler | `invitations.changed` | l'invité, s'il a un compte |
+| inviter (l'événement du workflow), annuler | `invitations.changed` | l'invité, s'il a un compte |
+| inviter (l'événement du workflow) | l'issue de la demande | la personne qui a invité |
 | accepter, quitter | `participants.changed` | les autres participants |
 | refuser | `participants.changed` | le propriétaire |
 | changer le droit, retirer | `access.changed` | le collaborateur visé |
