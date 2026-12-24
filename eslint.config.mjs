@@ -8,6 +8,7 @@ const infrastructureImports = [
   'firebase-admin',
   'firebase-admin/*',
   '@google/genai',
+  '@openfga/*',
   '@nestjs/*',
   'express',
 ];

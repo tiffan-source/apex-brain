@@ -12,6 +12,7 @@ import {
 import { SendMessageToAIWorkflow } from '@org/ai-assistant';
 import { AuthProvider } from '@org/auth';
 import { InMemoryAuthProvider } from '@org/auth/testing';
+import { InMemoryObjectiveAccess, ObjectiveAccess } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
@@ -48,16 +49,18 @@ class InMemoryAdaptersModule {}
 
 /**
  * L'application complète (modules, gardes, validation, filtre d'erreurs, configuration HTTP, événements),
- * branchée sur des doublures en mémoire à la place de Supabase, Gemini et Firestore. `modules`
- * ajoute des modules propres à un test (des routes qui n'existent que pour lui).
+ * branchée sur des doublures en mémoire à la place de Supabase, Gemini, Firestore et OpenFGA. `modules`
+ * ajoute des modules propres à un test (des routes qui n'existent que pour lui) ; `objectiveAccess`
+ * remplace la doublure de l'accès aux objectifs (par un vrai OpenFGA).
  */
 export async function createTestApp(
   environmentOverrides: Record<string, string> = {},
-  options: { modules?: Type[] } = {},
+  options: { modules?: Type[]; objectiveAccess?: ObjectiveAccess } = {},
 ) {
   const objectives = createInMemoryObjectiveInfrastructure();
   const chat = createInMemoryChatInfrastructure();
   const auth = new InMemoryAuthProvider();
+  const objectiveAccess = new InMemoryObjectiveAccess();
   const ai = new ScriptedAIProvider();
   const workflowStates = new InMemoryWorkflowStateStore();
   const akariRules = new InMemoryAkariRuleSource();
@@ -80,6 +83,7 @@ export async function createTestApp(
       { provide: TaskRepository, useValue: objectives.taskRepository },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
       { provide: AuthProvider, useValue: auth },
+      { provide: ObjectiveAccess, useValue: options.objectiveAccess ?? objectiveAccess },
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },
       { provide: AddMessageCommand, useValue: chat.addMessageCommand },
       { provide: InteractiveAIProvider, useValue: ai },
@@ -127,6 +131,7 @@ export async function createTestApp(
     objectives,
     chat,
     auth,
+    objectiveAccess,
     ai,
     workflowStates,
     akariRules,

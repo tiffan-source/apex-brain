@@ -1,6 +1,7 @@
 import { InteractiveAIProvider } from '@org/ai';
 import { AkariRuleSource, AkariUsageJournal, Clock } from '@org/akari-access';
 import { AuthProvider } from '@org/auth';
+import { ObjectiveAccess } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
@@ -9,7 +10,7 @@ import { WorkflowStateStore } from '@org/workflow-runtime';
 
 /**
  * Les ports que les modules métier attendent de l'infrastructure. Un module d'adaptateurs (Supabase,
- * Gemini, Firestore en production ; doublures en mémoire dans les tests) fournit chacun d'eux :
+ * Gemini, Firestore, OpenFGA en production ; doublures en mémoire dans les tests) fournit chacun d'eux :
  * c'est le seul endroit où les abstractions du domaine rencontrent une implémentation.
  */
 export const PORTS = [
@@ -18,6 +19,7 @@ export const PORTS = [
   TaskRepository,
   GetObjectiveTreeQuery,
   AuthProvider,
+  ObjectiveAccess,
   GetConversationsQuery,
   AddMessageCommand,
   InteractiveAIProvider,

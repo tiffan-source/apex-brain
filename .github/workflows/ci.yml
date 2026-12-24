@@ -26,7 +26,7 @@ jobs:
       - run: npx nx run-many -t lint typecheck vite:test build --output-style=static
 
   integration:
-    name: Intégration contre Supabase
+    name: Intégration contre Supabase et OpenFGA
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -42,6 +42,11 @@ jobs:
       - run: supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta
       - name: Variables du Supabase local
         run: supabase status -o env | sed 's/"//g' >> "$GITHUB_ENV"
+      - name: OpenFGA, en mémoire
+        run: |
+          docker run --detach --publish 8080:8080 openfga/openfga:v1.23.1 run
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8080/healthz
+          echo "FGA_TEST_URL=http://localhost:8080" >> "$GITHUB_ENV"
       - run: npx nx run api:test-integration --output-style=static
       - run: npx nx vite:test supabase --skip-nx-cache --output-style=static
         env:
