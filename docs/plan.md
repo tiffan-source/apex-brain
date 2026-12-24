@@ -29,11 +29,13 @@ apex-brain/
 ├── libs/auth/                Authentification (identité)
 ├── libs/user/                La personne et ses rôles (identité)
 ├── libs/akari-access/        Les droits Akari : règles par rôle, journal d'usage, quota (identité)
+├── libs/authorization/       L'accès aux objectifs : qui participe, qui peut faire quoi (identité)
 ├── libs/chat/                Domaine conversation
 ├── libs/ai/                  Capacité générique de génération IA (port)
 ├── libs/supabase/            Adaptateurs Supabase (données + auth)
 ├── libs/gemini/              Adaptateur Gemini (SDK @google/genai)
 ├── libs/firebase/            Adaptateurs Firestore (état des workflows, règles et journal d'usage d'Akari)
+├── libs/openfga/             Adaptateur OpenFGA (l'accès aux objectifs) et son modèle
 ├── workflows/ai-assistant/   Orchestrateur XState « envoyer un message à l'IA »
 └── supabase/                 Schéma de la base (migrations), désormais source de vérité
 ```
@@ -96,6 +98,7 @@ Ce tableau est celui de la **v1**, retirée le 8 novembre 2026
 | `DeleteObjectiveUsecase`, `DeleteTaskUsecase` | commandes | `DELETE /v2/objectives/{objectiveId}`, `DELETE /v2/tasks/{taskId}` |
 | `WhatIsTodayFocusUsecase` | cas d'usage | `GET /v2/tasks/today-focus` |
 | `GetObjectiveTreeQuery` *(remplace `GetMyObjectivesUsecase`)* | lecture BFF | `GET /v2/bff/objective-tree` |
+| `ObjectiveAccess.participants` | lecture BFF | `GET /v2/bff/objectives/{objectiveId}/participants` |
 
 L'authentification, la conversation et l'assistant répondent sous `/v2` (les mêmes routes que la v1,
 autre préfixe).
@@ -278,6 +281,14 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   seule instruction filtrée sur l'id et sur `user_id`, ce qui remplace la garde contre les lignes
   d'autrui. Une écriture sur un objectif ne fait donc plus revenir un pas ou une étape effacés ;
   c'est le prérequis de la collaboration ([ADR 0012](./adr/0012-collaboration-sur-un-objectif.md)).
+- **Collaboration sur un objectif, étape par étape**
+  ([#20](https://github.com/tiffan-source/apex-brain/issues/20)) : reprise de zéro, sans la PR #36,
+  avec OpenFGA pour décider de l'accès ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)). Chaque
+  étape est un parcours complet. Fait (24 décembre 2026) : **étape 01, consulter les participants d'un
+  objectif**. Le propriétaire s'y voit seul ; le test de bout en bout tourne contre un vrai OpenFGA et lui
+  retire sa relation pour vérifier qu'il perd l'accès. Restent notamment : écrire les relations (à la
+  création d'un objectif, et pour ceux qui existent), déployer OpenFGA, et faire passer les autres routes
+  par la garde.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.

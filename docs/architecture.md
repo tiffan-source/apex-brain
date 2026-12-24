@@ -14,7 +14,8 @@ l'application NestJS `apps/api`.
 ┌──────────────────────────────────────────────────────────────────────┐
 │ apps/api  (type:app)                                                 │
 │   contrôleurs ── schémas zod (contrat HTTP) ── gardes ── filtre      │
-│   gardes : AuthGuard (qui est-ce ?), puis RolesGuard (@Roles)        │
+│   gardes : AuthGuard (qui est-ce ?), RolesGuard (@Roles), puis       │
+│     ObjectiveAccessGuard (@RequiresAccess : OpenFGA décide)          │
 │   modules métier : assemblent cas d'usage et workflow sur les ports  │
 │   handlers d'événements (@OnEvent) : ce qu'un workflow publie        │
 │   ProductionAdaptersModule : branche chaque port sur son adaptateur  │
@@ -24,14 +25,15 @@ l'application NestJS `apps/api`.
 ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────────────┐
 │ libs/user  auth  │  │ libs/objective   │◄─│ workflows/ai-assistant   │
 │ (type:identity)  │  │ chat  ai         │  │ (type:workflow)          │
-│ la personne,     │  │ (type:domain)    │  │ machine XState, outils,  │
-│ ses rôles, la    │  │ ne voit que l'id │  │ acteurs ; hébergé par    │
-│ connexion        │  │ du propriétaire  │  │ workflows/runtime        │
+│ la personne, ses │  │ (type:domain)    │  │ machine XState, outils,  │
+│ rôles, connexion │  │ ne voit que l'id │  │ acteurs ; hébergé par    │
+│ et accès         │  │ du propriétaire  │  │ workflows/runtime        │
 └──────────────────┘  └──────────────────┘  └──────────────────────────┘
      ▲                     ▲                        ▲ WorkflowStateStore
-     │ AuthProvider        │ ports du domaine       │
+     │ AuthProvider,       │ ports du domaine       │
+     │ ObjectiveAccess     │                        │
 ┌──────────────────────────────────────────────────────────────────────┐
-│ libs/supabase   libs/gemini   libs/firebase   (type:infra)           │
+│ libs/supabase  libs/gemini  libs/firebase  libs/openfga (type:infra) │
 └──────────────────────────────────────────────────────────────────────┘
           tout dépend de libs/chore (type:kernel) : Result, CoreError, IdGenerator
 ```
@@ -44,16 +46,18 @@ l'application NestJS `apps/api`.
 |---|---|---|---|
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
 | `type:domain` | `objective`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
-| `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
+| `type:identity` | `user`, `auth`, `akari-access`, `authorization` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
 | `type:workflow` | `ai-assistant` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
-| `type:infra` | `supabase`, `gemini`, `firebase` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
+| `type:infra` | `supabase`, `gemini`, `firebase`, `openfga` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
 Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du propriétaire
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
-(les droits Akari de chaque rôle) aussi.
+(les droits Akari de chaque rôle) aussi. L'accès à un objectif se décide au même endroit, auprès
+d'OpenFGA ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) : une seule route le demande pour
+l'instant, les autres filtrent encore sur l'id du propriétaire.
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -72,7 +76,9 @@ domaine, rien hors du dossier `bff/` ne les lit.
   ports, et rend ses refus comme des décisions, pas comme des erreurs (`libs/akari-access`).
 - **Lectures BFF** : `libs/<domaine>/src/lib/bff/*.query.ts`, exportées par `src/bff.ts`
   (`@org/<domaine>/bff`). Des ports pour les clients web et mobile, sans cas d'usage ni logique
-  métier, implémentés directement par l'infrastructure et exposés sous `/v2/bff` (tag `bff`).
+  métier, implémentés directement par l'infrastructure et exposés sous `/v2/bff` (tag `bff`). Les
+  participants d'un objectif sont une lecture BFF aussi, mais n'ont pas de domaine : ils se lisent dans
+  les relations d'OpenFGA, par `ObjectiveAccess`.
 - **Queries** : `libs/<domaine>/src/lib/queries/*.query.ts`, des ports sans logique métier (voir
   [`technical/queries.md`](./technical/queries.md)).
 - **Ports** : `protocols/*.ts` (repositories, fournisseurs). Chaque port reçoit le propriétaire
@@ -80,6 +86,13 @@ domaine, rien hors du dossier `bff/` ne les lit.
 - **Rôles** : `Role`, `parseRoles` et `hasAnyRole` dans `libs/user` ; lus par l'adaptateur
   Supabase dans `app_metadata.roles` ; vérifiés par `RolesGuard` sur les routes marquées
   `@Roles([...])` ([ADR 0008](./adr/0008-roles.md)).
+- **Accès à un objectif** : le port `ObjectiveAccess` (`libs/authorization`), qu'OpenFGA implémente
+  (`libs/openfga` ; les règles sont dans son `model.fga`). La route dit la permission qu'elle exige,
+  `@RequiresAccess('can_view_participants')`, et `ObjectiveAccessGuard`
+  (`apps/api/src/authorization/`) la demande pour la personne du jeton et le `:objectiveId` de l'URL.
+  Un refus répond `404 OBJECTIVE_NOT_FOUND`. Un nouveau geste est une permission de plus, du même nom
+  dans `ObjectivePermission` et dans le modèle
+  ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)).
 - **Quota d'Akari** : `libs/akari-access`, un service du système (`AkariAccess`) et ses ports
   (`AkariRuleSource` pour les règles des rôles, `AkariUsageJournal` pour le journal des tours
   réussis, `Clock`). Toute la logique tient dans `AkariAccess`, sans dossier `models/` ; chaque port
@@ -90,7 +103,7 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `FirebaseAkariUsageJournal`, `libs/firebase`) : les règles se règlent à la main dans la console,
   le journal demande un index composite déclaré dans `libs/firebase/firestore.indexes.json`
   ([ADR 0009](./adr/0009-droits-akari.md)). `AKARI_ACCESS_STORE=memory` les garde en mémoire.
-- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`.
+- **Adaptateurs** : `libs/supabase`, `libs/gemini`, `libs/firebase`, `libs/openfga`.
 - **Workflow de l'assistant** : `workflows/ai-assistant` ([ADR 0004](./adr/0004-orchestrateur.md),
   [PRD](./features/send-message-to-ai-prd.md)) : `SendMessageToAIWorkflow`, un workflow applicatif
   (voir [Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)). Tout ce qui le fait fonctionner
@@ -203,8 +216,9 @@ Deux exemples : `CounterWorkflow`, le plus petit possible
 | Niveau | Où | Ce qu'ils remplacent | Commande |
 |---|---|---|---|
 | Unitaires | `libs/*/src/**/*.spec.ts`, `workflows/*/src/**/*.spec.ts` | toute l'infrastructure (doublures en mémoire) | `npx nx run-many -t vite:test` |
-| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore | `npx nx vite:test api` |
+| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, OpenFGA | `npx nx vite:test api` |
 | Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
+| Intégration, OpenFGA | `apps/api/test/integration/objective-participants…` | Supabase, Gemini, Firestore (mémoire) | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api`, un serveur lancé ([`libs/openfga`](../libs/openfga/README.md)) |
 
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 écriture par champ, élément absent introuvable, un même id inséré deux fois refusé comme par

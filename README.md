@@ -39,9 +39,10 @@ Tout passe par Nx (`npx nx …`), comme dans Apex.
 | Tous les tests, le lint, les types | `npx nx run-many -t vite:test lint typecheck` |
 | Seulement ce qui a changé | `npx nx affected -t vite:test lint typecheck` |
 | Intégration contre le Supabase local | `npx nx run api:test-integration` (variables de `supabase status -o env`) |
+| Intégration contre un OpenFGA local | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api` ([le lancer](libs/openfga/README.md)) |
 
-Projets : `api`, `chore`, `objective`, `user`, `auth`, `chat`, `ai`, `supabase`, `gemini`,
-`firebase`, `ai-assistant`.
+Projets : `api`, `chore`, `objective`, `user`, `auth`, `authorization`, `chat`, `ai`, `supabase`,
+`gemini`, `firebase`, `openfga`, `ai-assistant`.
 
 ## Structure
 
@@ -50,8 +51,9 @@ apps/api/                 Application NestJS : racine de composition et adaptate
 libs/chore/               Noyau partagé (Result, CoreError, IdGenerator)
 libs/objective|chat/      Domaines : cas d'usage, ports, modèles, queries, erreurs
 libs/user|auth/           Identité : la personne, ses rôles, la connexion
+libs/authorization/       Identité : l'accès aux objectifs
 libs/ai/                  Capacité générique de génération IA
-libs/supabase|gemini|firebase/  Adaptateurs d'infrastructure
+libs/supabase|gemini|firebase|openfga/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant
 supabase/                 Schéma de la base (migrations)
 docs/                     Plan, architecture, décisions, contrat de l'API
