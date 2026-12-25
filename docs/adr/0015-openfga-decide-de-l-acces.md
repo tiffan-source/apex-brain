@@ -22,23 +22,41 @@ calculer leurs droits à côté, puis recommencer pour chaque nouvelle sorte de 
   modèle lisible, hors du code, et une nouvelle ressource y ajoute un type. En échange, un service de
   plus à faire tourner.
 
+Et pour lui parler depuis le code :
+
+- **Un port par ressource** (`ObjectiveAccess`, puis `ConversationAccess`, `DocumentAccess`…), la première
+  version écrite : la garde, l'adaptateur et la doublure se recopieraient pour chacune, alors que la
+  question ne change pas.
+- **Un seul port, qui reprend les termes d'OpenFGA** : une personne, une relation, une ressource.
+
 ## Décision
 
-OpenFGA décide de l'accès, et le métier n'en sait rien.
+OpenFGA décide des accès, et le métier n'en sait rien.
 
-- **Le modèle** (`libs/openfga/model.fga`) sépare ce qu'on écrit de ce qu'OpenFGA en déduit : des
-  relations (`owner`) et des permissions (`can_view_participants`). Le code demande toujours une
-  permission, jamais « est-ce le propriétaire ? » : ouvrir un geste à d'autres ne touche que le modèle.
-- **Une garde pose la question.** La route dit ce qu'elle exige,
-  `@RequiresAccess('can_view_participants')`, et `ObjectiveAccessGuard` demande à OpenFGA pour la
-  personne du jeton et l'objectif de l'URL, à la manière de `@Roles`
-  ([ADR 0008](./0008-roles.md)). Écartés : un middleware, qui passe avant que NestJS ait choisi la
-  route et ne saurait pas quoi demander ; un interceptor, fait pour transformer une réponse. La garde
-  passe après la limitation de débit, pour qu'essayer des ids en série n'atteigne pas OpenFGA.
-- **Un port entre les deux** : `ObjectiveAccess` (`libs/authorization`), sans NestJS ni OpenFGA.
+- **Une seule question, pour toute ressource** : cette personne a-t-elle cette relation avec cette
+  ressource ? `Authorization` (`libs/authorization`) la pose,
+  `check({ userId, relation, resource: { type, id } })`, et `listUsers` pose la même sans la personne :
+  qui a cette relation ? C'est un mécanisme transversal (`type:runtime`), comme le bus d'événements :
+  l'API et les workflows peuvent s'en servir, le métier non.
+- **Les règles sont dans le modèle** (`libs/openfga/model.fga`). Il sépare ce qu'on écrit (`owner`) de ce
+  qu'OpenFGA en déduit : qui participe (`participant`), et ce que chacun peut faire
+  (`can_view_participants`). Une garde demande toujours une permission `can_…`, jamais `owner` : ouvrir
+  un geste à d'autres personnes ne touche que le modèle.
+- **Une garde pose la question.** La route dit ce qu'elle exige, et `AuthorizationGuard`, la même pour
+  toutes les ressources, le demande à OpenFGA, à la manière de `@Roles`
+  ([ADR 0008](./0008-roles.md)) :
+
+  ```ts
+  @RequiresAccess({ resource: 'objective', relation: 'can_view_participants', idParam: 'objectiveId' })
+  ```
+
+  Le type et la permission sont fixés par le serveur ; la requête n'apporte que l'id, dans l'URL, et la
+  personne, dans son jeton. Écartés : un middleware, qui passe avant que NestJS ait choisi la route et ne
+  saurait pas quoi demander ; un interceptor, fait pour transformer une réponse. La garde passe après la
+  limitation de débit, pour qu'essayer des ids en série n'atteigne pas OpenFGA.
 - **Qui participe se lit dans les relations**, sans table à côté.
-- **Un refus répond `404 OBJECTIVE_NOT_FOUND`**, comme partout ailleurs (ADR 0002). **Une panne répond
-  `500`** : l'accès ne s'ouvre jamais sans réponse.
+- **Un refus répond `404`, sous le code de la ressource** (`OBJECTIVE_NOT_FOUND`), comme partout ailleurs
+  (ADR 0002). **Une panne répond `500`** : l'accès ne s'ouvre jamais sans réponse.
 
 On avance par étapes, chacune un parcours complet. La première, la consultation des participants, ne
 connaît que le propriétaire.

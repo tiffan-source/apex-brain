@@ -29,13 +29,13 @@ apex-brain/
 ├── libs/auth/                Authentification (identité)
 ├── libs/user/                La personne et ses rôles (identité)
 ├── libs/akari-access/        Les droits Akari : règles par rôle, journal d'usage, quota (identité)
-├── libs/authorization/       L'accès aux objectifs : qui participe, qui peut faire quoi (identité)
 ├── libs/chat/                Domaine conversation
 ├── libs/ai/                  Capacité générique de génération IA (port)
 ├── libs/supabase/            Adaptateurs Supabase (données + auth)
 ├── libs/gemini/              Adaptateur Gemini (SDK @google/genai)
 ├── libs/firebase/            Adaptateurs Firestore (état des workflows, règles et journal d'usage d'Akari)
-├── libs/openfga/             Adaptateur OpenFGA (l'accès aux objectifs) et son modèle
+├── libs/authorization/       L'autorisation : qui a quelle relation avec quelle ressource (port)
+├── libs/openfga/             Adaptateur OpenFGA de l'autorisation, et son modèle
 ├── workflows/ai-assistant/   Orchestrateur XState « envoyer un message à l'IA »
 └── supabase/                 Schéma de la base (migrations), désormais source de vérité
 ```
@@ -98,7 +98,7 @@ Ce tableau est celui de la **v1**, retirée le 8 novembre 2026
 | `DeleteObjectiveUsecase`, `DeleteTaskUsecase` | commandes | `DELETE /v2/objectives/{objectiveId}`, `DELETE /v2/tasks/{taskId}` |
 | `WhatIsTodayFocusUsecase` | cas d'usage | `GET /v2/tasks/today-focus` |
 | `GetObjectiveTreeQuery` *(remplace `GetMyObjectivesUsecase`)* | lecture BFF | `GET /v2/bff/objective-tree` |
-| `ObjectiveAccess.participants` | lecture BFF | `GET /v2/bff/objectives/{objectiveId}/participants` |
+| `Authorization.listUsers` | lecture BFF | `GET /v2/bff/objectives/{objectiveId}/participants` |
 
 L'authentification, la conversation et l'assistant répondent sous `/v2` (les mêmes routes que la v1,
 autre préfixe).

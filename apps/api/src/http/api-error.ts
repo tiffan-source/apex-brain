@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import type { AkariQuota } from '@org/akari-access';
+import type { Resource } from '@org/authorization';
 import type { ResultError } from '@org/chore';
 import { UNKNOWN_ERROR } from '@org/chore';
 
@@ -74,6 +75,18 @@ export function forbidden(): DomainFailureException {
   return new DomainFailureException({
     code: 'FORBIDDEN',
     message: 'None of your roles grants access to this route',
+  });
+}
+
+/**
+ * La ressource n'existe pas, ou la personne n'y a pas accès : une seule réponse, pour ne pas révéler qu'elle
+ * existe. Le code suit son type (`objective` : `OBJECTIVE_NOT_FOUND`) ; celui d'un nouveau type s'ajoute à
+ * `ERROR_STATUS`.
+ */
+export function resourceNotFound({ type, id }: Resource): DomainFailureException {
+  return new DomainFailureException({
+    code: `${type.toUpperCase()}_NOT_FOUND`,
+    message: `No ${type} found with ID ${id}`,
   });
 }
 

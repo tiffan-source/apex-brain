@@ -1,1 +1,1 @@
-export * from './lib/openfga-objective-access';
+export * from './lib/openfga-authorization';

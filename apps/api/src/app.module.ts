@@ -6,7 +6,7 @@ import { AssistantModule } from './assistant/assistant.module';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthModule } from './auth/auth.module';
 import { RolesGuard } from './auth/roles.guard';
-import { ObjectiveAccessGuard } from './authorization/objective-access.guard';
+import { AuthorizationGuard } from './authorization/authorization.guard';
 import { ConfigurationModule } from './config/configuration.module';
 import type { Environment } from './config/environment';
 import { APP_ENVIRONMENT } from './config/environment';
@@ -49,12 +49,12 @@ export class AppModule {
       providers: [
         // L'ordre compte : la garde d'authentification identifie la personne, la garde des rôles
         // vérifie qu'elle peut ouvrir la route, puis la limitation de débit compte ses requêtes (par
-        // personne plutôt que par adresse IP). La garde d'accès à l'objectif vient en dernier : elle
+        // personne plutôt que par adresse IP). La garde d'autorisation vient en dernier : elle
         // interroge OpenFGA, qu'une requête au-delà de la limite ne doit pas atteindre.
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
-        { provide: APP_GUARD, useClass: ObjectiveAccessGuard },
+        { provide: APP_GUARD, useClass: AuthorizationGuard },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
         { provide: APP_PIPE, useFactory: createValidationPipe },
       ],

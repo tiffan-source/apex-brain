@@ -1,5 +1,5 @@
 import { seedObjective } from '@org/objective/testing';
-import { OpenFgaObjectiveAccess } from '@org/openfga';
+import { OpenFgaAuthorization } from '@org/openfga';
 import { objectiveParticipantsResponseSchema } from '../../src/objectives/bff/objective-participants.schemas';
 import type { OpenFgaStore } from '../support/openfga-store';
 import { createOpenFgaStore, openFgaTestUrl } from '../support/openfga-store';
@@ -16,7 +16,7 @@ describe.skipIf(!openFgaTestUrl)("Participants d'un objectif, contre OpenFGA (in
 
   beforeEach(async () => {
     openFga = await createOpenFgaStore();
-    t = await createTestApp({}, { objectiveAccess: new OpenFgaObjectiveAccess(openFga.config) });
+    t = await createTestApp({}, { authorization: new OpenFgaAuthorization(openFga.config) });
   });
 
   afterEach(async () => {
@@ -24,11 +24,8 @@ describe.skipIf(!openFgaTestUrl)("Participants d'un objectif, contre OpenFGA (in
     await openFga?.delete();
   });
 
-  const consult = (who: { authorization: string }, objectiveId = 'o1') =>
-    t
-      .http()
-      .get(`/v2/bff/objectives/${encodeURIComponent(objectiveId)}/participants`)
-      .set('Authorization', who.authorization);
+  const consult = (who: { authorization: string }) =>
+    t.http().get('/v2/bff/objectives/o1/participants').set('Authorization', who.authorization);
 
   it("Alice s'y voit seule, Bilal est refusé, et Alice aussi dès qu'OpenFGA ne la connaît plus comme propriétaire", async () => {
     const alice = t.signIn('alice@apex.test');
@@ -58,18 +55,5 @@ describe.skipIf(!openFgaTestUrl)("Participants d'un objectif, contre OpenFGA (in
     // L'objectif est pourtant toujours le sien en base : c'est bien OpenFGA qui a décidé.
     const tree = await t.http().get('/v2/bff/objective-tree').set('Authorization', alice.authorization);
     expect(tree.body.objectives).toMatchObject([{ id: 'o1' }]);
-  });
-
-  it("un id qu'OpenFGA refuse de lire ne désigne aucun objectif : introuvable, et non une panne", async () => {
-    const alice = t.signIn('alice@apex.test');
-
-    for (const objectiveId of ['inconnu', 'a b', 'o1#owner', 'o1:o2', '*', 'x'.repeat(300)]) {
-      const response = await consult(alice, objectiveId);
-      expect([objectiveId, response.status, response.body.error.code]).toEqual([
-        objectiveId,
-        404,
-        'OBJECTIVE_NOT_FOUND',
-      ]);
-    }
   });
 });

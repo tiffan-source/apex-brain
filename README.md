@@ -51,8 +51,8 @@ apps/api/                 Application NestJS : racine de composition et adaptate
 libs/chore/               Noyau partagé (Result, CoreError, IdGenerator)
 libs/objective|chat/      Domaines : cas d'usage, ports, modèles, queries, erreurs
 libs/user|auth/           Identité : la personne, ses rôles, la connexion
-libs/authorization/       Identité : l'accès aux objectifs
 libs/ai/                  Capacité générique de génération IA
+libs/authorization/       L'autorisation : qui a quelle relation avec quelle ressource
 libs/supabase|gemini|firebase|openfga/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant
 supabase/                 Schéma de la base (migrations)

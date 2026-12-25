@@ -10,7 +10,7 @@ import {
   SystemClock,
 } from '@org/akari-access';
 import { AuthProvider } from '@org/auth';
-import { InMemoryObjectiveAccess, ObjectiveAccess } from '@org/authorization';
+import { Authorization, InMemoryAuthorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
 import {
@@ -22,7 +22,7 @@ import {
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
-import { OpenFgaObjectiveAccess } from '@org/openfga';
+import { OpenFgaAuthorization } from '@org/openfga';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
@@ -109,19 +109,19 @@ export class ProductionAdaptersModule {
           useFactory: () =>
             akariInMemory ? new InMemoryAkariUsageJournal() : new FirebaseAkariUsageJournal(firebase()),
         },
-        // L'accès aux objectifs (docs/adr/0015-openfga-decide-de-l-acces.md). Sans OpenFGA, il n'existe aucune
-        // relation : l'accès est refusé à tous.
+        // L'autorisation (docs/adr/0015-openfga-decide-de-l-acces.md). Sans OpenFGA, rien n'est accordé :
+        // tout ce qui demande une permission est refusé.
         {
-          provide: ObjectiveAccess,
+          provide: Authorization,
           useFactory: () =>
             environment.FGA_API_URL
-              ? new OpenFgaObjectiveAccess({
+              ? new OpenFgaAuthorization({
                   apiUrl: environment.FGA_API_URL,
                   storeId: environment.FGA_STORE_ID as string,
                   modelId: environment.FGA_MODEL_ID as string,
                   apiToken: environment.FGA_API_TOKEN,
                 })
-              : new InMemoryObjectiveAccess(),
+              : new InMemoryAuthorization(),
         },
       ],
       exports: [...PORTS],

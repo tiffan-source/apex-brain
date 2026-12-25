@@ -1,4 +1,4 @@
-import { ObjectiveAccess, ObjectivePermission } from '@org/authorization';
+import { Authorization, CheckRequest, ListUsersRequest } from '@org/authorization';
 import { CredentialsMethod, OpenFgaClient } from '@openfga/sdk';
 
 export type OpenFgaConfig = {
@@ -12,13 +12,13 @@ export type OpenFgaConfig = {
 };
 
 /**
- * La forme d'un id d'objectif. À un id qu'il ne sait pas lire (une espace, `#`, `:`…), OpenFGA répond par une
- * erreur ; il ne désigne pourtant qu'un objectif qui n'existe pas.
+ * La forme d'un id dans Apex. À un id qu'il ne sait pas lire (une espace, `#`, `:`…), OpenFGA répond par une
+ * erreur ; il ne désigne pourtant qu'une ressource qui n'existe pas.
  */
-const OBJECTIVE_ID = /^[\w-]{1,200}$/;
+const RESOURCE_ID = /^[\w-]{1,200}$/;
 
-/** L'accès aux objectifs, décidé par OpenFGA d'après son modèle et les relations qu'il garde. */
-export class OpenFgaObjectiveAccess extends ObjectiveAccess {
+/** L'autorisation, décidée par OpenFGA d'après son modèle et les relations qu'il garde. */
+export class OpenFgaAuthorization extends Authorization {
   private readonly client: OpenFgaClient;
 
   constructor({ apiUrl, storeId, modelId, apiToken }: OpenFgaConfig) {
@@ -31,22 +31,22 @@ export class OpenFgaObjectiveAccess extends ObjectiveAccess {
     });
   }
 
-  async allows(personId: string, permission: ObjectivePermission, objectiveId: string): Promise<boolean> {
-    if (!OBJECTIVE_ID.test(objectiveId)) return false;
+  async check({ userId, relation, resource }: CheckRequest): Promise<boolean> {
+    if (!RESOURCE_ID.test(resource.id)) return false;
 
     const { allowed } = await this.client.check({
-      user: `user:${personId}`,
-      relation: permission,
-      object: `objective:${objectiveId}`,
+      user: `user:${userId}`,
+      relation,
+      object: `${resource.type}:${resource.id}`,
     });
 
     return allowed === true;
   }
 
-  async participants(objectiveId: string): Promise<string[]> {
+  async listUsers({ relation, resource }: ListUsersRequest): Promise<string[]> {
     const { users } = await this.client.listUsers({
-      object: { type: 'objective', id: objectiveId },
-      relation: 'owner',
+      object: resource,
+      relation,
       user_filters: [{ type: 'user' }],
     });
 

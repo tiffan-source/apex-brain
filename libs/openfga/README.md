@@ -1,11 +1,11 @@
 # openfga
 
-L'adaptateur OpenFGA du port `ObjectiveAccess` (`libs/authorization`), et le modèle d'Apex
+L'adaptateur OpenFGA du port `Authorization` (`libs/authorization`), et le modèle d'Apex
 ([ADR 0015](../../docs/adr/0015-openfga-decide-de-l-acces.md)).
 
-- `model.fga` : les règles. Les relations (`owner`) sont des faits qu'on écrit ; les permissions
-  (`can_…`), OpenFGA les en déduit.
-- `OpenFgaObjectiveAccess` : pose les questions au serveur.
+- `model.fga` : les règles. Les relations (`owner`) sont des faits qu'on écrit ; OpenFGA en déduit qui
+  participe et les permissions (`can_…`).
+- `OpenFgaAuthorization` : traduit une question d'Apex pour le serveur, quelle que soit la ressource.
 
 ## L'essayer en local
 

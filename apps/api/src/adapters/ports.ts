@@ -1,7 +1,7 @@
 import { InteractiveAIProvider } from '@org/ai';
 import { AkariRuleSource, AkariUsageJournal, Clock } from '@org/akari-access';
 import { AuthProvider } from '@org/auth';
-import { ObjectiveAccess } from '@org/authorization';
+import { Authorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
@@ -19,7 +19,7 @@ export const PORTS = [
   TaskRepository,
   GetObjectiveTreeQuery,
   AuthProvider,
-  ObjectiveAccess,
+  Authorization,
   GetConversationsQuery,
   AddMessageCommand,
   InteractiveAIProvider,
