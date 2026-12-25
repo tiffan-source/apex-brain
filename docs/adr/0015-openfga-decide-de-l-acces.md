@@ -58,13 +58,24 @@ OpenFGA décide des accès, et le métier n'en sait rien.
 - **Un refus répond `404`, sous le code de la ressource** (`OBJECTIVE_NOT_FOUND`), comme partout ailleurs
   (ADR 0002). **Une panne répond `500`** : l'accès ne s'ouvre jamais sans réponse.
 
-On avance par étapes, chacune un parcours complet. La première, la consultation des participants, ne
-connaît que le propriétaire.
+- **Créer un objectif en rend propriétaire.** L'API choisit l'id, enregistre la relation `owner`
+  (`Authorization.writeRelationship`), puis crée l'objectif. Les deux bases n'ont pas de transaction
+  commune, et cet ordre rend une panne sans danger : au pire, une relation vise un objectif qui n'existe
+  pas. Écartés : l'ordre inverse, qui peut laisser un objectif sans propriétaire ; un événement après la
+  création, qui peut se perdre (ADR 0010). Une étape n'a pas de propriétaire à elle : un objectif se
+  partage avec tout son arbre.
+
+On avance par étapes, chacune un parcours complet : consulter les participants, puis devenir propriétaire
+de l'objectif que l'on crée.
 
 ## Conséquences
 
-- **Rien n'écrit encore les relations.** Seuls les tests en posent : en production, la consultation des
-  participants refuse tout le monde tant qu'une étape suivante ne les écrit pas.
+- **Créer un objectif dépend d'OpenFGA**, dès qu'il est configuré : s'il ne répond pas, la création répond
+  `500`.
+- **Les objectifs créés avant qu'OpenFGA soit configuré n'y ont pas de propriétaire** : la consultation de
+  leurs participants est refusée, tant que leurs relations n'ont pas été reprises depuis Supabase.
+- **Supprimer un objectif n'efface pas encore sa relation** : son ancien propriétaire peut toujours
+  consulter ses participants, et n'y trouve que lui.
 - **La propriété est notée deux fois**, `user_id` dans Supabase et `owner` dans OpenFGA. Les autres
   routes filtrent toujours sur `ownerId` ; elles passeront à la garde une étape après l'autre, puis
   `ownerId` quittera le métier.

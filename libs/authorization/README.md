@@ -6,7 +6,7 @@ L'autorisation, vue du code : « cette personne a-t-elle cette relation avec cet
 métier non, et la lib ne connaît aucune ressource en particulier.
 
 - `Authorization` : le port. `check` vérifie un accès, `listUsers` rend les personnes qui ont une relation
-  avec une ressource. En production, OpenFGA l'implémente (`libs/openfga`).
+  avec une ressource, `writeRelationship` enregistre une relation. En production, OpenFGA l'implémente (`libs/openfga`).
 - `InMemoryAuthorization` : la version en mémoire. Elle ne connaît aucune règle, seulement ce qu'on lui
   accorde (`grant`). Pour les tests, et pour l'API tant qu'OpenFGA n'est pas configuré (elle refuse alors
   tout).

@@ -92,6 +92,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
     idParam: 'objectiveId' })`. `AuthorizationGuard` (`apps/api/src/authorization/`) pose la question pour
     la personne du jeton et l'id de l'URL. Un refus répond `404`, sous le code de la ressource
     (`OBJECTIVE_NOT_FOUND`).
+  - *Enregistrer une relation* : `Authorization.writeRelationship`, avant de créer la ressource. La
+    création d'un objectif le fait (`ObjectivesV2Controller.create`) ; le métier n'en sait rien.
   - *Un nouveau geste* : une permission `can_…` de plus dans le modèle. *Une nouvelle ressource* : un type
     de plus dans le modèle, et son code `<TYPE>_NOT_FOUND` dans `apps/api/src/http/api-error.ts`. Ni la
     garde, ni le port, ni l'adaptateur ne changent.
