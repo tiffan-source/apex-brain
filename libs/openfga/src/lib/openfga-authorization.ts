@@ -1,5 +1,5 @@
-import { Authorization, CheckRequest, ListUsersRequest } from '@org/authorization';
-import { CredentialsMethod, OpenFgaClient } from '@openfga/sdk';
+import { Authorization, CheckRequest, ListUsersRequest, Relationship } from '@org/authorization';
+import { ClientWriteRequestOnDuplicateWrites, CredentialsMethod, OpenFgaClient } from '@openfga/sdk';
 
 export type OpenFgaConfig = {
   apiUrl: string;
@@ -51,5 +51,13 @@ export class OpenFgaAuthorization extends Authorization {
     });
 
     return users.flatMap(({ object }) => (object ? [object.id] : []));
+  }
+
+  async writeRelationship({ userId, relation, resource }: Relationship): Promise<void> {
+    await this.client.writeTuples(
+      [{ user: `user:${userId}`, relation, object: `${resource.type}:${resource.id}` }],
+      // Le SDK réessaie après une coupure : la relation peut alors être déjà enregistrée.
+      { conflict: { onDuplicateWrites: ClientWriteRequestOnDuplicateWrites.Ignore } },
+    );
   }
 }

@@ -1,11 +1,10 @@
-import { SequentialIdGenerator } from '@org/chore/testing';
 import { createInMemoryObjectiveInfrastructure } from '../../testing';
 import { CreateObjectiveUsecase } from './create-objective.usecase';
 
 describe('CreateObjectiveUsecase', () => {
   const setup = () => {
     const infra = createInMemoryObjectiveInfrastructure();
-    const usecase = new CreateObjectiveUsecase(infra.objectiveRepository, new SequentialIdGenerator('obj'));
+    const usecase = new CreateObjectiveUsecase(infra.objectiveRepository);
     return { ...infra, usecase };
   };
 
@@ -14,6 +13,7 @@ describe('CreateObjectiveUsecase', () => {
     const dueDate = new Date('2027-04-01T00:00:00.000Z');
 
     const result = await usecase.execute({
+      id: 'obj-1',
       title: 'Courir un marathon',
       description: 'Le marathon de Paris',
       why: 'Me prouver que je peux',
@@ -40,7 +40,7 @@ describe('CreateObjectiveUsecase', () => {
     const { db, usecase } = setup();
     db.failWrites = true;
 
-    const result = await usecase.execute({ title: 'Courir un marathon', ownerId: 'alice' });
+    const result = await usecase.execute({ id: 'obj-1', title: 'Courir un marathon', ownerId: 'alice' });
 
     expect(result).toMatchObject({ success: false, error: { code: 'FAIL_TO_SAVE_OBJECTIVE' } });
   });

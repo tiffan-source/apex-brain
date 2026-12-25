@@ -96,6 +96,9 @@ cache sans tout relire :
 - Les commandes sur un objectif valent aussi pour une étape.
 - `clarifyObjective` : un champ absent reste inchangé, `""` le vide ; `{}` répond
   `400 VALIDATION_ERROR`.
+- `createObjective` fait de la personne la propriétaire de l'objectif : sa relation est enregistrée dans
+  OpenFGA avant l'objectif ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)). Si OpenFGA ne répond pas,
+  la commande répond `500` et l'objectif n'est pas créé.
 - Une commande sans effet réussit (`200` avec l'entité) : `completeTask` sur un pas fait,
   `reopenTask` sur un pas à faire, `removeObjectiveDeadline` sans échéance, `moveTask` vers
   l'objectif qui porte déjà le pas. Un client peut la rejouer après une coupure.
@@ -120,7 +123,7 @@ l'infrastructure implémente directement.
 | Méthode et route | `operationId` | Réponse |
 |---|---|---|
 | `GET /v2/bff/objective-tree` | `getObjectiveTree` | `200 { objectives: ObjectiveTreeNode[] }` |
-| `GET /v2/bff/objectives/{objectiveId}/participants` | `getObjectiveParticipants` | `200 { participants: [{ id }] }` |
+| `GET /v2/bff/objectives/{objectiveId}/participants` | `getObjectiveParticipants` | `200 { participants: [{ id, isOwner }] }` |
 
 - `ObjectiveTreeNode` : `{ id, title, description, why, dueDate | null, done, tasks: [{ id, title,
   importance, urgency, done }], subObjectives: ObjectiveTreeNode[] }`. Seuls les objectifs principaux
@@ -132,10 +135,11 @@ l'infrastructure implémente directement.
   aucun n'en attend un autre. Les listes sont triées par création, puis par id, pour que l'affichage
   ne saute pas d'une lecture à l'autre : ce tri ne porte aucun sens.
 - `getObjectiveParticipants` rend l'id de chaque personne qui participe à l'objectif (le même id que
-  `GET /v2/auth/me`). Un objectif n'a pas encore de collaborateurs : le propriétaire y est seul. C'est
-  OpenFGA qui décide de l'accès ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) ; une personne
-  qu'il ne connaît pas comme propriétaire reçoit `404 OBJECTIVE_NOT_FOUND`. Rien ne lui apprend encore
-  qui possède quoi hors des tests : en production, la route répond donc `404` à tout le monde.
+  `GET /v2/auth/me`), et `isOwner` dit si elle en est propriétaire. Un objectif n'a pas encore de
+  collaborateurs : le propriétaire y est seul. C'est OpenFGA qui décide de l'accès
+  ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) ; une personne qu'il ne connaît pas comme
+  propriétaire reçoit `404 OBJECTIVE_NOT_FOUND`. C'est encore le cas pour les objectifs créés avant qu'il
+  soit configuré, et pour une étape, qui n'a pas de participants à elle.
 
 ## Conversation et assistant
 

@@ -1,4 +1,4 @@
-import { Authorization, CheckRequest, ListUsersRequest } from '../protocols/authorization';
+import { Authorization, CheckRequest, ListUsersRequest, Relationship } from '../protocols/authorization';
 
 /**
  * L'autorisation en mémoire : elle ne connaît aucune règle, seulement ce qu'on lui a accordé. Pour les tests, et
@@ -10,6 +10,11 @@ export class InMemoryAuthorization extends Authorization {
   /** Accorder une relation, telle quelle : rien d'autre n'en est déduit. */
   grant(request: CheckRequest): void {
     this.granted.push(request);
+  }
+
+  /** Aucune règle ici : la relation est gardée, mais aucune permission n'en découle. */
+  async writeRelationship(relationship: Relationship): Promise<void> {
+    if (!(await this.check(relationship))) this.grant(relationship);
   }
 
   async check({ userId, ...asked }: CheckRequest): Promise<boolean> {

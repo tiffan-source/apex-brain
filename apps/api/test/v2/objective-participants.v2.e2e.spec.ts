@@ -21,16 +21,22 @@ describe("v2 — BFF : participants d'un objectif (e2e)", () => {
   const consult = (who: { authorization: string }) =>
     t.http().get('/v2/bff/objectives/o1/participants').set('Authorization', who.authorization);
 
-  it("rend les personnes qui participent à l'objectif (getObjectiveParticipants)", async () => {
+  it("rend les personnes qui participent à l'objectif, et dit laquelle en est propriétaire (getObjectiveParticipants)", async () => {
     const alice = t.signIn('alice@apex.test');
+    const carole = t.signIn('carole@apex.test');
     t.authorization.grant({ userId: alice.id, relation: 'can_view_participants', resource: objective });
     t.authorization.grant({ userId: alice.id, relation: 'participant', resource: objective });
+    t.authorization.grant({ userId: alice.id, relation: 'owner', resource: objective });
+    t.authorization.grant({ userId: carole.id, relation: 'participant', resource: objective });
 
     const response = await consult(alice);
 
     expect(response.status).toBe(200);
     expect(objectiveParticipantsResponseSchema.parse(response.body)).toEqual({
-      participants: [{ id: alice.id }],
+      participants: [
+        { id: alice.id, isOwner: true },
+        { id: carole.id, isOwner: false },
+      ],
     });
   });
 

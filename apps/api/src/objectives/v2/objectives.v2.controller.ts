@@ -2,6 +2,8 @@ import { Body, Controller, Delete, HttpCode, HttpStatus, Inject, Param, Patch, P
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SendMessageToAIWorkflow } from '@org/ai-assistant';
 import type { AuthenticatedUserOutput } from '@org/auth';
+import { Authorization } from '@org/authorization';
+import { IdGenerator } from '@org/chore';
 import {
   AddSubObjectiveUsecase,
   AddTaskToObjectiveUsecase,
@@ -54,8 +56,15 @@ export class ObjectivesV2Controller {
     private readonly removeObjectiveDeadline: RemoveObjectiveDeadlineUsecase,
     @Inject(DeleteObjectiveUsecase) private readonly deleteObjective: DeleteObjectiveUsecase,
     @Inject(SendMessageToAIWorkflow) private readonly assistant: SendMessageToAIWorkflow,
+    @Inject(Authorization) private readonly authorization: Authorization,
+    @Inject(IdGenerator) private readonly ids: IdGenerator,
   ) {}
 
+  /**
+   * Qui crée un objectif en devient propriétaire. Sa relation s'enregistre avant l'objectif : si l'un des
+   * deux échoue, il ne reste au pire qu'une relation vers un objectif qui n'existe pas, jamais un objectif
+   * sans propriétaire.
+   */
   @Post()
   @ApiOperation({ operationId: 'createObjective', summary: 'Définir un nouvel objectif principal' })
   @ApiResponse(objectiveResponse(201))
@@ -64,7 +73,14 @@ export class ObjectivesV2Controller {
     @CurrentUser() user: AuthenticatedUserOutput,
     @Body({ schema: createObjectiveSchema }) body: CreateObjectiveBody,
   ) {
-    return unwrap(await this.createObjective.execute({ ...body, ownerId: user.id }));
+    const id = this.ids.generateId();
+    await this.authorization.writeRelationship({
+      userId: user.id,
+      relation: 'owner',
+      resource: { type: 'objective', id },
+    });
+
+    return unwrap(await this.createObjective.execute({ ...body, id, ownerId: user.id }));
   }
 
   @Post(':objectiveId/sub-objectives')

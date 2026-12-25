@@ -286,9 +286,11 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   avec OpenFGA pour décider de l'accès ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)). Chaque
   étape est un parcours complet. Fait (24 décembre 2026) : **étape 01, consulter les participants d'un
   objectif**. Le propriétaire s'y voit seul ; le test de bout en bout tourne contre un vrai OpenFGA et lui
-  retire sa relation pour vérifier qu'il perd l'accès. Restent notamment : écrire les relations (à la
-  création d'un objectif, et pour ceux qui existent), déployer OpenFGA, et faire passer les autres routes
-  par la garde.
+  retire sa relation pour vérifier qu'il perd l'accès. Fait (25 décembre 2026) : **étape 02, devenir
+  propriétaire d'un objectif que l'on crée**. L'API enregistre la relation avant de créer l'objectif, et
+  les participants disent qui est propriétaire (`isOwner`). Restent notamment : déployer OpenFGA, y
+  reprendre les propriétaires des objectifs qui existent, effacer la relation d'un objectif supprimé, et
+  faire passer les autres routes par la garde.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.

@@ -46,6 +46,16 @@ describe('v2 — commandes sur un objectif ou une étape (e2e)', () => {
     });
   });
 
+  it("ne crée pas l'objectif quand sa propriété ne peut pas être enregistrée : 500, et rien en base", async () => {
+    vi.spyOn(t.authorization, 'writeRelationship').mockRejectedValueOnce(new Error('OpenFGA ne répond pas'));
+
+    const response = await as(alice).post('/v2/objectives', { title: 'Courir un marathon' });
+
+    expect(response.status).toBe(500);
+    expect(response.body.error.code).toBe('UNKNOWN_ERROR');
+    expect(t.objectives.db.objectives.size).toBe(0);
+  });
+
   it('ajoute une étape et un pas, chacun rendu entier avec qui le porte (addSubObjective, addTaskToObjective)', async () => {
     seedObjective(t.objectives.db, { id: 'o1', ownerId: alice.id });
 

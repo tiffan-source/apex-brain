@@ -15,6 +15,14 @@ export interface CheckRequest {
 /** La même question sans la personne : qui a cette relation avec cette ressource ? */
 export type ListUsersRequest = Omit<CheckRequest, 'userId'>;
 
+/** Un fait à enregistrer : cette personne a cette relation avec cette ressource. */
+export interface Relationship {
+  userId: string;
+  /** Une relation enregistrée du modèle (`owner`), jamais une permission (`can_…`) : celles-ci s'en déduisent. */
+  relation: string;
+  resource: Resource;
+}
+
 /**
  * Le système d'autorisation, un mécanisme transversal comme le bus d'événements : il ne connaît ni objectif,
  * ni conversation, seulement des ressources. Les règles sont dans son modèle (`libs/openfga/model.fga`).
@@ -26,4 +34,7 @@ export abstract class Authorization {
 
   /** Les ids des personnes qui ont cette relation avec cette ressource. */
   abstract listUsers(request: ListUsersRequest): Promise<string[]>;
+
+  /** Enregistrer une relation. L'enregistrer de nouveau ne change rien ; une panne lève une erreur. */
+  abstract writeRelationship(relationship: Relationship): Promise<void>;
 }
