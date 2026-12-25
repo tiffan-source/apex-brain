@@ -22,11 +22,12 @@ export class ObjectiveParticipantsController {
   @ApiResponse({ status: 200, schema: openApiSchema(objectiveParticipantsResponseSchema) })
   @ApiResponse({ status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() })
   async participants(@Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string) {
-    const ids = await this.authorization.listUsers({
-      relation: 'participant',
-      resource: { type: 'objective', id: objectiveId },
-    });
+    const resource = { type: 'objective', id: objectiveId };
+    const [participants, owners] = await Promise.all([
+      this.authorization.listUsers({ relation: 'participant', resource }),
+      this.authorization.listUsers({ relation: 'owner', resource }),
+    ]);
 
-    return { participants: ids.map((id) => ({ id })) };
+    return { participants: participants.map((id) => ({ id, isOwner: owners.includes(id) })) };
   }
 }

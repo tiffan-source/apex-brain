@@ -44,7 +44,7 @@ export const environmentSchema = z
      * OpenFGA, qui décide des accès (docs/adr/0015-openfga-decide-de-l-acces.md) : son adresse, le magasin
      * d'Apex, la version du modèle à appliquer, et la clé qu'il attend, s'il en attend une. Facultatif tant
      * qu'il n'est pas déployé : sans lui, personne ne peut consulter les participants d'un objectif, et le
-     * reste de l'API n'en dépend pas.
+     * reste de l'API n'en dépend pas. Avec lui, créer un objectif en dépend : son propriétaire s'y enregistre.
      */
     FGA_API_URL: z.url().optional(),
     FGA_STORE_ID: z.ulid().optional(),

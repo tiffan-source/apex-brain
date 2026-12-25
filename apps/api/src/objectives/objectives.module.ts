@@ -77,12 +77,11 @@ const onPort = <T, P>(
     onPort(ReprioritizeTaskUsecase, TaskRepository, (repository) => new ReprioritizeTaskUsecase(repository)),
     onPort(CompleteTaskUsecase, TaskRepository, (repository) => new CompleteTaskUsecase(repository)),
     onPort(ReopenTaskUsecase, TaskRepository, (repository) => new ReopenTaskUsecase(repository)),
-    {
-      provide: CreateObjectiveUsecase,
-      useFactory: (repository: ObjectiveRepository, ids: IdGenerator) =>
-        new CreateObjectiveUsecase(repository, ids),
-      inject: [ObjectiveRepository, IdGenerator],
-    },
+    onPort(
+      CreateObjectiveUsecase,
+      ObjectiveRepository,
+      (repository) => new CreateObjectiveUsecase(repository),
+    ),
     {
       provide: AddSubObjectiveUsecase,
       useFactory: (repository: ObjectiveRepository, ids: IdGenerator) =>

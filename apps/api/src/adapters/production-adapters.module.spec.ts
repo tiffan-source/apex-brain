@@ -55,8 +55,13 @@ describe('Adaptateurs de production : qui décide des accès', () => {
     expect(adapters.get(Authorization)).toBeInstanceOf(OpenFgaAuthorization);
   });
 
-  it("sans OpenFGA, l'accès est refusé à tous", async () => {
+  it("sans OpenFGA, l'accès est refusé à tous, même à qui vient de créer l'objectif", async () => {
     const adapters = await adaptersFor(inMemory);
+    await adapters.get(Authorization).writeRelationship({
+      userId: 'alice',
+      relation: 'owner',
+      resource: { type: 'objective', id: 'o1' },
+    });
 
     await expect(
       adapters.get(Authorization).check({
