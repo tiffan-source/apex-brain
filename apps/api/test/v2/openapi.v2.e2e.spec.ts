@@ -28,6 +28,7 @@ describe('v2 — document OpenAPI (e2e)', () => {
       ['/v2/tasks/{taskId}', 'delete', 'deleteTask'],
       ['/v2/tasks/today-focus', 'get', 'whatIsTodayFocus'],
       ['/v2/bff/objective-tree', 'get', 'getObjectiveTree'],
+      ['/v2/bff/objectives/{objectiveId}/participants', 'get', 'getObjectiveParticipants'],
     ];
     for (const [path, method, operationId] of expected) {
       expect(operation(path, method)?.operationId, `${method.toUpperCase()} ${path}`).toBe(operationId);

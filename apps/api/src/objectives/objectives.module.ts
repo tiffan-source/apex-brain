@@ -21,6 +21,7 @@ import {
   WhatIsTodayFocusUsecase,
 } from '@org/objective';
 import { AssistantModule } from '../assistant/assistant.module';
+import { ObjectiveParticipantsController } from './bff/objective-participants.controller';
 import { ObjectiveTreeController } from './bff/objective-tree.controller';
 import { ObjectivesV2Controller } from './v2/objectives.v2.controller';
 import { TasksV2Controller } from './v2/tasks.v2.controller';
@@ -39,7 +40,12 @@ const onPort = <T, P>(
 @Module({
   // Supprimer un objectif met fin à son assistant (voir `ObjectivesV2Controller.remove`).
   imports: [AssistantModule],
-  controllers: [ObjectivesV2Controller, TasksV2Controller, ObjectiveTreeController],
+  controllers: [
+    ObjectivesV2Controller,
+    TasksV2Controller,
+    ObjectiveTreeController,
+    ObjectiveParticipantsController,
+  ],
   providers: [
     onPort(
       RenameObjectiveUsecase,

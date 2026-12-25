@@ -120,6 +120,7 @@ l'infrastructure implémente directement.
 | Méthode et route | `operationId` | Réponse |
 |---|---|---|
 | `GET /v2/bff/objective-tree` | `getObjectiveTree` | `200 { objectives: ObjectiveTreeNode[] }` |
+| `GET /v2/bff/objectives/{objectiveId}/participants` | `getObjectiveParticipants` | `200 { participants: [{ id }] }` |
 
 - `ObjectiveTreeNode` : `{ id, title, description, why, dueDate | null, done, tasks: [{ id, title,
   importance, urgency, done }], subObjectives: ObjectiveTreeNode[] }`. Seuls les objectifs principaux
@@ -130,6 +131,11 @@ l'infrastructure implémente directement.
 - Les étapes d'un objectif n'ont aucun ordre, les pas d'une étape non plus : ils sont indépendants,
   aucun n'en attend un autre. Les listes sont triées par création, puis par id, pour que l'affichage
   ne saute pas d'une lecture à l'autre : ce tri ne porte aucun sens.
+- `getObjectiveParticipants` rend l'id de chaque personne qui participe à l'objectif (le même id que
+  `GET /v2/auth/me`). Un objectif n'a pas encore de collaborateurs : le propriétaire y est seul. C'est
+  OpenFGA qui décide de l'accès ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) ; une personne
+  qu'il ne connaît pas comme propriétaire reçoit `404 OBJECTIVE_NOT_FOUND`. Rien ne lui apprend encore
+  qui possède quoi hors des tests : en production, la route répond donc `404` à tout le monde.
 
 ## Conversation et assistant
 

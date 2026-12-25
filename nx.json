@@ -35,6 +35,9 @@
         "^default",
         {
           "env": "SUPABASE_INTEGRATION"
+        },
+        {
+          "env": "FGA_TEST_URL"
         }
       ]
     }

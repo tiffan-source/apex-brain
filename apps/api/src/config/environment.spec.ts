@@ -79,4 +79,11 @@ describe('loadEnvironment', () => {
       loadEnvironment({ ...withoutFirebase, WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' }),
     ).toMatchObject({ WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' });
   });
+
+  it('démarre sans OpenFGA, mais refuse une adresse sans son magasin ni son modèle', () => {
+    expect(loadEnvironment(minimal).FGA_API_URL).toBeUndefined();
+    expect(() => loadEnvironment({ ...minimal, FGA_API_URL: 'http://localhost:8080' })).toThrow(
+      /FGA_STORE_ID[^]*FGA_MODEL_ID/,
+    );
+  });
 });

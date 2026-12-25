@@ -40,6 +40,17 @@ export const environmentSchema = z
     FIREBASE_PRIVATE_KEY: z.string().optional(),
     FIREBASE_DATABASE_ID: z.string().optional(),
 
+    /**
+     * OpenFGA, qui décide des accès (docs/adr/0015-openfga-decide-de-l-acces.md) : son adresse, le magasin
+     * d'Apex, la version du modèle à appliquer, et la clé qu'il attend, s'il en attend une. Facultatif tant
+     * qu'il n'est pas déployé : sans lui, personne ne peut consulter les participants d'un objectif, et le
+     * reste de l'API n'en dépend pas.
+     */
+    FGA_API_URL: z.url().optional(),
+    FGA_STORE_ID: z.ulid().optional(),
+    FGA_MODEL_ID: z.ulid().optional(),
+    FGA_API_TOKEN: z.string().optional(),
+
     ASSISTANT_IDLE_TIMEOUT_MINUTES: z.coerce.number().positive().default(30),
 
     THROTTLE_DEFAULT_LIMIT: z.coerce.number().int().positive().default(300),
@@ -58,6 +69,18 @@ export const environmentSchema = z
         path: ['FIREBASE_PROJECT_ID'],
         message: `requis quand ${inFirestore.map((store) => `${store}=firestore`).join(' ou ')}`,
       });
+    }
+
+    const openFga = ['FGA_API_URL', 'FGA_STORE_ID', 'FGA_MODEL_ID'] as const;
+
+    if (openFga.some((variable) => environment[variable])) {
+      for (const missing of openFga.filter((variable) => !environment[variable])) {
+        context.addIssue({
+          code: 'custom',
+          path: [missing],
+          message: `requis (${openFga.join(', ')} vont ensemble)`,
+        });
+      }
     }
   });
 

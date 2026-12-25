@@ -1,6 +1,8 @@
 import { Test } from '@nestjs/testing';
 import { AkariRuleSource, AkariUsageJournal } from '@org/akari-access';
+import { Authorization } from '@org/authorization';
 import { FirebaseAkariRuleSource, FirebaseAkariUsageJournal } from '@org/firebase';
+import { OpenFgaAuthorization } from '@org/openfga';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import { loadEnvironment } from '../config/environment';
 import { ProductionAdaptersModule } from './production-adapters.module';
@@ -36,5 +38,32 @@ describe("Adaptateurs de production : où vivent les droits d'Akari", () => {
     expect(adapters.get(AkariRuleSource)).toBeInstanceOf(FirebaseAkariRuleSource);
     expect(adapters.get(AkariUsageJournal)).toBeInstanceOf(FirebaseAkariUsageJournal);
     expect(adapters.get(WorkflowStateStore)).toBeInstanceOf(InMemoryWorkflowStateStore);
+  });
+});
+
+describe('Adaptateurs de production : qui décide des accès', () => {
+  const inMemory = { WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' };
+
+  it('OpenFGA, dès que son adresse est donnée', async () => {
+    const adapters = await adaptersFor({
+      ...inMemory,
+      FGA_API_URL: 'http://openfga.test',
+      FGA_STORE_ID: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+      FGA_MODEL_ID: '01ARZ3NDEKTSV4RRFFQ69G5FAW',
+    });
+
+    expect(adapters.get(Authorization)).toBeInstanceOf(OpenFgaAuthorization);
+  });
+
+  it("sans OpenFGA, l'accès est refusé à tous", async () => {
+    const adapters = await adaptersFor(inMemory);
+
+    await expect(
+      adapters.get(Authorization).check({
+        userId: 'alice',
+        relation: 'can_view_participants',
+        resource: { type: 'objective', id: 'o1' },
+      }),
+    ).resolves.toBe(false);
   });
 });

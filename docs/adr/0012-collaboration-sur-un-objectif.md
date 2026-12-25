@@ -1,6 +1,7 @@
 # ADR 0012 — Collaboration sur un objectif : le droit à l'entrée de l'API, le métier intact
 
-- Statut : proposé
+- Statut : proposé ; la section « Le droit, à l'entrée de l'API » est remplacée par
+  l'[ADR 0015](./0015-openfga-decide-de-l-acces.md) (OpenFGA décide)
 - Date : 2026-12-16
 
 ## Contexte

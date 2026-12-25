@@ -8,6 +8,7 @@ const infrastructureImports = [
   'firebase-admin',
   'firebase-admin/*',
   '@google/genai',
+  '@openfga/*',
   '@nestjs/*',
   'express',
 ];
@@ -80,8 +81,9 @@ export default [
               bannedExternalImports: infrastructureImports,
             },
             {
-              // Le runtime des workflows : il héberge les acteurs XState et garde leur état, sans rien savoir
-              // d'un workflow en particulier, ni du métier, ni de l'infrastructure (docs/adr/0010).
+              // Les mécanismes transversaux : le runtime des workflows, qui héberge les acteurs XState et garde
+              // leur état, le bus d'événements (docs/adr/0010) et l'autorisation (docs/adr/0015). Ils ne savent
+              // rien d'un workflow ou d'une ressource en particulier, ni du métier, ni de l'infrastructure.
               sourceTag: 'type:runtime',
               onlyDependOnLibsWithTags: ['type:runtime', 'type:kernel'],
               bannedExternalImports: infrastructureImports,

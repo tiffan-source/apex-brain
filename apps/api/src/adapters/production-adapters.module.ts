@@ -10,6 +10,7 @@ import {
   SystemClock,
 } from '@org/akari-access';
 import { AuthProvider } from '@org/auth';
+import { Authorization, InMemoryAuthorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
 import {
@@ -21,6 +22,7 @@ import {
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
+import { OpenFgaAuthorization } from '@org/openfga';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
@@ -36,7 +38,7 @@ import { PORTS } from './ports';
 
 @Module({})
 export class ProductionAdaptersModule {
-  /** Les ports branchés sur Supabase, Gemini et Firestore, d'après la configuration. */
+  /** Les ports branchés sur Supabase, Gemini, Firestore et OpenFGA, d'après la configuration. */
   static register(environment: Environment): DynamicModule {
     const supabase: Provider = {
       provide: SupabaseClientDataAccess,
@@ -106,6 +108,20 @@ export class ProductionAdaptersModule {
           provide: AkariUsageJournal,
           useFactory: () =>
             akariInMemory ? new InMemoryAkariUsageJournal() : new FirebaseAkariUsageJournal(firebase()),
+        },
+        // L'autorisation (docs/adr/0015-openfga-decide-de-l-acces.md). Sans OpenFGA, rien n'est accordé :
+        // tout ce qui demande une permission est refusé.
+        {
+          provide: Authorization,
+          useFactory: () =>
+            environment.FGA_API_URL
+              ? new OpenFgaAuthorization({
+                  apiUrl: environment.FGA_API_URL,
+                  storeId: environment.FGA_STORE_ID as string,
+                  modelId: environment.FGA_MODEL_ID as string,
+                  apiToken: environment.FGA_API_TOKEN,
+                })
+              : new InMemoryAuthorization(),
         },
       ],
       exports: [...PORTS],
