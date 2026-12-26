@@ -307,8 +307,9 @@ export class InMemoryIsMainObjectiveQuery extends IsMainObjectiveQuery {
     super();
   }
 
-  async execute({ objectiveId, ownerId }: IsMainObjectiveQueryInput): Promise<boolean> {
-    return this.db.objectivesOf(ownerId).some((row) => row.id === objectiveId && !row.parentId);
+  async execute({ objectiveId }: IsMainObjectiveQueryInput): Promise<boolean> {
+    const row = this.db.objectives.get(objectiveId);
+    return row !== undefined && !row.parentId;
   }
 }
 

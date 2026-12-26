@@ -5,7 +5,7 @@ import { IObjectiveActor } from '../workflow/actors.protocols';
 export class ObjectiveService implements IObjectiveActor {
   constructor(private readonly isMainObjectiveQuery: IsMainObjectiveQuery) {}
 
-  isMainObjective(objectiveId: string, ownerId: string): Promise<boolean> {
-    return this.isMainObjectiveQuery.execute({ objectiveId, ownerId });
+  isMainObjective(objectiveId: string): Promise<boolean> {
+    return this.isMainObjectiveQuery.execute({ objectiveId });
   }
 }

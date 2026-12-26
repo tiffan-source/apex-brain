@@ -7,8 +7,8 @@
 // #region objective actor protocols
 
 export abstract class IObjectiveActor {
-  /** Est-ce toujours un objectif principal de cette personne ? */
-  abstract isMainObjective(objectiveId: string, ownerId: string): Promise<boolean>;
+  /** Est-ce toujours un objectif principal ? */
+  abstract isMainObjective(objectiveId: string): Promise<boolean>;
 }
 
 // #endregion

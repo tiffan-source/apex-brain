@@ -35,6 +35,9 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
 - **Il ne connaît que des protocoles d'acteurs**, dont les services passent par des queries et des commandes,
   jamais par un cas d'usage ni un dépôt : `IsMainObjectiveQuery`, `GetUserByEmailQuery`,
   `AddInvitationCommand`.
+- **`IsMainObjectiveQuery` ne prend pas d'`ownerId`** : OpenFGA a déjà dit que la personne peut inviter. Le
+  filtrer encore donnerait deux réponses à la même question, et refuserait à tort le jour où quelqu'un
+  d'autre que le propriétaire pourra inviter. Elle ne s'appelle donc que derrière cette vérification.
 - **Retrouver une personne par son adresse** est une query du domaine `user`. Elle ne rend qu'un id : le
   workflow ne voit toujours pas les rôles ([ADR 0008](./0008-roles.md)). Le lint lui ouvre `user`, et lui
   ferme encore `auth` et `akari-access`. Une adresse sans compte peut être invitée.

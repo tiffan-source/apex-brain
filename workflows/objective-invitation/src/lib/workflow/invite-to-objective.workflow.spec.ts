@@ -31,7 +31,6 @@ describe('InviteToObjectiveWorkflow', () => {
     });
     seedObjective(db, { id: 'o1', ownerId: 'alice' });
     seedObjective(db, { id: 'etape', ownerId: 'alice', parentId: 'o1' });
-    seedObjective(db, { id: 'autrui', ownerId: 'mallory' });
 
     /** Demander, et rendre l'événement qui donne l'issue de cette demande. */
     const inviteAndWait = async (recipient: string, objectiveId = 'o1') => {
@@ -108,7 +107,6 @@ describe('InviteToObjectiveWorkflow', () => {
     ['une adresse déjà invitée', 'carole@apex.test', 'o1', 'ALREADY_INVITED'],
     ["un objectif qui n'existe plus", 'bilal@apex.test', 'supprime', 'OBJECTIVE_NOT_FOUND'],
     ['une étape', 'bilal@apex.test', 'etape', 'OBJECTIVE_NOT_FOUND'],
-    ["l'objectif d'une autre personne", 'bilal@apex.test', 'autrui', 'OBJECTIVE_NOT_FOUND'],
   ])("annonce l'échec pour %s", async (_, recipient, objectiveId, code) => {
     const { addInvitation, inviteAndWait } = setup();
     await inviteAndWait('carole@apex.test');

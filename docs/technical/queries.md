@@ -33,6 +33,10 @@ answers `404`.
 Every query receives the `ownerId` of the person asking and only returns what belongs to them
 (see `docs/adr/0002-acces-aux-donnees.md`).
 
+Exception: a query that only runs behind an OpenFGA check takes no `ownerId` (`IsMainObjectiveQuery`,
+`docs/adr/0016-invitation-generique-workflow-par-ressource.md`). The permission is already decided, and
+the query must not be called without it.
+
 
 ### Distinction between query and usecase
 

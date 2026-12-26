@@ -42,10 +42,10 @@ export const getMachine = (deps: MachineDependencies) =>
       emitted: {} as InvitationAnnouncement,
     },
     actors: {
-      checkObjective: fromPromise<void, InvitationRequest>(async ({ input: { objectiveId, userId } }) => {
+      checkObjective: fromPromise<void, InvitationRequest>(async ({ input: { objectiveId } }) => {
         // OpenFGA a déjà dit que la personne peut inviter ; mais supprimer un objectif n'y efface pas encore
         // sa relation. Un objectif supprimé ne se partage plus.
-        if (!(await deps.objectiveService.isMainObjective(objectiveId, userId))) {
+        if (!(await deps.objectiveService.isMainObjective(objectiveId))) {
           throw new ObjectiveNotFoundError(objectiveId);
         }
       }),
