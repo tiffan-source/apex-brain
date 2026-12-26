@@ -41,20 +41,21 @@ Tout passe par Nx (`npx nx …`), comme dans Apex.
 | Intégration contre le Supabase local | `npx nx run api:test-integration` (variables de `supabase status -o env`) |
 | Intégration contre un OpenFGA local | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api` ([le lancer](libs/openfga/README.md)) |
 
-Projets : `api`, `chore`, `objective`, `user`, `auth`, `authorization`, `chat`, `ai`, `supabase`,
-`gemini`, `firebase`, `openfga`, `ai-assistant`.
+Projets : `api`, `chore`, `objective`, `user`, `auth`, `authorization`, `invitation`, `chat`, `ai`, `supabase`,
+`gemini`, `firebase`, `openfga`, `ai-assistant`, `objective-invitation`.
 
 ## Structure
 
 ```text
 apps/api/                 Application NestJS : racine de composition et adaptateurs HTTP
 libs/chore/               Noyau partagé (Result, CoreError, IdGenerator)
-libs/objective|chat/      Domaines : cas d'usage, ports, modèles, queries, erreurs
+libs/objective|invitation|chat/  Domaines : cas d'usage, ports, modèles, queries, erreurs
 libs/user|auth/           Identité : la personne, ses rôles, la connexion
 libs/ai/                  Capacité générique de génération IA
 libs/authorization/       L'autorisation : qui a quelle relation avec quelle ressource
 libs/supabase|gemini|firebase|openfga/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant
+workflows/objective-invitation/  Inviter une personne sur un objectif
 supabase/                 Schéma de la base (migrations)
 docs/                     Plan, architecture, décisions, contrat de l'API
 ```

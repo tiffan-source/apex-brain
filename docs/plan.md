@@ -288,7 +288,12 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   objectif**. Le propriétaire s'y voit seul ; le test de bout en bout tourne contre un vrai OpenFGA et lui
   retire sa relation pour vérifier qu'il perd l'accès. Fait (25 décembre 2026) : **étape 02, devenir
   propriétaire d'un objectif que l'on crée**. L'API enregistre la relation avant de créer l'objectif, et
-  les participants disent qui est propriétaire (`isOwner`). Restent notamment : déployer OpenFGA, y
+  les participants disent qui est propriétaire (`isOwner`). Fait (26 décembre 2026) : **inviter une personne
+  en lecture** ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md)). Un domaine
+  invitation générique, un workflow propre aux objectifs ; la route répond `202`, et l'issue est un
+  événement. Restent notamment : accepter, refuser et annuler, refuser d'inviter un collaborateur, l'e-mail
+  à une adresse sans compte, porter l'issue au client (ADR 0014), effacer les invitations d'un objectif
+  supprimé, déployer OpenFGA, y
   reprendre les propriétaires des objectifs qui existent, effacer la relation d'un objectif supprimé, et
   faire passer les autres routes par la garde.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est

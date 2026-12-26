@@ -17,6 +17,8 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
+import { InvitationRepository } from '@org/invitation';
+import { InMemoryInvitationRepository } from '@org/invitation/testing';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
@@ -58,6 +60,7 @@ export async function createTestApp(
   options: { modules?: Type[]; authorization?: Authorization } = {},
 ) {
   const objectives = createInMemoryObjectiveInfrastructure();
+  const invitations = new InMemoryInvitationRepository();
   const chat = createInMemoryChatInfrastructure();
   const auth = new InMemoryAuthProvider();
   const authorization = new InMemoryAuthorization();
@@ -82,6 +85,7 @@ export async function createTestApp(
       { provide: ObjectiveRepository, useValue: objectives.objectiveRepository },
       { provide: TaskRepository, useValue: objectives.taskRepository },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
+      { provide: InvitationRepository, useValue: invitations },
       { provide: AuthProvider, useValue: auth },
       { provide: Authorization, useValue: options.authorization ?? authorization },
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },
@@ -129,6 +133,7 @@ export async function createTestApp(
     http,
     signIn,
     objectives,
+    invitations,
     chat,
     auth,
     authorization,

@@ -9,6 +9,10 @@ export * from './lib/objectives/repositories/task.repository';
 export * from './lib/objectives/repositories/objective.repository';
 export * from './lib/objectives/bff/get-objective-tree.query';
 
+// invitations
+
+export * from './lib/invitation/invitation.repository';
+
 // auth
 
 export * from './lib/auth/auth.services';

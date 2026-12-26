@@ -44,10 +44,10 @@ l'application NestJS `apps/api`.
 | Tag | Projets | Peut dépendre de | Ne peut pas importer |
 |---|---|---|---|
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
-| `type:domain` | `objective`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
+| `type:domain` | `objective`, `invitation`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
 | `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus`, `authorization` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
-| `type:workflow` | `ai-assistant` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
+| `type:workflow` | `ai-assistant`, `objective-invitation` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
 | `type:infra` | `supabase`, `gemini`, `firebase`, `openfga` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
@@ -117,6 +117,10 @@ domaine, rien hors du dossier `bff/` ne les lit.
   doit être celle de la personne ; ses événements : il fait des faits que sa machine annonce les
   événements de l'assistant, typés, et les publie lui-même par `EventPublisher` (ils sont déclarés
   dans `events/assistant-events.ts`).
+- **Invitation** ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md)) :
+  `libs/invitation` est générique (un type et un id de ressource) et ne connaît pas les objectifs ;
+  `workflows/objective-invitation` relie les deux. La route prend la demande (`202`), l'issue est un
+  événement. Une instance par demande, qui atteint un état final.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,
@@ -222,7 +226,7 @@ Deux exemples : `CounterWorkflow`, le plus petit possible
 | Unitaires | `libs/*/src/**/*.spec.ts`, `workflows/*/src/**/*.spec.ts` | toute l'infrastructure (doublures en mémoire) | `npx nx run-many -t vite:test` |
 | e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, OpenFGA | `npx nx vite:test api` |
 | Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
-| Intégration, OpenFGA | `apps/api/test/integration/` (`authorization…`, `objective-participants…`) | Supabase, Gemini, Firestore (mémoire) | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api`, un serveur lancé ([`libs/openfga`](../libs/openfga/README.md)) |
+| Intégration, OpenFGA | `apps/api/test/integration/` (`authorization…`, `objective-participants…`, `objective-invitation…`) | Supabase, Gemini, Firestore (mémoire) | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api`, un serveur lancé ([`libs/openfga`](../libs/openfga/README.md)) |
 
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 écriture par champ, élément absent introuvable, un même id inséré deux fois refusé comme par

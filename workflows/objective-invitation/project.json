@@ -1,0 +1,10 @@
+{
+  "name": "objective-invitation",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "workflows/objective-invitation/src",
+  "projectType": "library",
+  "tags": ["type:workflow"],
+  "targets": {
+    "typecheck": {}
+  }
+}

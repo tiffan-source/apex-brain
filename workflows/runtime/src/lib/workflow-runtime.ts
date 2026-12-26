@@ -58,6 +58,11 @@ function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
   return Object.keys((snapshot as AnyMachineSnapshot).children ?? {}).length === 0;
 }
 
+/** Un snapshot, en mémoire ou stocké, dont la machine a atteint un état final. */
+function isFinished(snapshot: unknown): boolean {
+  return (snapshot as Snapshot<unknown> | undefined)?.status === 'done';
+}
+
 /**
  * Le runtime des workflows : il héberge les acteurs XState d'un workflow, un par clé, et garde leur état.
  *
@@ -72,6 +77,10 @@ function hasNoRunningStep(snapshot: Snapshot<unknown>): boolean {
  * définition), après avoir sauvegardé l'état qui les a produits. Il n'en fait rien d'autre : en faire les
  * événements de l'application et les publier, c'est l'affaire du workflow. Une erreur du workflow ne
  * remonte jamais dans la machine.
+ *
+ * Une machine peut atteindre un état final : il est sauvegardé et ses faits remis comme pour toute transition,
+ * puis l'instance quitte la mémoire. Son état final reste stocké (seul `forget` l'efface), et sa clé ne sert
+ * plus : une instance finie n'est ni restaurée, ni relancée. Une nouvelle exécution prend une nouvelle clé.
  *
  * C'est le workflow qui bâtit son runtime, dès sa construction (`ApplicationWorkflow.buildRuntime`) :
  * l'application qui héberge le workflow n'en construit pas.
@@ -120,10 +129,15 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
   /**
    * L'instance de cette clé : en mémoire, sinon restaurée depuis son état stocké, sinon (si `create`)
    * créée. `null` quand rien n'existe et que `create` est faux.
+   *
+   * Une instance finie n'est pas rendue : `null`, ou une erreur si `create` demandait une instance vivante.
    */
   obtain(key: string, { create }: { create: boolean }): Promise<WorkflowInstance<TMachine> | null> {
     return this.withLock(key, async () => {
       const tracked = this.instances.get(key);
+
+      // Finie à l'instant : son état final est peut-être encore en route vers le stockage. La mémoire fait foi.
+      if (tracked && isFinished(tracked.actor.getSnapshot())) return this.refuseFinished(key, create);
 
       if (tracked && (tracked.actor.getSnapshot() as AnyMachineSnapshot).status === 'active') {
         tracked.lastActivity = Date.now();
@@ -137,6 +151,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
 
       const state = await this.store.findById(key);
 
+      if (isFinished(state?.persistedSnapshot)) return this.refuseFinished(key, create);
       if (state) return this.startRestored(key, state);
 
       return create ? this.track(key, this.createActor()) : null;
@@ -208,6 +223,11 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     }
   }
 
+  private refuseFinished(key: string, create: boolean): null {
+    if (!create) return null;
+    throw new Error(`Workflow ${this.name}: the instance ${key} has finished, a new run needs its own key`);
+  }
+
   private startRestored(key: string, state: StoredWorkflowState<ContextFrom<TMachine>>): Tracked<TMachine> {
     const persisted = state.persistedSnapshot as Snapshot<unknown> | undefined;
 
@@ -255,11 +275,6 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     const machineSnapshot = snapshot as AnyMachineSnapshot;
     const facts = tracked.announced.splice(0);
 
-    if (machineSnapshot.status !== 'active') {
-      tracked.persisting = tracked.persisting.then(() => this.announce(tracked.key, facts, snapshot));
-      return;
-    }
-
     // Copie figée au moment de la transition (les dates deviennent des chaînes, comme en base).
     const state = JSON.parse(
       JSON.stringify({
@@ -275,7 +290,13 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
     tracked.persisting = tracked.persisting
       .then(() => this.store.save(state))
       .catch((error) => this.logger.error(`Failed to persist workflow ${tracked.key}`, error))
-      .then(() => this.announce(tracked.key, facts, snapshot));
+      .then(() => this.announce(tracked.key, facts, snapshot))
+      .then(() => {
+        // Finie : XState a déjà arrêté l'acteur. Sans attendre la file (`release`), puisqu'on y est.
+        if (isFinished(snapshot) && this.instances.get(tracked.key) === tracked) {
+          this.instances.delete(tracked.key);
+        }
+      });
   }
 
   /**

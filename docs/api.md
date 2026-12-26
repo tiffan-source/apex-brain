@@ -13,8 +13,8 @@ générer un client typé). Ce document-ci en donne la vue d'ensemble et les rè
   `/v2/auth/register`, `/v2/auth/login`, `/v2/auth/refresh` et `/health`.
 - **Rôles** : une personne a des rôles (`standard`, `premium`, `admin`) ; tout nouveau compte
   reçoit `standard`, et un compte sans rôle n'a accès à rien. Une route réservée répond
-  `403 FORBIDDEN` à une personne connectée dont aucun rôle ne l'ouvre ; seul l'envoi d'un message à
-  Akari l'est pour l'instant ([ADR 0008](./adr/0008-roles.md)).
+  `403 FORBIDDEN` à une personne connectée dont aucun rôle ne l'ouvre ; l'envoi d'un message à
+  Akari et l'invitation sur un objectif le sont ([ADR 0008](./adr/0008-roles.md)).
 - **Corps** : JSON. Les dates en entrée acceptent `2027-04-01` ou un instant ISO 8601 ; en sortie,
   ce sont des instants ISO 8601 (`2027-04-01T00:00:00.000Z`).
 - **Réponses** : le corps d'une réponse réussie est la sortie du cas d'usage, telle quelle (mêmes
@@ -114,6 +114,27 @@ cache sans tout relire :
 - `importance` et `urgency` vont de 1 à 5 (à partir de 3 : important, urgent).
 - `whatIsTodayFocus` reste un cas d'usage : il porte la règle de priorité du jour.
 - `done` d'une `ObjectiveEntity` est celui de la base (voir plus bas).
+
+### Inviter sur un objectif
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `POST /v2/objectives/{objectiveId}/invitations` | `inviteToObjective` | `{ email, right: "read" }` | `202 { requestId }` |
+
+- **`202` dit que la demande est prise, pas que l'invitation est faite**
+  ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md)). La route ne refuse que : `400`
+  (le corps), `403 FORBIDDEN` (ni `premium`, ni `admin`), `404 OBJECTIVE_NOT_FOUND` (une personne qui n'est
+  pas propriétaire, une étape), et `500` si OpenFGA ou le stockage ne répond pas.
+- L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :
+
+  | Événement | Charge |
+  |---|---|
+  | `objective-invitation.succeeded` | `{ requestId, userId, objectiveId, invitationId }` |
+  | `objective-invitation.failed` | `{ requestId, userId, objectiveId, code, message }` |
+
+  `code` : `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED` (cette adresse, sur cet objectif),
+  `OBJECTIVE_NOT_FOUND` (supprimé entre-temps) ou `UNKNOWN_ERROR` (une panne).
+- L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès.
 
 ### Lectures BFF
 

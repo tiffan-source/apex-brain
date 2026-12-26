@@ -1,0 +1,22 @@
+# objective-invitation
+
+Le workflow « inviter une personne sur un objectif »
+([ADR 0016](../../docs/adr/0016-invitation-generique-workflow-par-ressource.md)). Propre aux objectifs, il
+relie deux domaines qui ne se connaissent pas : il vérifie que l'objectif existe (`objective`), puis
+invite (`invitation`).
+
+```text
+request() ─► { requestId }            la demande est prise, rien de plus
+
+  vérifier l'objectif ─► inviter ─► objective-invitation.succeeded { requestId, userId, objectiveId, invitationId }
+          └─────────────────┴─────► objective-invitation.failed    { requestId, userId, objectiveId, code, message }
+```
+
+- `InviteToObjectiveWorkflow` : une instance par demande. Son issue n'arrive que par un événement
+  (`events/objective-invitation-events.ts`) ; personne ne peut l'attendre.
+- Le droit d'inviter ne se vérifie pas ici : OpenFGA le décide à l'entrée de l'API (`can_invite`).
+- Une demande interrompue par un arrêt du serveur n'est pas reprise, et n'a pas d'événement.
+
+- Tests : `npx nx vite:test objective-invitation`
+- Lint : `npx nx lint objective-invitation`
+- Types : `npx nx typecheck objective-invitation`

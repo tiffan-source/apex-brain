@@ -60,6 +60,33 @@ export type Database = {
           },
         ]
       }
+      invitations: {
+        Row: {
+          access_right: string
+          created_at: string
+          id: string
+          recipient_email: string
+          resource_id: string
+          resource_type: string
+        }
+        Insert: {
+          access_right: string
+          created_at?: string
+          id: string
+          recipient_email: string
+          resource_id: string
+          resource_type: string
+        }
+        Update: {
+          access_right?: string
+          created_at?: string
+          id?: string
+          recipient_email?: string
+          resource_id?: string
+          resource_type?: string
+        }
+        Relationships: []
+      }
       messages: {
         Row: {
           content: string

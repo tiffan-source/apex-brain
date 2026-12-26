@@ -20,6 +20,7 @@ import {
   FirebaseWorkflowStateStore,
 } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
+import { InvitationRepository } from '@org/invitation';
 import { ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { OpenFgaAuthorization } from '@org/openfga';
@@ -29,6 +30,7 @@ import {
   SupabaseClientDataAccess,
   SupabaseGetAllMessagesQuery,
   SupabaseGetObjectiveTreeQuery,
+  SupabaseInvitationRepository,
   SupabaseObjectiveRepository,
   SupabaseTaskRepository,
 } from '@org/supabase';
@@ -79,6 +81,7 @@ export class ProductionAdaptersModule {
         fromSupabase(ObjectiveRepository, (client) => new SupabaseObjectiveRepository(client)),
         fromSupabase(TaskRepository, (client) => new SupabaseTaskRepository(client)),
         fromSupabase(GetObjectiveTreeQuery, (client) => new SupabaseGetObjectiveTreeQuery(client)),
+        fromSupabase(InvitationRepository, (client) => new SupabaseInvitationRepository(client)),
         fromSupabase(AuthProvider, (client) => new SupabaseAuthServices(client)),
         fromSupabase(GetConversationsQuery, (client) => new SupabaseGetAllMessagesQuery(client)),
         fromSupabase(AddMessageCommand, (client) => new SupabaseAddMessageCommand(client)),
