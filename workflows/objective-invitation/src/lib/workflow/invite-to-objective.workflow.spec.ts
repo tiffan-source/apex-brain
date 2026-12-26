@@ -4,23 +4,28 @@ import { InviteUsecase } from '@org/invitation';
 import { InMemoryInvitationRepository } from '@org/invitation/testing';
 import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objective/testing';
 import { InMemoryWorkflowStateStore } from '@org/workflow-runtime';
+import { InvitationService } from '../invitation/invitation.service';
+import { ObjectiveService } from '../objective/objective.service';
 import { InviteToObjectiveWorkflow } from './invite-to-objective.workflow';
 import type { InvitationContext } from './machine';
 
 describe('InviteToObjectiveWorkflow', () => {
   const setup = () => {
-    const { db, objectiveRepository } = createInMemoryObjectiveInfrastructure();
+    const { db, isMainObjectiveQuery } = createInMemoryObjectiveInfrastructure();
     const repository = new InMemoryInvitationRepository();
     const workflowStates = new InMemoryWorkflowStateStore<InvitationContext>();
+    const objectiveService = new ObjectiveService(isMainObjectiveQuery);
     const events: BusEvent[] = [];
     const workflow = new InviteToObjectiveWorkflow({
-      objectives: objectiveRepository,
-      invite: new InviteUsecase(repository),
+      objectiveService,
+      invitationService: new InvitationService(new InviteUsecase(repository)),
       idGenerator: new SequentialIdGenerator('id'),
       workflowStates,
       eventPublisher: { publish: async (event) => void events.push(event) },
     });
     seedObjective(db, { id: 'o1', ownerId: 'alice' });
+    seedObjective(db, { id: 'etape', ownerId: 'alice', parentId: 'o1' });
+    seedObjective(db, { id: 'autrui', ownerId: 'mallory' });
 
     /** Demander, et rendre l'événement qui donne l'issue de cette demande. */
     const inviteAndWait = async (recipient: string, objectiveId = 'o1') => {
@@ -43,7 +48,7 @@ describe('InviteToObjectiveWorkflow', () => {
       return { requestId, outcome };
     };
 
-    return { db, objectiveRepository, repository, workflowStates, events, workflow, inviteAndWait };
+    return { db, objectiveService, repository, workflowStates, events, workflow, inviteAndWait };
   };
 
   it("invite sur l'objectif et annonce l'invitation faite", async () => {
@@ -67,8 +72,8 @@ describe('InviteToObjectiveWorkflow', () => {
   });
 
   it("rend l'id de la demande sans attendre son issue", async () => {
-    const { workflow, objectiveRepository, repository, events } = setup();
-    vi.spyOn(objectiveRepository, 'findMainObjectiveId').mockReturnValue(new Promise(() => undefined));
+    const { workflow, objectiveService, repository, events } = setup();
+    vi.spyOn(objectiveService, 'isMainObjective').mockReturnValue(new Promise(() => undefined));
 
     await expect(
       workflow.request({
@@ -88,6 +93,8 @@ describe('InviteToObjectiveWorkflow', () => {
     ['sa propre adresse', 'alice@apex.test', 'o1', 'CANNOT_INVITE_YOURSELF'],
     ['une adresse déjà invitée', 'carole@apex.test', 'o1', 'ALREADY_INVITED'],
     ["un objectif qui n'existe plus", 'bilal@apex.test', 'supprime', 'OBJECTIVE_NOT_FOUND'],
+    ['une étape', 'bilal@apex.test', 'etape', 'OBJECTIVE_NOT_FOUND'],
+    ["l'objectif d'une autre personne", 'bilal@apex.test', 'autrui', 'OBJECTIVE_NOT_FOUND'],
   ])("annonce l'échec pour %s", async (_, recipient, objectiveId, code) => {
     const { repository, inviteAndWait } = setup();
     await inviteAndWait('carole@apex.test');

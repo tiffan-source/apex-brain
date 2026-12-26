@@ -19,7 +19,7 @@ import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
 import { InvitationRepository } from '@org/invitation';
 import { InMemoryInvitationRepository } from '@org/invitation/testing';
-import { ObjectiveRepository, TaskRepository } from '@org/objective';
+import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
 import type { Role } from '@org/user';
@@ -84,6 +84,7 @@ export async function createTestApp(
       { provide: IdGenerator, useValue: new SequentialIdGenerator('id') },
       { provide: ObjectiveRepository, useValue: objectives.objectiveRepository },
       { provide: TaskRepository, useValue: objectives.taskRepository },
+      { provide: IsMainObjectiveQuery, useValue: objectives.isMainObjectiveQuery },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
       { provide: InvitationRepository, useValue: invitations },
       { provide: AuthProvider, useValue: auth },

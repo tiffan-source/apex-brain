@@ -21,7 +21,7 @@ import {
 } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { InvitationRepository } from '@org/invitation';
-import { ObjectiveRepository, TaskRepository } from '@org/objective';
+import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { OpenFgaAuthorization } from '@org/openfga';
 import {
@@ -31,6 +31,7 @@ import {
   SupabaseGetAllMessagesQuery,
   SupabaseGetObjectiveTreeQuery,
   SupabaseInvitationRepository,
+  SupabaseIsMainObjectiveQuery,
   SupabaseObjectiveRepository,
   SupabaseTaskRepository,
 } from '@org/supabase';
@@ -80,6 +81,7 @@ export class ProductionAdaptersModule {
         { provide: IdGenerator, useFactory: () => new UuidIdGenerator() },
         fromSupabase(ObjectiveRepository, (client) => new SupabaseObjectiveRepository(client)),
         fromSupabase(TaskRepository, (client) => new SupabaseTaskRepository(client)),
+        fromSupabase(IsMainObjectiveQuery, (client) => new SupabaseIsMainObjectiveQuery(client)),
         fromSupabase(GetObjectiveTreeQuery, (client) => new SupabaseGetObjectiveTreeQuery(client)),
         fromSupabase(InvitationRepository, (client) => new SupabaseInvitationRepository(client)),
         fromSupabase(AuthProvider, (client) => new SupabaseAuthServices(client)),

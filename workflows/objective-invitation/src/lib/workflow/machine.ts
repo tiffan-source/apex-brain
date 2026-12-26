@@ -1,31 +1,16 @@
 import { Result, ResultError, UNKNOWN_ERROR } from '@org/chore';
-import type { InvitationRight, InviteUsecase } from '@org/invitation';
-import type { ObjectiveRepository } from '@org/objective';
-import { ObjectiveNotFoundError } from '@org/objective';
 import { assign, emit, fromPromise, setup } from 'xstate';
-
-/** Le type d'un objectif, pour le domaine invitation comme dans le modèle d'autorisation. */
-const OBJECTIVE = 'objective';
+import { IInvitationActor, InviteToObjectiveInput, IObjectiveActor } from './actors.protocols';
 
 export type MachineDependencies = {
-  /** Le domaine objectif : l'objectif existe-t-il toujours ? */
-  objectives: Pick<ObjectiveRepository, 'findMainObjectiveId'>;
-  /** Le domaine invitation, qui ne sait pas ce qu'est un objectif. */
-  invite: Pick<InviteUsecase, 'execute'>;
+  /** L'objectif existe-t-il toujours ? */
+  objectiveService: IObjectiveActor;
+  /** Faire l'invitation. */
+  invitationService: IInvitationActor;
 };
 
 /** Une demande d'invitation, telle que la machine la reçoit. */
-export type InvitationRequest = {
-  userId: string;
-  /** L'adresse de la personne qui invite. */
-  inviter: string;
-  objectiveId: string;
-  /** Réservé avant l'écriture. */
-  invitationId: string;
-  /** L'adresse invitée. */
-  recipient: string;
-  right: InvitationRight;
-};
+export type InvitationRequest = InviteToObjectiveInput & { userId: string };
 
 export type InvitationContext = InvitationRequest & { error: Pick<ResultError, 'code' | 'message'> | null };
 
@@ -48,7 +33,7 @@ function orThrow(result: Result<unknown>): void {
 }
 
 const toError = (error: unknown): InvitationContext['error'] => ({
-  code: error instanceof RefusedError || error instanceof ObjectiveNotFoundError ? error.code : UNKNOWN_ERROR,
+  code: error instanceof RefusedError ? error.code : UNKNOWN_ERROR,
   message: error instanceof Error ? error.message : String(error),
 });
 
@@ -69,20 +54,12 @@ export const getMachine = (deps: MachineDependencies) =>
       checkObjective: fromPromise<void, InvitationRequest>(async ({ input: { objectiveId, userId } }) => {
         // OpenFGA a déjà dit que la personne peut inviter ; mais supprimer un objectif n'y efface pas encore
         // sa relation. Un objectif supprimé ne se partage plus.
-        if ((await deps.objectives.findMainObjectiveId(objectiveId, userId)) !== objectiveId) {
-          throw new ObjectiveNotFoundError(objectiveId);
+        if (!(await deps.objectiveService.isMainObjective(objectiveId, userId))) {
+          throw new RefusedError('OBJECTIVE_NOT_FOUND', `Objective with ID ${objectiveId} not found`);
         }
       }),
-      invite: fromPromise<void, InvitationRequest>(async ({ input }) =>
-        orThrow(
-          await deps.invite.execute({
-            id: input.invitationId,
-            recipient: input.recipient,
-            inviter: input.inviter,
-            resource: { type: OBJECTIVE, id: input.objectiveId },
-            right: input.right,
-          }),
-        ),
+      invite: fromPromise<void, InviteToObjectiveInput>(async ({ input }) =>
+        orThrow(await deps.invitationService.invite(input)),
       ),
     },
     actions: {
@@ -128,7 +105,13 @@ export const getMachine = (deps: MachineDependencies) =>
       inviting: {
         invoke: {
           src: 'invite',
-          input: ({ context }) => context,
+          input: ({ context: { invitationId, objectiveId, recipient, inviter, right } }) => ({
+            invitationId,
+            objectiveId,
+            recipient,
+            inviter,
+            right,
+          }),
           onDone: 'invited',
           onError: { target: 'failed', actions: assign({ error: ({ event }) => toError(event.error) }) },
         },

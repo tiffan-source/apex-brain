@@ -15,7 +15,7 @@ import {
   MachineDependencies,
 } from './machine';
 
-/** Tout ce dont le workflow a besoin. */
+/** Tout ce dont le workflow a besoin. De chaque service, il ne connaît que le protocole. */
 export type InviteToObjectiveWorkflowDependencies = MachineDependencies & {
   /** Les ids de la demande, de l'invitation et de l'événement. */
   idGenerator: IdGenerator;
@@ -38,12 +38,12 @@ export class InviteToObjectiveWorkflow extends ApplicationWorkflow<
   InviteToObjectiveWorkflowDependencies
 > {
   protected buildRuntime(): WorkflowRuntime<InvitationMachine> {
-    const { objectives, invite, workflowStates, runtimeOptions } = this.deps;
+    const { objectiveService, invitationService, workflowStates, runtimeOptions } = this.deps;
 
     return new WorkflowRuntime(
       {
         name: OBJECTIVE_INVITATION_WORKFLOW,
-        machine: getMachine({ objectives, invite }),
+        machine: getMachine({ objectiveService, invitationService }),
         onAnnouncement: (announcement) => this.deps.eventPublisher.publish(this.toEvent(announcement)),
       },
       workflowStates,

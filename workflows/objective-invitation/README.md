@@ -14,6 +14,9 @@ request() ─► { requestId }            la demande est prise, rien de plus
 
 - `InviteToObjectiveWorkflow` : une instance par demande. Son issue n'arrive que par un événement
   (`events/objective-invitation-events.ts`) ; personne ne peut l'attendre.
+- Ses acteurs (`workflow/actors.protocols.ts`) : `IObjectiveActor`, que `ObjectiveService` implémente avec
+  `IsMainObjectiveQuery`, et `IInvitationActor`, que `InvitationService` implémente avec la commande
+  « inviter ». La machine et le workflow ne connaissent ni cas d'usage, ni dépôt.
 - Le droit d'inviter ne se vérifie pas ici : OpenFGA le décide à l'entrée de l'API (`can_invite`).
 - Une demande interrompue par un arrêt du serveur n'est pas reprise, et n'a pas d'événement.
 

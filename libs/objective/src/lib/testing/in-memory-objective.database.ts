@@ -8,6 +8,7 @@ import { FailToSaveObjectiveError } from '../errors/fail-to-save-objective.error
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { Objective } from '../models/objective';
 import { Task } from '../models/task';
+import { IsMainObjectiveQuery, IsMainObjectiveQueryInput } from '../queries/is-main-objective.query';
 import { ObjectiveChanges, ObjectiveRepository } from '../protocols/objective.repository';
 import { TaskChanges, TaskRepository } from '../protocols/task.repository';
 
@@ -211,7 +212,6 @@ export class InMemoryObjectiveRepository extends ObjectiveRepository {
     this.db.deleteObjective(id);
     return true;
   }
-
 }
 
 export class InMemoryTaskRepository extends TaskRepository {
@@ -302,6 +302,16 @@ export class InMemoryGetObjectiveTreeQuery extends GetObjectiveTreeQuery {
   }
 }
 
+export class InMemoryIsMainObjectiveQuery extends IsMainObjectiveQuery {
+  constructor(private readonly db: InMemoryObjectiveDatabase) {
+    super();
+  }
+
+  async execute({ objectiveId, ownerId }: IsMainObjectiveQueryInput): Promise<boolean> {
+    return this.db.objectivesOf(ownerId).some((row) => row.id === objectiveId && !row.parentId);
+  }
+}
+
 /** Tout le nécessaire pour un test : la base et les adaptateurs qui la partagent. */
 export function createInMemoryObjectiveInfrastructure() {
   const db = new InMemoryObjectiveDatabase();
@@ -309,6 +319,7 @@ export function createInMemoryObjectiveInfrastructure() {
     db,
     objectiveRepository: new InMemoryObjectiveRepository(db),
     taskRepository: new InMemoryTaskRepository(db),
+    isMainObjectiveQuery: new InMemoryIsMainObjectiveQuery(db),
     getObjectiveTreeQuery: new InMemoryGetObjectiveTreeQuery(db),
   };
 }

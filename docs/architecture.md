@@ -189,6 +189,10 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
 1. **Machine** : la machine XState dans `workflows/<nom>/src/lib/workflow/machine.ts` (lib taguée
    `type:workflow`), munie de ses ports, des classes abstraites (`actors.protocols.ts`). Elle
    annonce ses faits avec `emit`, sans savoir qui écoute.
+   - **Ni la machine ni le workflow ne dépendent d'un cas d'usage ou d'un dépôt.** Leurs protocoles
+     disent ce dont ils ont besoin, avec leurs propres types (`IChatActor`, `IObjectiveActor`…).
+   - Des services de la même lib les implémentent (`ChatService`, `ObjectiveService`…), sur les queries
+     et les commandes des domaines. L'API construit ces services et les donne au workflow.
 2. **Workflow** : une classe `…Workflow extends ApplicationWorkflow<SaMachine>`.
    - Ses dépendances tiennent dans un type (`…WorkflowDependencies`) : les ports de sa machine, où
      garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`), les options de son

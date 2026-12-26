@@ -1,10 +1,5 @@
-import {
-  MoveTaskUsecase,
-  Objective,
-  ObjectiveNotFoundError,
-  RenameTaskUsecase,
-  Task,
-} from '@org/objective';
+import { MoveTaskUsecase, Objective, ObjectiveNotFoundError, RenameTaskUsecase, Task } from '@org/objective';
+import { SupabaseIsMainObjectiveQuery } from '../lib/objectives/queries/is-main-objective.query';
 import { SupabaseObjectiveRepository } from '../lib/objectives/repositories/objective.repository';
 import { SupabaseTaskRepository } from '../lib/objectives/repositories/task.repository';
 import { SupabaseGetObjectiveTreeQuery } from '../lib/objectives/bff/get-objective-tree.query';
@@ -115,6 +110,20 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
       await expect(objectives.findMainObjectiveId(elementId, mallory)).resolves.toBeNull();
     }
     await expect(objectives.findMainObjectiveId('inconnu', alice)).resolves.toBeNull();
+  });
+
+  it('reconnaît un objectif principal, pour son propriétaire seulement', async () => {
+    const isMainObjective = new SupabaseIsMainObjectiveQuery(createIntegrationAccess());
+    const { root } = await seedTree();
+    const stage = new Objective(testId('s'), 'Étape');
+    stage.setParentId(root.id);
+    await objectives.insert(stage, alice);
+    const ask = (objectiveId: string, ownerId: string) => isMainObjective.execute({ objectiveId, ownerId });
+
+    await expect(ask(root.id, alice)).resolves.toBe(true);
+    await expect(ask(root.id, mallory)).resolves.toBe(false);
+    await expect(ask(stage.id, alice)).resolves.toBe(false);
+    await expect(ask('inconnu', alice)).resolves.toBe(false);
   });
 
   it('filtre les pas par propriétaire', async () => {

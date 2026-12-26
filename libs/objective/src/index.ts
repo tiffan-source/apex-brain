@@ -16,6 +16,9 @@ export * from './lib/usecases/delete-task.usecase';
 export * from './lib/usecases/what-is-today-focus.usecase';
 export * from './lib/mappers/command-output.mapper';
 
+// Queries : des lectures sans règle métier.
+export * from './lib/queries/is-main-objective.query';
+
 export * from './lib/protocols/objective.repository';
 export * from './lib/protocols/task.repository';
 

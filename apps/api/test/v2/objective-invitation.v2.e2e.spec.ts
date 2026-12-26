@@ -56,9 +56,7 @@ describe('v2 — inviter sur un objectif (e2e)', () => {
   });
 
   it("répond sans attendre l'invitation", async () => {
-    vi.spyOn(t.objectives.objectiveRepository, 'findMainObjectiveId').mockReturnValue(
-      new Promise(() => undefined),
-    );
+    vi.spyOn(t.objectives.isMainObjectiveQuery, 'execute').mockReturnValue(new Promise(() => undefined));
 
     expect((await invite(alice)).status).toBe(202);
     expect(t.invitations.invitations).toEqual([]);

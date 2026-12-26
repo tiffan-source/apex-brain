@@ -30,7 +30,9 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
 - **L'unicité est une contrainte de la table**, pas une lecture avant l'écriture : deux demandes
   simultanées ne font qu'une invitation.
 - **Le workflow** (`workflows/objective-invitation`) relie les deux domaines : l'objectif existe-t-il
-  toujours, puis inviter. Partager une autre ressource demandera un autre workflow, pas un autre domaine.
+  toujours, puis inviter. Partager une autre ressource demandera un autre workflow, pas un autre domaine. Il ne connaît que deux protocoles d'acteurs, `IObjectiveActor` et
+  `IInvitationActor` ; leurs services passent par une query (`IsMainObjectiveQuery`) et par la commande
+  « inviter » (`InviteUsecase`), comme `ChatService` pour l'assistant.
 - **Le droit d'inviter** est une permission du modèle, `can_invite`, vérifiée à l'entrée de l'API. Le
   propriétaire seul l'a. Les étapes n'ont pas de propriétaire à elles : on n'y invite pas.
 - **La route répond `202 { requestId }`** dès que la demande est prise. Elle ne refuse que ce qui se sait
