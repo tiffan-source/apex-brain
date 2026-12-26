@@ -7,7 +7,16 @@ export * from './lib/objectives/mapper/objective.mapper';
 export * from './lib/objectives/mapper/task.mapper';
 export * from './lib/objectives/repositories/task.repository';
 export * from './lib/objectives/repositories/objective.repository';
+export * from './lib/objectives/queries/is-main-objective.query';
 export * from './lib/objectives/bff/get-objective-tree.query';
+
+// invitations
+
+export * from './lib/invitation/commands/add-invitation.command';
+
+// user
+
+export * from './lib/user/queries/get-user-by-email.query';
 
 // auth
 

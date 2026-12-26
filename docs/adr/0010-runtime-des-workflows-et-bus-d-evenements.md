@@ -5,7 +5,8 @@
   2026-12-01 : le runtime ne connaît ni propriétaire ni bus, le workflow publie lui-même ses
   événements, l'état n'est plus publié ; un workflow bâtit lui-même son runtime ; et le 2026-12-14 :
   `event-bus` réduit au contrat de publication, les consommateurs en handlers NestJS, l'enveloppe
-  à trois champs, le système d'abonnement, le bus Redis et la livraison par instance retirés)
+  à trois champs, le système d'abonnement, le bus Redis et la livraison par instance retirés ; le
+  2026-12-26 : une machine peut finir)
 
 ## Contexte
 
@@ -37,6 +38,13 @@ machine. Et les clients interrogent l'état chaque seconde pour suivre un tour.
    workflow doit à qui l'héberge (`evictIdle`, `shutdown`). L'application ne câble ni machine, ni
    définition, ni runtime : elle construit le workflow avec ses dépendances. Tout ce qui fait un
    workflow se lit ainsi dans sa classe.
+
+   **Une machine peut finir.** Rien ne distingue, dans le runtime, celle qui atteint un état final de
+   celle qui n'en a pas. Son état final est sauvegardé et ses faits remis, comme pour toute transition ;
+   l'instance quitte alors la mémoire, et cet état reste stocké (seul `forget` l'efface). Une instance
+   finie n'est ni restaurée ni relancée : une nouvelle exécution prend une nouvelle clé. Si la sauvegarde
+   de l'état final échoue, elle est journalisée, et le stockage garde l'état d'avant : redemander cette
+   clé rejouerait la dernière étape. Personne n'attend la fin d'une instance : on réagit à ses événements.
 2. **La machine annonce des faits ; le workflow en fait ses événements et les publie.** La machine
    déclare ses faits avec l'action `emit` d'XState, sans dépendance. Le runtime est le seul à
    écouter les acteurs, parce que lui seul sait quand il en crée, en restaure ou en libère un. Mais

@@ -55,8 +55,9 @@ Des rôles sur la personne, vérifiés à l'entrée de l'API.
   suffit, et posé sur une méthode il remplace celui du contrôleur. `RolesGuard`, garde globale
   placée après `AuthGuard`, répond `403 FORBIDDEN`. Sans `@Roles`, rien ne change : toute personne
   connectée passe.
-- **Lint** : `user` et `auth` prennent le tag `type:identity`. Les domaines et le workflow ne
-  peuvent pas l'importer ; l'infrastructure et l'app le peuvent.
+- **Lint** : `user` et `auth` prennent le tag `type:identity`. Les domaines ne peuvent pas l'importer ;
+  l'infrastructure et l'app le peuvent. Un workflow ne peut importer que `user`, pour retrouver l'id d'une
+  personne, jamais ses rôles ([ADR 0016](./0016-invitation-generique-workflow-par-ressource.md)).
 
 ## Conséquences
 

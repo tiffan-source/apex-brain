@@ -303,3 +303,92 @@ describe('WorkflowRuntime', () => {
     expect(logger.errors).toEqual([]);
   });
 });
+
+/** Une machine qui finit : une étape, puis un état final. */
+function errandMachine(step: ReturnType<typeof slowStep>) {
+  return setup({
+    types: { context: {} as Context, emitted: {} as { type: 'arrived' } },
+    actors: { work: fromPromise<void>(() => step.run()) },
+  }).createMachine({
+    id: 'errand',
+    initial: 'working',
+    context: { done: 0 },
+    states: {
+      working: {
+        invoke: {
+          src: 'work',
+          onDone: { target: 'arrived', actions: assign({ done: ({ context }) => context.done + 1 }) },
+        },
+      },
+      arrived: { type: 'final', entry: emit({ type: 'arrived' as const }) },
+    },
+  });
+}
+
+describe('WorkflowRuntime : une machine qui atteint un état final', () => {
+  const start = async () => {
+    const step = slowStep();
+    const store = new InMemoryWorkflowStateStore<Context>();
+    /** L'état stocké au moment où chaque fait est remis. */
+    const announced: Array<{ fact: string; stored: unknown }> = [];
+    const build = () =>
+      new WorkflowRuntime(
+        {
+          name: 'errand',
+          machine: errandMachine(step),
+          onAnnouncement: async ({ key, fact }) =>
+            void announced.push({ fact: fact.type, stored: (await store.findById(key))?.value }),
+        },
+        store,
+        { logger },
+      );
+    const runtime = build();
+    await runtime.obtain('k', { create: true });
+    return { runtime, build, step, store, announced };
+  };
+
+  it('sauvegarde son état final, remet ses faits, puis libère sa mémoire', async () => {
+    const { runtime, step, store, announced } = await start();
+
+    step.finishAll();
+    await vi.waitFor(() => expect(runtime.activeCount).toBe(0));
+
+    expect(announced).toEqual([{ fact: 'arrived', stored: 'arrived' }]);
+    await expect(store.findById('k')).resolves.toMatchObject({ value: 'arrived', context: { done: 1 } });
+  });
+
+  it('ne la rend ni ne la relance, même après un redémarrage, jusqu’à ce qu’on l’oublie', async () => {
+    const { runtime, build, step } = await start();
+    step.finishAll();
+    await vi.waitFor(() => expect(runtime.activeCount).toBe(0));
+
+    for (const host of [runtime, build()]) {
+      await expect(host.obtain('k', { create: false })).resolves.toBeNull();
+      await expect(host.obtain('k', { create: true })).rejects.toThrow('has finished');
+    }
+    expect(step.started).toBe(1);
+
+    await runtime.forget('k');
+    await expect(runtime.obtain('k', { create: true })).resolves.toMatchObject({ key: 'k' });
+    expect(step.started).toBe(2);
+  });
+
+  it('la tient pour finie pendant que son état final part vers le stockage', async () => {
+    const { runtime, step, store } = await start();
+    await runtime.idle();
+    let respond: () => void = () => undefined;
+    const save = store.save.bind(store);
+    vi.spyOn(store, 'save').mockImplementation(async (state) => {
+      await new Promise<void>((resolve) => (respond = resolve));
+      return save(state);
+    });
+
+    step.finishAll();
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalled());
+
+    await expect(runtime.obtain('k', { create: false })).resolves.toBeNull();
+    expect(step.started).toBe(1);
+    respond();
+    await vi.waitFor(() => expect(runtime.activeCount).toBe(0));
+  });
+});

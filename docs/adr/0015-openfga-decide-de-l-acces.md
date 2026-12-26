@@ -66,7 +66,7 @@ OpenFGA décide des accès, et le métier n'en sait rien.
   partage avec tout son arbre.
 
 On avance par étapes, chacune un parcours complet : consulter les participants, puis devenir propriétaire
-de l'objectif que l'on crée.
+de l'objectif que l'on crée, puis inviter ([ADR 0016](./0016-invitation-generique-workflow-par-ressource.md)).
 
 ## Conséquences
 

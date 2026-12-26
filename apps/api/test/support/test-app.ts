@@ -17,10 +17,14 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
-import { ObjectiveRepository, TaskRepository } from '@org/objective';
+import { AddInvitationCommand } from '@org/invitation';
+import { InMemoryAddInvitationCommand } from '@org/invitation/testing';
+import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
 import type { Role } from '@org/user';
+import { GetUserByEmailQuery } from '@org/user';
+import { InMemoryGetUserByEmailQuery } from '@org/user/testing';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import request from 'supertest';
 import { PORTS } from '../../src/adapters/ports';
@@ -58,6 +62,7 @@ export async function createTestApp(
   options: { modules?: Type[]; authorization?: Authorization } = {},
 ) {
   const objectives = createInMemoryObjectiveInfrastructure();
+  const invitations = new InMemoryAddInvitationCommand();
   const chat = createInMemoryChatInfrastructure();
   const auth = new InMemoryAuthProvider();
   const authorization = new InMemoryAuthorization();
@@ -81,7 +86,13 @@ export async function createTestApp(
       { provide: IdGenerator, useValue: new SequentialIdGenerator('id') },
       { provide: ObjectiveRepository, useValue: objectives.objectiveRepository },
       { provide: TaskRepository, useValue: objectives.taskRepository },
+      { provide: IsMainObjectiveQuery, useValue: objectives.isMainObjectiveQuery },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
+      {
+        provide: GetUserByEmailQuery,
+        useValue: new InMemoryGetUserByEmailQuery(() => auth.accounts.values()),
+      },
+      { provide: AddInvitationCommand, useValue: invitations },
       { provide: AuthProvider, useValue: auth },
       { provide: Authorization, useValue: options.authorization ?? authorization },
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },
@@ -129,6 +140,7 @@ export async function createTestApp(
     http,
     signIn,
     objectives,
+    invitations,
     chat,
     auth,
     authorization,

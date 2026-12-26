@@ -15,6 +15,7 @@ import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { ApiExceptionFilter } from './http/api-exception.filter';
 import { createValidationPipe } from './http/validation.pipe';
+import { ObjectiveInvitationModule } from './objective-invitation/objective-invitation.module';
 import { ObjectivesModule } from './objectives/objectives.module';
 import { throttlerOptions } from './rate-limit/rate-limit';
 
@@ -42,6 +43,7 @@ export class AppModule {
         }),
         AuthModule,
         ObjectivesModule,
+        ObjectiveInvitationModule,
         ConversationModule,
         AssistantModule,
       ],

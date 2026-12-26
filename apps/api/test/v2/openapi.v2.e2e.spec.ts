@@ -20,6 +20,7 @@ describe('v2 — document OpenAPI (e2e)', () => {
       ['/v2/objectives/{objectiveId}/set-deadline', 'patch', 'setObjectiveDeadline'],
       ['/v2/objectives/{objectiveId}/remove-deadline', 'patch', 'removeObjectiveDeadline'],
       ['/v2/objectives/{objectiveId}', 'delete', 'deleteObjective'],
+      ['/v2/objectives/{objectiveId}/invitations', 'post', 'inviteToObjective'],
       ['/v2/tasks/{taskId}/rename', 'patch', 'renameTask'],
       ['/v2/tasks/{taskId}/reprioritize', 'patch', 'reprioritizeTask'],
       ['/v2/tasks/{taskId}/move', 'patch', 'moveTask'],

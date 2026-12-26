@@ -4,8 +4,10 @@ import { AuthProvider } from '@org/auth';
 import { Authorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
-import { ObjectiveRepository, TaskRepository } from '@org/objective';
+import { AddInvitationCommand } from '@org/invitation';
+import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
+import { GetUserByEmailQuery } from '@org/user';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 
 /**
@@ -17,7 +19,10 @@ export const PORTS = [
   IdGenerator,
   ObjectiveRepository,
   TaskRepository,
+  IsMainObjectiveQuery,
   GetObjectiveTreeQuery,
+  GetUserByEmailQuery,
+  AddInvitationCommand,
   AuthProvider,
   Authorization,
   GetConversationsQuery,

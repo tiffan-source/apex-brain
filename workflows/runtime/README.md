@@ -47,7 +47,8 @@ Deux exemples qui compilent : `CounterWorkflow`, le plus petit possible
 - `ApplicationWorkflow` : la classe mère des workflows.
 - `WorkflowRuntime` : `obtain` (en mémoire, restaurée ou créée), `forget`, `evictIdle`, `shutdown`.
   Restaurer un snapshot relance l'étape qui était en cours ; chaque transition est sauvegardée, dans
-  l'ordre.
+  l'ordre. Une machine qui atteint un état final quitte la mémoire une fois cet état sauvegardé et ses
+  faits remis ; sa clé ne sert plus.
 - `WorkflowDefinition` : ce qu'un workflow lui confie (nom, machine munie de ses ports, `recover`,
   `isResting`, `onAnnouncement`).
 - `onAnnouncement({ key, fact, snapshot })` : seul à écouter les acteurs, le runtime remet au

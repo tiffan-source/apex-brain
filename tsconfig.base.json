@@ -30,6 +30,7 @@
       "@org/objective/testing": ["./libs/objective/src/testing.ts"],
       "@org/objective/bff": ["./libs/objective/src/bff.ts"],
       "@org/user": ["./libs/user/src/index.ts"],
+      "@org/user/testing": ["./libs/user/src/testing.ts"],
       "@org/akari-access": ["./libs/akari-access/src/index.ts"],
       "@org/akari-access/testing": ["./libs/akari-access/src/testing.ts"],
       "@org/authorization": ["./libs/authorization/src/index.ts"],
@@ -37,6 +38,8 @@
       "@org/auth/testing": ["./libs/auth/src/testing.ts"],
       "@org/chat": ["./libs/chat/src/index.ts"],
       "@org/chat/testing": ["./libs/chat/src/testing.ts"],
+      "@org/invitation": ["./libs/invitation/src/index.ts"],
+      "@org/invitation/testing": ["./libs/invitation/src/testing.ts"],
       "@org/ai": ["./libs/ai/src/index.ts"],
       "@org/ai/testing": ["./libs/ai/src/testing.ts"],
       "@org/supabase": ["./libs/supabase/src/index.ts"],
@@ -44,6 +47,7 @@
       "@org/firebase": ["./libs/firebase/src/index.ts"],
       "@org/openfga": ["./libs/openfga/src/index.ts"],
       "@org/ai-assistant": ["./workflows/ai-assistant/src/index.ts"],
+      "@org/objective-invitation": ["./workflows/objective-invitation/src/index.ts"],
       "@org/workflow-runtime": ["./workflows/runtime/src/index.ts"],
       "@org/event-bus": ["./libs/event-bus/src/index.ts"]
     }

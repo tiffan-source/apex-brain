@@ -13,3 +13,4 @@ type objective
     define participant: owner
 
     define can_view_participants: owner
+    define can_invite: owner

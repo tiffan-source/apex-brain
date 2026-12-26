@@ -60,6 +60,33 @@ export type Database = {
           },
         ]
       }
+      invitations: {
+        Row: {
+          access_right: string
+          created_at: string
+          id: string
+          recipient_email: string
+          resource_id: string
+          resource_type: string
+        }
+        Insert: {
+          access_right: string
+          created_at?: string
+          id: string
+          recipient_email: string
+          resource_id: string
+          resource_type: string
+        }
+        Update: {
+          access_right?: string
+          created_at?: string
+          id?: string
+          recipient_email?: string
+          resource_id?: string
+          resource_type?: string
+        }
+        Relationships: []
+      }
       messages: {
         Row: {
           content: string
@@ -188,6 +215,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_user_id_by_email: { Args: { p_email: string }; Returns: string | null }
       get_objective_subtree: {
         Args: { p_id: string }
         Returns: {
