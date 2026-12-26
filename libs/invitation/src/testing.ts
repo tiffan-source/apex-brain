@@ -1,1 +1,1 @@
-export * from './lib/testing/in-memory-invitation.repository';
+export * from './lib/testing/in-memory-add-invitation.command';

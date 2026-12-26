@@ -2,10 +2,16 @@ import type { OnApplicationShutdown } from '@nestjs/common';
 import { Inject, Module } from '@nestjs/common';
 import { IdGenerator } from '@org/chore';
 import { EventPublisher } from '@org/event-bus';
-import { InvitationRepository, InviteUsecase } from '@org/invitation';
+import { AddInvitationCommand } from '@org/invitation';
 import { IsMainObjectiveQuery } from '@org/objective';
 import type { InviteToObjectiveWorkflowDependencies } from '@org/objective-invitation';
-import { InvitationService, InviteToObjectiveWorkflow, ObjectiveService } from '@org/objective-invitation';
+import {
+  InvitationService,
+  InviteToObjectiveWorkflow,
+  ObjectiveService,
+  UserService,
+} from '@org/objective-invitation';
+import { GetUserByEmailQuery } from '@org/user';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 import { nestWorkflowLogger } from '../workflows/nest-workflow-logger';
 import { ObjectiveInvitationController } from './objective-invitation.controller';
@@ -22,15 +28,20 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
       inject: [IsMainObjectiveQuery],
     },
     {
+      provide: UserService,
+      useFactory: (getUserByEmail: GetUserByEmailQuery) => new UserService(getUserByEmail),
+      inject: [GetUserByEmailQuery],
+    },
+    {
       provide: InvitationService,
-      useFactory: (invitations: InvitationRepository) =>
-        new InvitationService(new InviteUsecase(invitations)),
-      inject: [InvitationRepository],
+      useFactory: (addInvitation: AddInvitationCommand) => new InvitationService(addInvitation),
+      inject: [AddInvitationCommand],
     },
     {
       provide: InviteToObjectiveWorkflow,
       useFactory: (
         objectiveService: ObjectiveService,
+        userService: UserService,
         invitationService: InvitationService,
         idGenerator: IdGenerator,
         workflowStates: InviteToObjectiveWorkflowDependencies['workflowStates'],
@@ -38,13 +49,21 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
       ) =>
         new InviteToObjectiveWorkflow({
           objectiveService,
+          userService,
           invitationService,
           idGenerator,
           workflowStates,
           eventPublisher,
           runtimeOptions: { logger: nestWorkflowLogger('ObjectiveInvitation') },
         }),
-      inject: [ObjectiveService, InvitationService, IdGenerator, WorkflowStateStore, EventPublisher],
+      inject: [
+        ObjectiveService,
+        UserService,
+        InvitationService,
+        IdGenerator,
+        WorkflowStateStore,
+        EventPublisher,
+      ],
     },
   ],
 })

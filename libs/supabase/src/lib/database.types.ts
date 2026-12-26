@@ -215,6 +215,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_user_id_by_email: { Args: { p_email: string }; Returns: string | null }
       get_objective_subtree: {
         Args: { p_id: string }
         Returns: {

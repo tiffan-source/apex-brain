@@ -31,8 +31,4 @@ export class Invitation {
   get recipient(): string {
     return this._recipient;
   }
-
-  isAddressedTo(email: string): boolean {
-    return this._recipient === normalizeEmail(email);
-  }
 }

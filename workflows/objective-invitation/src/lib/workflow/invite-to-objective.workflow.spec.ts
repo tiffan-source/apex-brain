@@ -1,24 +1,30 @@
 import { SequentialIdGenerator } from '@org/chore/testing';
 import type { BusEvent } from '@org/event-bus';
-import { InviteUsecase } from '@org/invitation';
-import { InMemoryInvitationRepository } from '@org/invitation/testing';
+import { InMemoryAddInvitationCommand } from '@org/invitation/testing';
 import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objective/testing';
+import { InMemoryGetUserByEmailQuery } from '@org/user/testing';
 import { InMemoryWorkflowStateStore } from '@org/workflow-runtime';
 import { InvitationService } from '../invitation/invitation.service';
 import { ObjectiveService } from '../objective/objective.service';
+import { UserService } from '../user/user.service';
 import { InviteToObjectiveWorkflow } from './invite-to-objective.workflow';
 import type { InvitationContext } from './machine';
 
 describe('InviteToObjectiveWorkflow', () => {
   const setup = () => {
     const { db, isMainObjectiveQuery } = createInMemoryObjectiveInfrastructure();
-    const repository = new InMemoryInvitationRepository();
+    const addInvitation = new InMemoryAddInvitationCommand();
+    const accounts = [
+      { id: 'alice', email: 'alice@apex.test' },
+      { id: 'bilal', email: 'bilal@apex.test' },
+    ];
     const workflowStates = new InMemoryWorkflowStateStore<InvitationContext>();
     const objectiveService = new ObjectiveService(isMainObjectiveQuery);
     const events: BusEvent[] = [];
     const workflow = new InviteToObjectiveWorkflow({
       objectiveService,
-      invitationService: new InvitationService(new InviteUsecase(repository)),
+      userService: new UserService(new InMemoryGetUserByEmailQuery(() => accounts)),
+      invitationService: new InvitationService(addInvitation),
       idGenerator: new SequentialIdGenerator('id'),
       workflowStates,
       eventPublisher: { publish: async (event) => void events.push(event) },
@@ -31,7 +37,6 @@ describe('InviteToObjectiveWorkflow', () => {
     const inviteAndWait = async (recipient: string, objectiveId = 'o1') => {
       const result = await workflow.request({
         userId: 'alice',
-        inviter: 'alice@apex.test',
         objectiveId,
         recipient,
         right: 'read',
@@ -48,15 +53,15 @@ describe('InviteToObjectiveWorkflow', () => {
       return { requestId, outcome };
     };
 
-    return { db, objectiveService, repository, workflowStates, events, workflow, inviteAndWait };
+    return { db, objectiveService, addInvitation, workflowStates, events, workflow, inviteAndWait };
   };
 
   it("invite sur l'objectif et annonce l'invitation faite", async () => {
-    const { repository, inviteAndWait } = setup();
+    const { addInvitation, inviteAndWait } = setup();
 
     const { requestId, outcome } = await inviteAndWait('bilal@apex.test');
 
-    expect(repository.invitations).toMatchObject([
+    expect(addInvitation.invitations).toMatchObject([
       { recipient: 'bilal@apex.test', resource: { type: 'objective', id: 'o1' }, right: 'read' },
     ]);
     expect(outcome).toEqual({
@@ -66,37 +71,46 @@ describe('InviteToObjectiveWorkflow', () => {
         requestId,
         userId: 'alice',
         objectiveId: 'o1',
-        invitationId: repository.invitations[0].id,
+        invitationId: addInvitation.invitations[0].id,
       },
     });
   });
 
+  it("invite aussi une adresse qui n'a pas de compte", async () => {
+    const { addInvitation, inviteAndWait } = setup();
+
+    const { outcome } = await inviteAndWait('sans-compte@apex.test');
+
+    expect(outcome.type).toBe('objective-invitation.succeeded');
+    expect(addInvitation.invitations).toMatchObject([{ recipient: 'sans-compte@apex.test' }]);
+  });
+
   it("rend l'id de la demande sans attendre son issue", async () => {
-    const { workflow, objectiveService, repository, events } = setup();
+    const { workflow, objectiveService, addInvitation, events } = setup();
     vi.spyOn(objectiveService, 'isMainObjective').mockReturnValue(new Promise(() => undefined));
 
     await expect(
       workflow.request({
         userId: 'alice',
-        inviter: 'alice@apex.test',
         objectiveId: 'o1',
         recipient: 'bilal@apex.test',
         right: 'read',
       }),
     ).resolves.toEqual({ success: true, data: { requestId: expect.any(String) } });
 
-    expect(repository.invitations).toEqual([]);
+    expect(addInvitation.invitations).toEqual([]);
     expect(events).toEqual([]);
   });
 
   it.each([
     ['sa propre adresse', 'alice@apex.test', 'o1', 'CANNOT_INVITE_YOURSELF'],
+    ['sa propre adresse, écrite autrement', ' Alice@Apex.test', 'o1', 'CANNOT_INVITE_YOURSELF'],
     ['une adresse déjà invitée', 'carole@apex.test', 'o1', 'ALREADY_INVITED'],
     ["un objectif qui n'existe plus", 'bilal@apex.test', 'supprime', 'OBJECTIVE_NOT_FOUND'],
     ['une étape', 'bilal@apex.test', 'etape', 'OBJECTIVE_NOT_FOUND'],
     ["l'objectif d'une autre personne", 'bilal@apex.test', 'autrui', 'OBJECTIVE_NOT_FOUND'],
   ])("annonce l'échec pour %s", async (_, recipient, objectiveId, code) => {
-    const { repository, inviteAndWait } = setup();
+    const { addInvitation, inviteAndWait } = setup();
     await inviteAndWait('carole@apex.test');
 
     const { requestId, outcome } = await inviteAndWait(recipient, objectiveId);
@@ -106,12 +120,12 @@ describe('InviteToObjectiveWorkflow', () => {
       type: 'objective-invitation.failed',
       payload: { requestId, userId: 'alice', objectiveId, code, message: expect.any(String) },
     });
-    expect(repository.invitations).toHaveLength(1);
+    expect(addInvitation.invitations).toHaveLength(1);
   });
 
   it('annonce UNKNOWN_ERROR pour une panne', async () => {
-    const { repository, inviteAndWait } = setup();
-    vi.spyOn(repository, 'insert').mockRejectedValue(new Error('base injoignable'));
+    const { addInvitation, inviteAndWait } = setup();
+    vi.spyOn(addInvitation, 'execute').mockRejectedValue(new Error('base injoignable'));
 
     const { outcome } = await inviteAndWait('bilal@apex.test');
 

@@ -27,8 +27,8 @@ export type InviteToObjectiveWorkflowDependencies = MachineDependencies & {
 };
 
 /**
- * Le workflow « inviter une personne sur un objectif » (docs/adr/0016) : il relie le domaine objectif et le
- * domaine invitation, qui ne se connaissent pas.
+ * Le workflow « inviter une personne sur un objectif » (docs/adr/0016) : il relie les domaines objectif, personne
+ * et invitation, qui ne se connaissent pas, et porte les règles qui les traversent.
  *
  * `request` prend la demande et rend son id, sans en attendre la fin : l'issue arrive par un événement
  * (`ObjectiveInvitationEvent`). Que la personne ait le droit d'inviter se vérifie avant, à l'entrée de l'API.
@@ -38,12 +38,12 @@ export class InviteToObjectiveWorkflow extends ApplicationWorkflow<
   InviteToObjectiveWorkflowDependencies
 > {
   protected buildRuntime(): WorkflowRuntime<InvitationMachine> {
-    const { objectiveService, invitationService, workflowStates, runtimeOptions } = this.deps;
+    const { objectiveService, userService, invitationService, workflowStates, runtimeOptions } = this.deps;
 
     return new WorkflowRuntime(
       {
         name: OBJECTIVE_INVITATION_WORKFLOW,
-        machine: getMachine({ objectiveService, invitationService }),
+        machine: getMachine({ objectiveService, userService, invitationService }),
         onAnnouncement: (announcement) => this.deps.eventPublisher.publish(this.toEvent(announcement)),
       },
       workflowStates,

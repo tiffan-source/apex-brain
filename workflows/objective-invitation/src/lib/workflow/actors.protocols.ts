@@ -1,9 +1,7 @@
-import type { Result } from '@org/chore';
-
 /**
  * Ce que la machine demande au reste de l'application. Le workflow déclare ici ses besoins, avec ses propres
  * types : ni lui ni sa machine ne connaissent un dépôt ou un cas d'usage. Les services qui implémentent ces
- * protocoles (`objective/`, `invitation/`) passent par les queries et les commandes des domaines.
+ * protocoles (`objective/`, `user/`, `invitation/`) passent par les queries et les commandes des domaines.
  */
 
 // #region objective actor protocols
@@ -11,6 +9,15 @@ import type { Result } from '@org/chore';
 export abstract class IObjectiveActor {
   /** Est-ce toujours un objectif principal de cette personne ? */
   abstract isMainObjective(objectiveId: string, ownerId: string): Promise<boolean>;
+}
+
+// #endregion
+
+// #region user actor protocols
+
+export abstract class IUserActor {
+  /** L'id de la personne qui a un compte à cette adresse ; `null` si aucune. */
+  abstract findUserIdByEmail(email: string): Promise<string | null>;
 }
 
 // #endregion
@@ -26,14 +33,16 @@ export type InviteToObjectiveInput = {
   objectiveId: string;
   /** L'adresse invitée. */
   recipient: string;
-  /** L'adresse de la personne qui invite. */
-  inviter: string;
   right: ProposedRight;
 };
 
+export type InviteToObjectiveResult = {
+  /** Cette adresse avait déjà une invitation sur cet objectif : aucune autre n'a été faite. */
+  alreadyInvited: boolean;
+};
+
 export abstract class IInvitationActor {
-  /** Inviter sur un objectif. Un refus du métier est un échec, avec son code. */
-  abstract invite(input: InviteToObjectiveInput): Promise<Result<{ id: string }>>;
+  abstract invite(input: InviteToObjectiveInput): Promise<InviteToObjectiveResult>;
 }
 
 // #endregion

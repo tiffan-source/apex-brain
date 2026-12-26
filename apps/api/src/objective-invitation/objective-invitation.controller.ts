@@ -41,7 +41,6 @@ export class ObjectiveInvitationController {
     return unwrap(
       await this.workflow.request({
         userId: user.id,
-        inviter: user.email,
         objectiveId,
         recipient: body.email,
         right: body.right,

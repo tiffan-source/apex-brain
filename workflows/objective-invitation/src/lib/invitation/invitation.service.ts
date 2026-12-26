@@ -1,23 +1,27 @@
-import type { Result } from '@org/chore';
-import { InviteUsecase } from '@org/invitation';
-import { IInvitationActor, InviteToObjectiveInput } from '../workflow/actors.protocols';
+import { AddInvitationCommand, Invitation } from '@org/invitation';
+import {
+  IInvitationActor,
+  InviteToObjectiveInput,
+  InviteToObjectiveResult,
+} from '../workflow/actors.protocols';
 
 /**
- * L'acteur invitation du workflow, branché sur la commande « inviter » de `@org/invitation`. C'est ici qu'un
- * objectif devient une ressource, la seule chose que ce domaine connaisse.
+ * L'acteur invitation du workflow, branché sur `@org/invitation`. C'est ici qu'un objectif devient une
+ * ressource, la seule chose que ce domaine connaisse.
  */
 export class InvitationService implements IInvitationActor {
-  constructor(private readonly inviteCommand: InviteUsecase) {}
+  constructor(private readonly addInvitation: AddInvitationCommand) {}
 
-  invite({
-    invitationId,
-    objectiveId,
-    ...invitation
-  }: InviteToObjectiveInput): Promise<Result<{ id: string }>> {
-    return this.inviteCommand.execute({
-      id: invitationId,
-      resource: { type: 'objective', id: objectiveId },
-      ...invitation,
-    });
+  async invite(input: InviteToObjectiveInput): Promise<InviteToObjectiveResult> {
+    const { added } = await this.addInvitation.execute(
+      new Invitation(
+        input.invitationId,
+        input.recipient,
+        { type: 'objective', id: input.objectiveId },
+        input.right,
+      ),
+    );
+
+    return { alreadyInvited: !added };
   }
 }

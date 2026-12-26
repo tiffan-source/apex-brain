@@ -1,10 +1,15 @@
-import { Result, ResultError, UNKNOWN_ERROR } from '@org/chore';
+import { CoreError, ResultError, UNKNOWN_ERROR } from '@org/chore';
 import { assign, emit, fromPromise, setup } from 'xstate';
-import { IInvitationActor, InviteToObjectiveInput, IObjectiveActor } from './actors.protocols';
+import { AlreadyInvitedError } from '../errors/already-invited.error';
+import { CannotInviteYourselfError } from '../errors/cannot-invite-yourself.error';
+import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
+import { IInvitationActor, InviteToObjectiveInput, IObjectiveActor, IUserActor } from './actors.protocols';
 
 export type MachineDependencies = {
   /** L'objectif existe-t-il toujours ? */
   objectiveService: IObjectiveActor;
+  /** À qui est l'adresse invitée ? */
+  userService: IUserActor;
   /** Faire l'invitation. */
   invitationService: IInvitationActor;
 };
@@ -18,30 +23,16 @@ export type InvitationContext = InvitationRequest & { error: Pick<ResultError, '
 export type InvitationAnnouncement =
   { type: 'succeeded'; invitationId: string } | { type: 'failed'; code: string; message: string };
 
-/** Un refus du métier, qui passe par `onError` comme une panne en gardant son code. */
-class RefusedError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-function orThrow(result: Result<unknown>): void {
-  if (!result.success) throw new RefusedError(result.error.code, result.error.message);
-}
-
 const toError = (error: unknown): InvitationContext['error'] => ({
-  code: error instanceof RefusedError ? error.code : UNKNOWN_ERROR,
+  code: error instanceof CoreError ? error.code : UNKNOWN_ERROR,
   message: error instanceof Error ? error.message : String(error),
 });
 
 /**
  * Inviter sur un objectif : une instance par demande, qui va d'un trait jusqu'à son issue.
  *
- *     attente ─► vérifier l'objectif ─► inviter ─► invitée
- *                       └──────────────────┴─────► échec
+ *     attente ─► vérifier l'objectif ─► vérifier le destinataire ─► inviter ─► invitée
+ *                       └─────────────────────────┴────────────────────┴─────► échec
  */
 export const getMachine = (deps: MachineDependencies) =>
   setup({
@@ -55,12 +46,19 @@ export const getMachine = (deps: MachineDependencies) =>
         // OpenFGA a déjà dit que la personne peut inviter ; mais supprimer un objectif n'y efface pas encore
         // sa relation. Un objectif supprimé ne se partage plus.
         if (!(await deps.objectiveService.isMainObjective(objectiveId, userId))) {
-          throw new RefusedError('OBJECTIVE_NOT_FOUND', `Objective with ID ${objectiveId} not found`);
+          throw new ObjectiveNotFoundError(objectiveId);
         }
       }),
-      invite: fromPromise<void, InviteToObjectiveInput>(async ({ input }) =>
-        orThrow(await deps.invitationService.invite(input)),
-      ),
+      checkRecipient: fromPromise<void, InvitationRequest>(async ({ input: { recipient, userId } }) => {
+        // Une adresse sans compte s'invite aussi : son titulaire pourra s'inscrire.
+        if ((await deps.userService.findUserIdByEmail(recipient)) === userId) {
+          throw new CannotInviteYourselfError();
+        }
+      }),
+      invite: fromPromise<void, InviteToObjectiveInput>(async ({ input }) => {
+        const { alreadyInvited } = await deps.invitationService.invite(input);
+        if (alreadyInvited) throw new AlreadyInvitedError(input.objectiveId);
+      }),
     },
     actions: {
       announceSuccess: emit(({ context }) => ({
@@ -78,7 +76,6 @@ export const getMachine = (deps: MachineDependencies) =>
     initial: 'waitingForRequest',
     context: {
       userId: '',
-      inviter: '',
       objectiveId: '',
       invitationId: '',
       recipient: '',
@@ -98,6 +95,14 @@ export const getMachine = (deps: MachineDependencies) =>
         invoke: {
           src: 'checkObjective',
           input: ({ context }) => context,
+          onDone: 'checkingRecipient',
+          onError: { target: 'failed', actions: assign({ error: ({ event }) => toError(event.error) }) },
+        },
+      },
+      checkingRecipient: {
+        invoke: {
+          src: 'checkRecipient',
+          input: ({ context }) => context,
           onDone: 'inviting',
           onError: { target: 'failed', actions: assign({ error: ({ event }) => toError(event.error) }) },
         },
@@ -105,11 +110,10 @@ export const getMachine = (deps: MachineDependencies) =>
       inviting: {
         invoke: {
           src: 'invite',
-          input: ({ context: { invitationId, objectiveId, recipient, inviter, right } }) => ({
+          input: ({ context: { invitationId, objectiveId, recipient, right } }) => ({
             invitationId,
             objectiveId,
             recipient,
-            inviter,
             right,
           }),
           onDone: 'invited',

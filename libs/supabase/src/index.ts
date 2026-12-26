@@ -12,7 +12,11 @@ export * from './lib/objectives/bff/get-objective-tree.query';
 
 // invitations
 
-export * from './lib/invitation/invitation.repository';
+export * from './lib/invitation/commands/add-invitation.command';
+
+// user
+
+export * from './lib/user/queries/get-user-by-email.query';
 
 // auth
 

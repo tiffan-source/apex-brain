@@ -19,20 +19,25 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
 | Collaborations | dans OpenFGA, sans domaine ni table |
 | Historique des invitations | aucun |
 | Statut d'une invitation | implicite : elle existe, donc elle attend |
-| Interdiction de s'inviter soi-même | dans le domaine invitation |
+| Interdiction de s'inviter soi-même | une étape du workflow |
 | Unicité | un destinataire et une ressource |
 | Exécution du workflow | asynchrone |
 | Résultat | un événement |
 
 - **Le domaine** (`libs/invitation`) invite une adresse e-mail sur une ressource, avec un droit. Il ne
-  sait pas ce qu'est un objectif, ni qui a invité : l'adresse de cette personne ne lui sert qu'à refuser
-  qu'elle s'invite, et n'est pas gardée.
+  sait pas ce qu'est un objectif, ni qui a invité.
 - **L'unicité est une contrainte de la table**, pas une lecture avant l'écriture : deux demandes
-  simultanées ne font qu'une invitation.
-- **Le workflow** (`workflows/objective-invitation`) relie les deux domaines : l'objectif existe-t-il
-  toujours, puis inviter. Partager une autre ressource demandera un autre workflow, pas un autre domaine. Il ne connaît que deux protocoles d'acteurs, `IObjectiveActor` et
-  `IInvitationActor` ; leurs services passent par une query (`IsMainObjectiveQuery`) et par la commande
-  « inviter » (`InviteUsecase`), comme `ChatService` pour l'assistant.
+  simultanées ne font qu'une invitation. La commande le dit (`added`), le workflow en fait un refus.
+- **Le workflow** (`workflows/objective-invitation`) porte les règles qui traversent les domaines, une étape
+  chacune : l'objectif existe toujours ; l'adresse invitée n'est pas celle du compte qui invite ; puis
+  inviter. Il définit leurs erreurs. Partager une autre ressource demandera un autre workflow, pas un autre
+  domaine.
+- **Il ne connaît que des protocoles d'acteurs**, dont les services passent par des queries et des commandes,
+  jamais par un cas d'usage ni un dépôt : `IsMainObjectiveQuery`, `GetUserByEmailQuery`,
+  `AddInvitationCommand`.
+- **Retrouver une personne par son adresse** est une query du domaine `user`. Elle ne rend qu'un id : le
+  workflow ne voit toujours pas les rôles ([ADR 0008](./0008-roles.md)). Le lint lui ouvre `user`, et lui
+  ferme encore `auth` et `akari-access`. Une adresse sans compte peut être invitée.
 - **Le droit d'inviter** est une permission du modèle, `can_invite`, vérifiée à l'entrée de l'API. Le
   propriétaire seul l'a. Les étapes n'ont pas de propriétaire à elles : on n'y invite pas.
 - **La route répond `202 { requestId }`** dès que la demande est prise. Elle ne refuse que ce qui se sait
@@ -47,9 +52,9 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
   ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md)). Un échec est journalisé.
 - **Pas de clé étrangère vers l'objectif**, puisque la ressource est générique : le supprimer laisse ses
   invitations. Il faudra les effacer, comme sa relation dans OpenFGA.
-- **L'état final d'une demande reste dans le stockage des workflows** (Firestore), avec les deux adresses.
+- **L'état final d'une demande reste dans le stockage des workflows** (Firestore), avec l'adresse invitée.
   C'est une trace technique, que rien ne lit ; « aucun historique » vaut pour les invitations.
 - **Une demande interrompue par un arrêt du serveur est perdue** : personne ne redemande sa clé, et aucun
   événement ne le dit.
-- **À déployer** : écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
+- **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.

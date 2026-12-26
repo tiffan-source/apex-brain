@@ -90,15 +90,22 @@ export default [
             },
             {
               // Un workflow compose des domaines, sans jamais toucher à leur infrastructure ; le runtime
-              // l'héberge.
+              // l'héberge. De l'identité, il ne voit que la personne (`user`), pour la retrouver : ni la
+              // connexion, ni les droits Akari.
               sourceTag: 'type:workflow',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:runtime', 'type:kernel'],
+              onlyDependOnLibsWithTags: ['type:domain', 'identity:user', 'type:runtime', 'type:kernel'],
               bannedExternalImports: infrastructureImports,
             },
             {
               // L'infrastructure implémente les ports du domaine, de l'identité, des workflows et du runtime.
               sourceTag: 'type:infra',
-              onlyDependOnLibsWithTags: ['type:domain', 'type:identity', 'type:workflow', 'type:runtime', 'type:kernel'],
+              onlyDependOnLibsWithTags: [
+                'type:domain',
+                'type:identity',
+                'type:workflow',
+                'type:runtime',
+                'type:kernel',
+              ],
             },
             {
               // L'application est la racine de composition : elle seule assemble tout.

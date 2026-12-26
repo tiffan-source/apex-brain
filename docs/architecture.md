@@ -47,7 +47,7 @@ l'application NestJS `apps/api`.
 | `type:domain` | `objective`, `invitation`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
 | `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus`, `authorization` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
-| `type:workflow` | `ai-assistant`, `objective-invitation` | `type:domain`, `type:runtime`, `type:kernel` | l'identité, l'infrastructure, NestJS |
+| `type:workflow` | `ai-assistant`, `objective-invitation` | `type:domain`, `user`, `type:runtime`, `type:kernel` | le reste de l'identité, l'infrastructure, NestJS |
 | `type:infra` | `supabase`, `gemini`, `firebase`, `openfga` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
@@ -119,7 +119,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
   dans `events/assistant-events.ts`).
 - **Invitation** ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md)) :
   `libs/invitation` est générique (un type et un id de ressource) et ne connaît pas les objectifs ;
-  `workflows/objective-invitation` relie les deux. La route prend la demande (`202`), l'issue est un
+  `workflows/objective-invitation` relie objectif, personne et invitation, et porte les règles qui les
+  traversent (ne pas s'inviter soi-même). La route prend la demande (`202`), l'issue est un
   événement. Une instance par demande, qui atteint un état final.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
@@ -192,7 +193,9 @@ fonctionner se lit dans cette classe ; l'API ne fait que la construire.
    - **Ni la machine ni le workflow ne dépendent d'un cas d'usage ou d'un dépôt.** Leurs protocoles
      disent ce dont ils ont besoin, avec leurs propres types (`IChatActor`, `IObjectiveActor`…).
    - Des services de la même lib les implémentent (`ChatService`, `ObjectiveService`…), sur les queries
-     et les commandes des domaines. L'API construit ces services et les donne au workflow.
+     (`*.query.ts`) et les commandes (`*.command.ts`) des domaines, jamais sur un cas d'usage.
+     Une règle qui traverse des domaines est une étape de la machine, et son erreur vit dans la lib du
+     workflow (`errors/`). L'API construit ces services et les donne au workflow.
 2. **Workflow** : une classe `…Workflow extends ApplicationWorkflow<SaMachine>`.
    - Ses dépendances tiennent dans un type (`…WorkflowDependencies`) : les ports de sa machine, où
      garder l'état (`WorkflowStateStore`), où publier (`EventPublisher`), les options de son
