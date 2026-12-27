@@ -4,3 +4,6 @@ export * from './lib/objective/objective.service';
 export * from './lib/user/user.service';
 export * from './lib/invitation/invitation.service';
 export * from './lib/workflow/invite-to-objective.workflow';
+export * from './lib/events/objective-invitation-acceptance-events';
+export * from './lib/collaboration/collaboration.service';
+export * from './lib/workflow/accept-objective-invitation.workflow';

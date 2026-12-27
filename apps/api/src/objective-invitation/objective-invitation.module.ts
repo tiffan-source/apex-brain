@@ -1,11 +1,17 @@
 import type { OnApplicationShutdown } from '@nestjs/common';
 import { Inject, Module } from '@nestjs/common';
+import { Authorization } from '@org/authorization';
 import { IdGenerator } from '@org/chore';
 import { EventPublisher } from '@org/event-bus';
-import { AddInvitationCommand } from '@org/invitation';
+import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
 import { IsMainObjectiveQuery } from '@org/objective';
-import type { InviteToObjectiveWorkflowDependencies } from '@org/objective-invitation';
+import type {
+  AcceptObjectiveInvitationWorkflowDependencies,
+  InviteToObjectiveWorkflowDependencies,
+} from '@org/objective-invitation';
 import {
+  AcceptObjectiveInvitationWorkflow,
+  CollaborationService,
   InvitationService,
   InviteToObjectiveWorkflow,
   ObjectiveService,
@@ -14,12 +20,13 @@ import {
 import { GetUserByEmailQuery } from '@org/user';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 import { nestWorkflowLogger } from '../workflows/nest-workflow-logger';
+import { InvitationController } from './invitation.controller';
 import { ObjectiveInvitationController } from './objective-invitation.controller';
 import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-handlers';
 
-/** Inviter sur un objectif (docs/adr/0016) : le workflow, construit avec ses dépendances. */
+/** Inviter sur un objectif, et accepter (docs/adr/0016) : les deux workflows, construits avec leurs dépendances. */
 @Module({
-  controllers: [ObjectiveInvitationController],
+  controllers: [ObjectiveInvitationController, InvitationController],
   providers: [
     ObjectiveInvitationEventHandlers,
     {
@@ -34,8 +41,17 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
     },
     {
       provide: InvitationService,
-      useFactory: (addInvitation: AddInvitationCommand) => new InvitationService(addInvitation),
-      inject: [AddInvitationCommand],
+      useFactory: (
+        addInvitation: AddInvitationCommand,
+        getInvitation: GetInvitationQuery,
+        removeInvitation: RemoveInvitationCommand,
+      ) => new InvitationService(addInvitation, getInvitation, removeInvitation),
+      inject: [AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand],
+    },
+    {
+      provide: CollaborationService,
+      useFactory: (authorization: Authorization) => new CollaborationService(authorization),
+      inject: [Authorization],
     },
     {
       provide: InviteToObjectiveWorkflow,
@@ -65,13 +81,47 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
         EventPublisher,
       ],
     },
+    {
+      provide: AcceptObjectiveInvitationWorkflow,
+      useFactory: (
+        invitationService: InvitationService,
+        userService: UserService,
+        objectiveService: ObjectiveService,
+        collaborationService: CollaborationService,
+        idGenerator: IdGenerator,
+        workflowStates: AcceptObjectiveInvitationWorkflowDependencies['workflowStates'],
+        eventPublisher: EventPublisher,
+      ) =>
+        new AcceptObjectiveInvitationWorkflow({
+          invitationService,
+          userService,
+          objectiveService,
+          collaborationService,
+          idGenerator,
+          workflowStates,
+          eventPublisher,
+          runtimeOptions: { logger: nestWorkflowLogger('ObjectiveInvitationAcceptance') },
+        }),
+      inject: [
+        InvitationService,
+        UserService,
+        ObjectiveService,
+        CollaborationService,
+        IdGenerator,
+        WorkflowStateStore,
+        EventPublisher,
+      ],
+    },
   ],
 })
 export class ObjectiveInvitationModule implements OnApplicationShutdown {
-  constructor(@Inject(InviteToObjectiveWorkflow) private readonly workflow: InviteToObjectiveWorkflow) {}
+  constructor(
+    @Inject(InviteToObjectiveWorkflow) private readonly invite: InviteToObjectiveWorkflow,
+    @Inject(AcceptObjectiveInvitationWorkflow) private readonly accept: AcceptObjectiveInvitationWorkflow,
+  ) {}
 
   /** Pas d'éviction à programmer, à la différence de l'assistant : une demande finie quitte seule la mémoire. */
-  onApplicationShutdown(): Promise<void> {
-    return this.workflow.shutdown();
+  async onApplicationShutdown(): Promise<void> {
+    await Promise.all([this.invite.shutdown(), this.accept.shutdown()]);
   }
 }

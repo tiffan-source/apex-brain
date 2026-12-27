@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { Invitation } from '@org/invitation';
 import { SupabaseAddInvitationCommand } from '../lib/invitation/commands/add-invitation.command';
+import { SupabaseRemoveInvitationCommand } from '../lib/invitation/commands/remove-invitation.command';
+import { SupabaseGetInvitationQuery } from '../lib/invitation/queries/get-invitation.query';
 import {
   createIntegrationAccess,
   integrationConfig,
@@ -52,6 +54,24 @@ describe.skipIf(!integrationEnabled)('Supabase — invitations (intégration)', 
     await expect(
       add(new Invitation(id, 'bilal@apex.test', { type: 'objective', id: testId('o') }, 'read')),
     ).rejects.toThrow('Erreur insertion invitation');
+  });
+
+  it("retrouve une invitation par son id, et n'efface qu'elle", async () => {
+    const [id, other, resourceId] = [testId('i'), testId('i'), testId('o')];
+    const invitation = new Invitation(id, 'bilal@apex.test', { type: 'objective', id: resourceId }, 'read');
+    const get = (invitationId: string) => new SupabaseGetInvitationQuery(access()).execute({ invitationId });
+    const remove = () => new SupabaseRemoveInvitationCommand(access()).execute({ invitationId: id });
+    await add(invitation);
+    await add(new Invitation(other, 'carole@apex.test', { type: 'objective', id: resourceId }, 'read'));
+
+    await expect(get(id)).resolves.toEqual(invitation);
+
+    await remove();
+    await expect(get(id)).resolves.toBeNull();
+    await expect(invitationsOn(resourceId)).resolves.toMatchObject([{ id: other }]);
+
+    // L'effacer de nouveau ne change rien.
+    await expect(remove()).resolves.toBeUndefined();
   });
 
   it("est fermée à la clé publique : seule l'API y accède", async () => {

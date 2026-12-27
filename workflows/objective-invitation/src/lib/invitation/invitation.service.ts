@@ -1,27 +1,52 @@
-import { AddInvitationCommand, Invitation } from '@org/invitation';
+import {
+  AddInvitationCommand,
+  GetInvitationQuery,
+  Invitation,
+  RemoveInvitationCommand,
+} from '@org/invitation';
 import {
   IInvitationActor,
   InviteToObjectiveInput,
   InviteToObjectiveResult,
+  PendingInvitation,
 } from '../workflow/actors.protocols';
 
+/** Le type de ressource d'un objectif, pour le domaine invitation. */
+const OBJECTIVE = 'objective';
+
 /**
- * L'acteur invitation du workflow, branché sur `@org/invitation`. C'est ici qu'un objectif devient une
+ * L'acteur invitation des workflows, branché sur `@org/invitation`. C'est ici qu'un objectif devient une
  * ressource, la seule chose que ce domaine connaisse.
  */
 export class InvitationService implements IInvitationActor {
-  constructor(private readonly addInvitation: AddInvitationCommand) {}
+  constructor(
+    private readonly addInvitation: AddInvitationCommand,
+    private readonly getInvitation: GetInvitationQuery,
+    private readonly removeInvitationCommand: RemoveInvitationCommand,
+  ) {}
 
   async invite(input: InviteToObjectiveInput): Promise<InviteToObjectiveResult> {
     const { added } = await this.addInvitation.execute(
       new Invitation(
         input.invitationId,
         input.recipient,
-        { type: 'objective', id: input.objectiveId },
+        { type: OBJECTIVE, id: input.objectiveId },
         input.right,
       ),
     );
 
     return { alreadyInvited: !added };
+  }
+
+  async findInvitation(invitationId: string): Promise<PendingInvitation | null> {
+    const invitation = await this.getInvitation.execute({ invitationId });
+    if (invitation?.resource.type !== OBJECTIVE) return null;
+
+    const { recipient, resource, right } = invitation;
+    return { objectiveId: resource.id, recipient, right };
+  }
+
+  removeInvitation(invitationId: string): Promise<void> {
+    return this.removeInvitationCommand.execute({ invitationId });
   }
 }

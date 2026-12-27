@@ -1,4 +1,6 @@
 import type {
+  ObjectiveInvitationAcceptanceFailedEvent,
+  ObjectiveInvitationAcceptanceSucceededEvent,
   ObjectiveInvitationFailedEvent,
   ObjectiveInvitationSucceededEvent,
 } from '@org/objective-invitation';
@@ -67,6 +69,67 @@ describe.skipIf(!openFgaTestUrl)('Inviter sur un objectif, contre OpenFGA (inté
     // Une étape ne se partage pas seule.
     const stage = (await post(`/v2/objectives/${id}/sub-objectives`, alice, { title: 'Préparer' })).body;
     expect((await invite(alice, 'carole@apex.test', stage.id)).status).toBe(404);
+  });
+
+  it("Bilal accepte l'invitation d'Alice : il voit les participants, dont lui, mais n'invite pas", async () => {
+    const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
+    const accepted = recordEvents<ObjectiveInvitationAcceptanceSucceededEvent>(
+      t.app,
+      'objective-invitation-acceptance.succeeded',
+    );
+    const refused = recordEvents<ObjectiveInvitationAcceptanceFailedEvent>(
+      t.app,
+      'objective-invitation-acceptance.failed',
+    );
+    const alice = t.signIn('alice@apex.test', ['premium']);
+    const bilal = t.signIn('bilal@apex.test', ['premium']);
+    const carole = t.signIn('carole@apex.test');
+    const post = (path: string, who: { authorization: string }, body: object = {}) =>
+      t.http().post(path).set('Authorization', who.authorization).send(body);
+    const participants = (who: { authorization: string }) =>
+      t.http().get(`/v2/bff/objectives/${id}/participants`).set('Authorization', who.authorization);
+
+    const { id } = (await post('/v2/objectives', alice, { title: 'Courir un marathon' })).body;
+    await post(`/v2/objectives/${id}/invitations`, alice, { email: 'bilal@apex.test', right: 'read' });
+    await vi.waitFor(() => expect(invited).toHaveLength(1));
+    const { invitationId } = invited[0].payload;
+
+    // Carole connaît l'id de l'invitation, mais elle ne lui est pas adressée.
+    await post(`/v2/invitations/${invitationId}/accept`, carole);
+    await vi.waitFor(() => expect(refused).toHaveLength(1));
+    expect(refused[0].payload.code).toBe('INVITATION_NOT_FOUND');
+    expect((await participants(carole)).status).toBe(404);
+
+    // Bilal accepte.
+    expect((await post(`/v2/invitations/${invitationId}/accept`, bilal)).status).toBe(202);
+    await vi.waitFor(() => expect(accepted).toHaveLength(1));
+    expect(accepted[0].payload).toMatchObject({ userId: bilal.id, objectiveId: id });
+
+    // Alice et lui voient les mêmes participants.
+    for (const who of [alice, bilal]) {
+      const response = await participants(who);
+      expect(response.status).toBe(200);
+      expect(response.body.participants).toHaveLength(2);
+      expect(response.body.participants).toEqual(
+        expect.arrayContaining([
+          { id: alice.id, isOwner: true },
+          { id: bilal.id, isOwner: false },
+        ]),
+      );
+    }
+
+    // Collaborer en lecture ne permet pas d'inviter, même avec un compte premium.
+    const invite = await post(`/v2/objectives/${id}/invitations`, bilal, {
+      email: 'carole@apex.test',
+      right: 'read',
+    });
+    expect(invite.status).toBe(404);
+
+    // L'invitation n'existe plus : elle ne s'accepte pas deux fois.
+    expect(t.invitations.invitations).toEqual([]);
+    await post(`/v2/invitations/${invitationId}/accept`, bilal);
+    await vi.waitFor(() => expect(refused).toHaveLength(2));
+    expect(refused[1].payload.code).toBe('INVITATION_NOT_FOUND');
   });
 
   it("Alice ne peut plus inviter sur un objectif qu'elle a supprimé, même si OpenFGA l'en dit encore propriétaire", async () => {

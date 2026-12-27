@@ -1,9 +1,10 @@
-import { CoreError, ResultError, UNKNOWN_ERROR } from '@org/chore';
+import { UNKNOWN_ERROR } from '@org/chore';
 import { assign, emit, fromPromise, setup } from 'xstate';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
 import { CannotInviteYourselfError } from '../errors/cannot-invite-yourself.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { IInvitationActor, InviteToObjectiveInput, IObjectiveActor, IUserActor } from './actors.protocols';
+import { Failure, toFailure } from './failure';
 
 export type MachineDependencies = {
   /** L'objectif existe-t-il toujours ? */
@@ -17,16 +18,11 @@ export type MachineDependencies = {
 /** Une demande d'invitation, telle que la machine la reçoit. */
 export type InvitationRequest = InviteToObjectiveInput & { userId: string };
 
-export type InvitationContext = InvitationRequest & { error: Pick<ResultError, 'code' | 'message'> | null };
+export type InvitationContext = InvitationRequest & { error: Failure | null };
 
 /** Les faits que la machine annonce ; le workflow en fait ses événements. */
 export type InvitationAnnouncement =
   { type: 'succeeded'; invitationId: string } | { type: 'failed'; code: string; message: string };
-
-const toError = (error: unknown): InvitationContext['error'] => ({
-  code: error instanceof CoreError ? error.code : UNKNOWN_ERROR,
-  message: error instanceof Error ? error.message : String(error),
-});
 
 /**
  * Inviter sur un objectif : une instance par demande, qui va d'un trait jusqu'à son issue.
@@ -96,7 +92,7 @@ export const getMachine = (deps: MachineDependencies) =>
           src: 'checkObjective',
           input: ({ context }) => context,
           onDone: 'checkingRecipient',
-          onError: { target: 'failed', actions: assign({ error: ({ event }) => toError(event.error) }) },
+          onError: { target: 'failed', actions: assign({ error: ({ event }) => toFailure(event.error) }) },
         },
       },
       checkingRecipient: {
@@ -104,7 +100,7 @@ export const getMachine = (deps: MachineDependencies) =>
           src: 'checkRecipient',
           input: ({ context }) => context,
           onDone: 'inviting',
-          onError: { target: 'failed', actions: assign({ error: ({ event }) => toError(event.error) }) },
+          onError: { target: 'failed', actions: assign({ error: ({ event }) => toFailure(event.error) }) },
         },
       },
       inviting: {
@@ -117,7 +113,7 @@ export const getMachine = (deps: MachineDependencies) =>
             right,
           }),
           onDone: 'invited',
-          onError: { target: 'failed', actions: assign({ error: ({ event }) => toError(event.error) }) },
+          onError: { target: 'failed', actions: assign({ error: ({ event }) => toFailure(event.error) }) },
         },
       },
       invited: { type: 'final', entry: 'announceSuccess' },

@@ -1,6 +1,10 @@
 import { SequentialIdGenerator } from '@org/chore/testing';
 import type { BusEvent } from '@org/event-bus';
-import { InMemoryAddInvitationCommand } from '@org/invitation/testing';
+import {
+  InMemoryAddInvitationCommand,
+  InMemoryGetInvitationQuery,
+  InMemoryRemoveInvitationCommand,
+} from '@org/invitation/testing';
 import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objective/testing';
 import { InMemoryGetUserByEmailQuery } from '@org/user/testing';
 import { InMemoryWorkflowStateStore } from '@org/workflow-runtime';
@@ -24,7 +28,11 @@ describe('InviteToObjectiveWorkflow', () => {
     const workflow = new InviteToObjectiveWorkflow({
       objectiveService,
       userService: new UserService(new InMemoryGetUserByEmailQuery(() => accounts)),
-      invitationService: new InvitationService(addInvitation),
+      invitationService: new InvitationService(
+        addInvitation,
+        new InMemoryGetInvitationQuery(addInvitation.invitations),
+        new InMemoryRemoveInvitationCommand(addInvitation.invitations),
+      ),
       idGenerator: new SequentialIdGenerator('id'),
       workflowStates,
       eventPublisher: { publish: async (event) => void events.push(event) },

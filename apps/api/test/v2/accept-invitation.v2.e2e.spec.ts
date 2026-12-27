@@ -1,0 +1,76 @@
+import { Invitation } from '@org/invitation';
+import type {
+  ObjectiveInvitationAcceptanceFailedEvent,
+  ObjectiveInvitationAcceptanceSucceededEvent,
+} from '@org/objective-invitation';
+import { seedObjective } from '@org/objective/testing';
+import { invitationRequestResponseSchema } from '../../src/objective-invitation/objective-invitation.schemas';
+import { recordEvents } from '../support/published-events';
+import type { TestApp } from '../support/test-app';
+import { createTestApp } from '../support/test-app';
+
+/**
+ * La route, sur l'autorisation en mémoire. Ce qu'un collaborateur peut faire ensuite se teste contre un vrai
+ * OpenFGA dans `test/integration/objective-invitation…`.
+ */
+describe('v2 — accepter une invitation (e2e)', () => {
+  let t: TestApp;
+
+  beforeEach(async () => {
+    t = await createTestApp();
+    seedObjective(t.objectives.db, { id: 'o1', ownerId: 'alice' });
+    await t.invitations.execute(
+      new Invitation('i1', 'bilal@apex.test', { type: 'objective', id: 'o1' }, 'read'),
+    );
+  });
+
+  afterEach(() => t.close());
+
+  const accept = (who: { authorization: string }, id = 'i1') =>
+    t.http().post(`/v2/invitations/${id}/accept`).set('Authorization', who.authorization);
+
+  it("prend la demande d'un compte standard, puis annonce la collaboration (acceptInvitation)", async () => {
+    const succeeded = recordEvents<ObjectiveInvitationAcceptanceSucceededEvent>(
+      t.app,
+      'objective-invitation-acceptance.succeeded',
+    );
+    const bilal = t.signIn('bilal@apex.test');
+
+    const response = await accept(bilal);
+
+    expect(response.status).toBe(202);
+    const { requestId } = invitationRequestResponseSchema.strict().parse(response.body);
+    await vi.waitFor(() => expect(succeeded).toHaveLength(1));
+    expect(succeeded[0].payload).toEqual({
+      requestId,
+      userId: bilal.id,
+      invitationId: 'i1',
+      objectiveId: 'o1',
+    });
+    expect(t.invitations.invitations).toEqual([]);
+  });
+
+  it("répond aussi 202 à qui n'est pas l'invité : seul l'événement dit le refus", async () => {
+    const failed = recordEvents<ObjectiveInvitationAcceptanceFailedEvent>(
+      t.app,
+      'objective-invitation-acceptance.failed',
+    );
+
+    const response = await accept(t.signIn('carole@apex.test'));
+
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(failed).toHaveLength(1));
+    expect(failed[0].payload).toMatchObject({
+      requestId: response.body.requestId,
+      code: 'INVITATION_NOT_FOUND',
+    });
+    expect(t.invitations.invitations).toHaveLength(1);
+  });
+
+  it('demande une connexion (401 UNAUTHENTICATED)', async () => {
+    const response = await t.http().post('/v2/invitations/i1/accept');
+
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe('UNAUTHENTICATED');
+  });
+});

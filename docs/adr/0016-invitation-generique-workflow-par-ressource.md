@@ -49,6 +49,25 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
 - **Une instance de workflow par demande, qui finit.** Le runtime garde son état final et libère sa mémoire
   ([ADR 0010](./0010-runtime-des-workflows-et-bus-d-evenements.md)).
 
+### Accepter (28 décembre 2026)
+
+Accepter est un second workflow de la même lib, `AcceptObjectiveInvitationWorkflow`, sous les mêmes règles :
+`202 { requestId }`, une instance par demande, l'issue par un événement
+(`objective-invitation-acceptance.succeeded` ou `.failed`).
+
+- **Ses étapes** : trouver l'invitation ; vérifier que son adresse est celle du compte qui accepte ; vérifier
+  que l'objectif existe toujours ; enregistrer la collaboration ; effacer l'invitation.
+- **Le destinataire se vérifie dans le workflow**, pas par `@RequiresAccess` : OpenFGA ne connaît pas les
+  invitations, qui visent une adresse et non un compte. C'est donc cette étape qui protège
+  `GetInvitationQuery` et `RemoveInvitationCommand`, qui ne prennent aucun id de personne.
+- **Un seul refus, `INVITATION_NOT_FOUND`**, que l'invitation n'existe plus, soit adressée à quelqu'un d'autre
+  ou vise un objectif supprimé.
+- **La collaboration est la relation `reader`** du modèle OpenFGA. Elle rend `participant`, qui ouvre la
+  consultation des participants. Inviter reste au propriétaire.
+- **La collaboration s'enregistre avant que l'invitation s'efface**, faute de transaction commune aux deux
+  bases : une panne entre les deux laisse une invitation qu'on peut accepter de nouveau. L'ordre inverse
+  pourrait la perdre sans rien donner.
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -59,5 +78,9 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
   C'est une trace technique, que rien ne lit ; « aucun historique » vaut pour les invitations.
 - **Une demande interrompue par un arrêt du serveur est perdue** : personne ne redemande sa clé, et aucun
   événement ne le dit.
+- **Annuler devra compter avec une acceptation en cours** : l'invitation est lue, puis effacée après que la
+  collaboration est enregistrée. Annulée entre les deux, elle donne quand même une collaboration.
+- **Un collaborateur peut être invité de nouveau**, puisque son invitation a disparu. Accepter ne change alors
+  rien.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.

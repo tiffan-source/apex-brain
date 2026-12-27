@@ -121,7 +121,9 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `libs/invitation` est générique (un type et un id de ressource) et ne connaît pas les objectifs ;
   `workflows/objective-invitation` relie objectif, personne et invitation, et porte les règles qui les
   traversent (ne pas s'inviter soi-même). La route prend la demande (`202`), l'issue est un
-  événement. Une instance par demande, qui atteint un état final.
+  événement. Une instance par demande, qui atteint un état final. Accepter est un second workflow de la
+  même lib : il vérifie que l'invitation est adressée à la personne, enregistre la collaboration (une
+  relation d'OpenFGA, par `Authorization`), puis efface l'invitation.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,

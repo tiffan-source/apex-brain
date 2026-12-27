@@ -136,6 +136,28 @@ cache sans tout relire :
   `OBJECTIVE_NOT_FOUND` (supprimé entre-temps) ou `UNKNOWN_ERROR` (une panne).
 - L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès.
 
+### Accepter une invitation
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `POST /v2/invitations/{invitationId}/accept` | `acceptInvitation` | — | `202 { requestId }` |
+
+- L'invité devient collaborateur de l'objectif avec le droit proposé, et l'invitation disparaît. Tout compte
+  peut accepter, `standard` compris.
+- **`202` dit que la demande est prise**, comme pour inviter. La route ne refuse que `400` (l'id) et `401`. Une
+  invitation inconnue ou adressée à quelqu'un d'autre reçoit aussi `202`.
+- L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :
+
+  | Événement | Charge |
+  |---|---|
+  | `objective-invitation-acceptance.succeeded` | `{ requestId, userId, invitationId, objectiveId }` |
+  | `objective-invitation-acceptance.failed` | `{ requestId, userId, invitationId, code, message }` |
+
+  `code` : `INVITATION_NOT_FOUND` (elle n'existe pas ou plus, est adressée à quelqu'un d'autre, ou son objectif
+  a été supprimé) ou `UNKNOWN_ERROR` (une panne : on peut accepter de nouveau).
+- **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
+  routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
+
 ### Lectures BFF
 
 Des lectures taillées pour les clients d'Apex (web et mobile), sans logique métier : un port que
@@ -156,10 +178,10 @@ l'infrastructure implémente directement.
   aucun n'en attend un autre. Les listes sont triées par création, puis par id, pour que l'affichage
   ne saute pas d'une lecture à l'autre : ce tri ne porte aucun sens.
 - `getObjectiveParticipants` rend l'id de chaque personne qui participe à l'objectif (le même id que
-  `GET /v2/auth/me`), et `isOwner` dit si elle en est propriétaire. Un objectif n'a pas encore de
-  collaborateurs : le propriétaire y est seul. C'est OpenFGA qui décide de l'accès
+  `GET /v2/auth/me`), et `isOwner` dit si elle en est propriétaire. Les
+  autres sont ses collaborateurs. Tout participant peut la consulter. C'est OpenFGA qui décide de l'accès
   ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) ; une personne qu'il ne connaît pas comme
-  propriétaire reçoit `404 OBJECTIVE_NOT_FOUND`. C'est encore le cas pour les objectifs créés avant qu'il
+  participante reçoit `404 OBJECTIVE_NOT_FOUND`. C'est encore le cas pour les objectifs créés avant qu'il
   soit configuré, et pour une étape, qui n'a pas de participants à elle.
 
 ## Conversation et assistant
