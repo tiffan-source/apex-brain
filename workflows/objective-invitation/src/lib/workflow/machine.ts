@@ -1,9 +1,17 @@
-import { UNKNOWN_ERROR } from '@org/chore';
-import { assign, emit, fromPromise, setup } from 'xstate';
+import { assign, emit, enqueueActions, fromPromise, setup } from 'xstate';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
 import { CannotInviteYourselfError } from '../errors/cannot-invite-yourself.error';
+import { InvitationNotFoundError } from '../errors/invitation-not-found.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
-import { IInvitationActor, InviteToObjectiveInput, IObjectiveActor, IUserActor } from './actors.protocols';
+import {
+  AddCollaboratorInput,
+  ICollaborationActor,
+  IInvitationActor,
+  InviteToObjectiveInput,
+  IObjectiveActor,
+  IUserActor,
+  PendingInvitation,
+} from './actors.protocols';
 import { Failure, toFailure } from './failure';
 
 export type MachineDependencies = {
@@ -11,41 +19,78 @@ export type MachineDependencies = {
   objectiveService: IObjectiveActor;
   /** À qui est l'adresse invitée ? */
   userService: IUserActor;
-  /** Faire l'invitation. */
+  /** Faire l'invitation, la relire, l'effacer. */
   invitationService: IInvitationActor;
+  /** Faire de l'invité un collaborateur. */
+  collaborationService: ICollaborationActor;
 };
 
+/** Qui demande, et sous quel id l'issue sera annoncée. */
+type Requester = { requestId: string; userId: string };
+
 /** Une demande d'invitation, telle que la machine la reçoit. */
-export type InvitationRequest = InviteToObjectiveInput & { userId: string };
+export type InvitationRequest = Requester & InviteToObjectiveInput;
 
-export type InvitationContext = InvitationRequest & { error: Failure | null };
+/** La réponse de l'invité, telle que la machine la reçoit. */
+export type AnswerRequest = Requester & { gesture: 'accept' | 'decline' };
 
-/** Les faits que la machine annonce ; le workflow en fait ses événements. */
-export type InvitationAnnouncement =
-  { type: 'succeeded'; invitationId: string } | { type: 'failed'; code: string; message: string };
+export type InvitationContext = InviteToObjectiveInput & {
+  /** La demande en cours, ou la dernière traitée. */
+  gesture: 'invite' | AnswerRequest['gesture'];
+  requestId: string;
+  userId: string;
+  /** Les réponses reçues pendant une autre étape : elles passent l'une après l'autre. */
+  answers: AnswerRequest[];
+  /** La collaboration est enregistrée, mais l'invitation n'a pas encore pu s'effacer : il est trop tard pour refuser. */
+  collaborating: boolean;
+};
 
 /**
- * Inviter sur un objectif : une instance par demande, qui va d'un trait jusqu'à son issue.
+ * Les faits que la machine annonce ; le workflow en fait ses événements. Chacun porte sa demande : quand il est
+ * remis, le contexte peut déjà parler de la réponse suivante.
+ */
+export type InvitationAnnouncement = Requester & { gesture: InvitationContext['gesture'] } & (
+    { type: 'succeeded' } | ({ type: 'failed' } & Failure)
+  );
+
+const requestOf = ({ gesture, requestId, userId }: InvitationContext) => ({ gesture, requestId, userId });
+
+/**
+ * La vie d'une invitation sur un objectif : une instance par invitation, de la demande à la réponse.
  *
- *     attente ─► vérifier l'objectif ─► vérifier le destinataire ─► inviter ─► invitée
- *                       └─────────────────────────┴────────────────────┴─────► échec
+ *     inviter : vérifier l'objectif ─► vérifier le destinataire ─► enregistrer
+ *                      └──────────────────────┴──────────► rejetée     │
+ *                                                                       ▼
+ *        ┌───────────── refus ou panne ────────────────────► en attente d'une réponse
+ *        │                                                              │
+ *     répondre : trouver l'invitation ─► vérifier le destinataire  ◄────┘
+ *                  accepter ─► vérifier l'objectif ─► ajouter le collaborateur ─► effacer ─► acceptée
+ *                  refuser  ──────────────────────────────────────────────────► effacer ─► refusée
+ *
+ * La table des invitations fait foi, pas cette machine : chaque réponse commence par y relire l'invitation. Une
+ * instance neuve (son état stocké manque, ou ne se relit plus) peut donc recevoir une réponse aussitôt.
+ *
+ * Le collaborateur s'ajoute avant que l'invitation s'efface : une panne entre les deux laisse l'invitation, et
+ * répondre de nouveau termine le geste. L'ordre inverse pourrait la perdre sans rien donner en échange.
  */
 export const getMachine = (deps: MachineDependencies) =>
   setup({
     types: {
       context: {} as InvitationContext,
-      events: {} as { type: 'invitation.request'; request: InvitationRequest },
+      events: {} as
+        | { type: 'invitation.request'; request: InvitationRequest }
+        | { type: 'answer.request'; invitationId: string; answer: AnswerRequest },
       emitted: {} as InvitationAnnouncement,
     },
     actors: {
-      checkObjective: fromPromise<void, InvitationRequest>(async ({ input: { objectiveId } }) => {
+      checkObjective: fromPromise<void, { objectiveId: string }>(async ({ input: { objectiveId } }) => {
         // OpenFGA a déjà dit que la personne peut inviter ; mais supprimer un objectif n'y efface pas encore
         // sa relation. Un objectif supprimé ne se partage plus.
         if (!(await deps.objectiveService.isMainObjective(objectiveId))) {
           throw new ObjectiveNotFoundError(objectiveId);
         }
       }),
-      checkRecipient: fromPromise<void, InvitationRequest>(async ({ input: { recipient, userId } }) => {
+      checkNotOneself: fromPromise<void, InvitationContext>(async ({ input: { recipient, userId } }) => {
         // Une adresse sans compte s'invite aussi : son titulaire pourra s'inscrire.
         if ((await deps.userService.findUserIdByEmail(recipient)) === userId) {
           throw new CannotInviteYourselfError();
@@ -55,69 +100,224 @@ export const getMachine = (deps: MachineDependencies) =>
         const { alreadyInvited } = await deps.invitationService.invite(input);
         if (alreadyInvited) throw new AlreadyInvitedError(input.objectiveId);
       }),
+      findInvitation: fromPromise<PendingInvitation | null, { invitationId: string }>(
+        ({ input: { invitationId } }) => deps.invitationService.findInvitation(invitationId),
+      ),
+      checkInvitee: fromPromise<void, InvitationContext>(
+        async ({ input: { recipient, userId, invitationId } }) => {
+          if ((await deps.userService.findUserIdByEmail(recipient)) !== userId) {
+            throw new InvitationNotFoundError(invitationId);
+          }
+        },
+      ),
+      checkSharedObjective: fromPromise<void, InvitationContext>(
+        async ({ input: { objectiveId, invitationId } }) => {
+          // Supprimer un objectif n'efface pas encore ses invitations.
+          if (!(await deps.objectiveService.isMainObjective(objectiveId))) {
+            throw new InvitationNotFoundError(invitationId);
+          }
+        },
+      ),
+      addCollaborator: fromPromise<void, AddCollaboratorInput>(({ input }) =>
+        deps.collaborationService.addCollaborator(input),
+      ),
+      removeInvitation: fromPromise<void, { invitationId: string }>(({ input: { invitationId } }) =>
+        deps.invitationService.removeInvitation(invitationId),
+      ),
+    },
+    guards: {
+      hasAnswer: ({ context }) => context.answers.length > 0,
+      isDecline: ({ context }) => context.gesture === 'decline',
+      declinesTooLate: ({ context }) => context.gesture === 'decline' && context.collaborating,
     },
     actions: {
-      announceSuccess: emit(({ context }) => ({
-        type: 'succeeded' as const,
-        invitationId: context.invitationId,
-      })),
-      announceFailure: emit(({ context }) => ({
+      takeNextAnswer: assign(({ context: { answers } }) => ({ ...answers[0], answers: answers.slice(1) })),
+      announceSuccess: emit(({ context }) => ({ type: 'succeeded' as const, ...requestOf(context) })),
+      announceFailure: emit(({ context }, failure: Failure) => ({
         type: 'failed' as const,
-        code: context.error?.code ?? UNKNOWN_ERROR,
-        message: context.error?.message ?? '',
+        ...requestOf(context),
+        ...failure,
       })),
+      /** L'invitation n'attend plus : les réponses encore en file reçoivent leur issue avant que l'instance finisse. */
+      refuseRemainingAnswers: enqueueActions(({ context, enqueue }) => {
+        const failure = toFailure(new InvitationNotFoundError(context.invitationId));
+        for (const answer of context.answers) enqueue.emit({ type: 'failed', ...answer, ...failure });
+        enqueue.assign({ answers: [] });
+      }),
     },
   }).createMachine({
     id: 'objective-invitation',
     initial: 'waitingForRequest',
     context: {
+      gesture: 'invite',
+      requestId: '',
       userId: '',
-      objectiveId: '',
       invitationId: '',
+      objectiveId: '',
       recipient: '',
       right: 'read',
-      error: null,
+      answers: [],
+      collaborating: false,
+    },
+    on: {
+      'answer.request': {
+        actions: assign(({ context, event }) => ({
+          invitationId: event.invitationId,
+          answers: [...context.answers, event.answer],
+        })),
+      },
     },
     states: {
       waitingForRequest: {
+        always: { guard: 'hasAnswer', target: 'answering', actions: 'takeNextAnswer' },
         on: {
-          'invitation.request': {
-            target: 'checkingObjective',
-            actions: assign(({ event }) => event.request),
-          },
-        },
-      },
-      checkingObjective: {
-        invoke: {
-          src: 'checkObjective',
-          input: ({ context }) => context,
-          onDone: 'checkingRecipient',
-          onError: { target: 'failed', actions: assign({ error: ({ event }) => toFailure(event.error) }) },
-        },
-      },
-      checkingRecipient: {
-        invoke: {
-          src: 'checkRecipient',
-          input: ({ context }) => context,
-          onDone: 'inviting',
-          onError: { target: 'failed', actions: assign({ error: ({ event }) => toFailure(event.error) }) },
+          'invitation.request': { target: 'inviting', actions: assign(({ event }) => event.request) },
         },
       },
       inviting: {
-        invoke: {
-          src: 'invite',
-          input: ({ context: { invitationId, objectiveId, recipient, right } }) => ({
-            invitationId,
-            objectiveId,
-            recipient,
-            right,
-          }),
-          onDone: 'invited',
-          onError: { target: 'failed', actions: assign({ error: ({ event }) => toFailure(event.error) }) },
+        initial: 'checkingObjective',
+        states: {
+          checkingObjective: {
+            invoke: {
+              src: 'checkObjective',
+              input: ({ context }) => context,
+              onDone: 'checkingRecipient',
+              onError: {
+                target: '#rejected',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          checkingRecipient: {
+            invoke: {
+              src: 'checkNotOneself',
+              input: ({ context }) => context,
+              onDone: 'recording',
+              onError: {
+                target: '#rejected',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          recording: {
+            invoke: {
+              src: 'invite',
+              input: ({ context: { invitationId, objectiveId, recipient, right } }) => ({
+                invitationId,
+                objectiveId,
+                recipient,
+                right,
+              }),
+              onDone: { target: '#awaitingAnswer', actions: 'announceSuccess' },
+              onError: [
+                {
+                  guard: ({ event }) => event.error instanceof AlreadyInvitedError,
+                  target: '#rejected',
+                  actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+                },
+                {
+                  // Une panne ne dit pas si l'invitation s'est écrite. Finir ici la rendrait impossible à
+                  // accepter si elle l'est : l'instance attend, et la table répondra.
+                  target: '#awaitingAnswer',
+                  actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+                },
+              ],
+            },
+          },
         },
       },
-      invited: { type: 'final', entry: 'announceSuccess' },
-      failed: { type: 'final', entry: 'announceFailure' },
+      awaitingAnswer: {
+        id: 'awaitingAnswer',
+        always: { guard: 'hasAnswer', target: 'answering', actions: 'takeNextAnswer' },
+      },
+      answering: {
+        initial: 'findingInvitation',
+        states: {
+          findingInvitation: {
+            invoke: {
+              src: 'findInvitation',
+              input: ({ context }) => context,
+              onDone: [
+                {
+                  guard: ({ event }) => event.output === null,
+                  target: '#closed',
+                  actions: {
+                    type: 'announceFailure',
+                    params: ({ context }) => toFailure(new InvitationNotFoundError(context.invitationId)),
+                  },
+                },
+                { target: 'checkingInvitee', actions: assign(({ event }) => event.output ?? {}) },
+              ],
+              onError: {
+                target: '#awaitingAnswer',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          checkingInvitee: {
+            invoke: {
+              src: 'checkInvitee',
+              input: ({ context }) => context,
+              onDone: [{ guard: 'isDecline', target: 'removingInvitation' }, { target: 'checkingObjective' }],
+              onError: {
+                target: '#awaitingAnswer',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          checkingObjective: {
+            invoke: {
+              src: 'checkSharedObjective',
+              input: ({ context }) => context,
+              onDone: 'addingCollaborator',
+              onError: {
+                target: '#awaitingAnswer',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          addingCollaborator: {
+            invoke: {
+              src: 'addCollaborator',
+              input: ({ context: { userId, objectiveId, right } }) => ({ userId, objectiveId, right }),
+              onDone: { target: 'removingInvitation', actions: assign({ collaborating: true }) },
+              onError: {
+                target: '#awaitingAnswer',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          removingInvitation: {
+            invoke: {
+              src: 'removeInvitation',
+              input: ({ context }) => context,
+              onDone: [
+                {
+                  // Une acceptation était allée jusqu'à la collaboration : elle est finie, et n'est pas un refus.
+                  guard: 'declinesTooLate',
+                  target: '#closed',
+                  actions: {
+                    type: 'announceFailure',
+                    params: ({ context }) => toFailure(new InvitationNotFoundError(context.invitationId)),
+                  },
+                },
+                { guard: 'isDecline', target: '#declined', actions: 'announceSuccess' },
+                { target: '#accepted', actions: 'announceSuccess' },
+              ],
+              onError: {
+                target: '#awaitingAnswer',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+        },
+      },
+      /** L'invitation n'a pas été faite. */
+      rejected: { id: 'rejected', type: 'final', entry: 'refuseRemainingAnswers' },
+      accepted: { id: 'accepted', type: 'final', entry: 'refuseRemainingAnswers' },
+      declined: { id: 'declined', type: 'final', entry: 'refuseRemainingAnswers' },
+      /** L'invitation n'existe plus, sans que cette réponse y soit pour quelque chose. */
+      closed: { id: 'closed', type: 'final', entry: 'refuseRemainingAnswers' },
     },
   });
 

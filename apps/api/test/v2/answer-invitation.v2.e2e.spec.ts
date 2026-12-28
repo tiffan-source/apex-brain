@@ -1,7 +1,8 @@
 import { Invitation } from '@org/invitation';
 import type {
-  ObjectiveInvitationAcceptanceFailedEvent,
-  ObjectiveInvitationAcceptanceSucceededEvent,
+  ObjectiveInvitationAcceptFailedEvent,
+  ObjectiveInvitationAcceptSucceededEvent,
+  ObjectiveInvitationDeclineSucceededEvent,
 } from '@org/objective-invitation';
 import { seedObjective } from '@org/objective/testing';
 import { invitationRequestResponseSchema } from '../../src/objective-invitation/objective-invitation.schemas';
@@ -13,7 +14,7 @@ import { createTestApp } from '../support/test-app';
  * La route, sur l'autorisation en mémoire. Ce qu'un collaborateur peut faire ensuite se teste contre un vrai
  * OpenFGA dans `test/integration/objective-invitation…`.
  */
-describe('v2 — accepter une invitation (e2e)', () => {
+describe('v2 — répondre à une invitation (e2e)', () => {
   let t: TestApp;
 
   beforeEach(async () => {
@@ -26,17 +27,38 @@ describe('v2 — accepter une invitation (e2e)', () => {
 
   afterEach(() => t.close());
 
-  const accept = (who: { authorization: string }, id = 'i1') =>
-    t.http().post(`/v2/invitations/${id}/accept`).set('Authorization', who.authorization);
+  const answer = (gesture: 'accept' | 'decline', who: { authorization: string }) =>
+    t.http().post(`/v2/invitations/i1/${gesture}`).set('Authorization', who.authorization);
 
   it("prend la demande d'un compte standard, puis annonce la collaboration (acceptInvitation)", async () => {
-    const succeeded = recordEvents<ObjectiveInvitationAcceptanceSucceededEvent>(
+    const succeeded = recordEvents<ObjectiveInvitationAcceptSucceededEvent>(
       t.app,
-      'objective-invitation-acceptance.succeeded',
+      'objective-invitation.accept.succeeded',
     );
     const bilal = t.signIn('bilal@apex.test');
 
-    const response = await accept(bilal);
+    const response = await answer('accept', bilal);
+
+    expect(response.status).toBe(202);
+    const { requestId } = invitationRequestResponseSchema.strict().parse(response.body);
+    await vi.waitFor(() => expect(succeeded).toHaveLength(1));
+    expect(succeeded[0].payload).toEqual({
+      requestId,
+      userId: bilal.id,
+      invitationId: 'i1',
+      objectiveId: 'o1',
+    });
+    expect(t.invitations.invitations).toEqual([]);
+  });
+
+  it("prend le refus d'un compte standard, puis l'annonce (declineInvitation)", async () => {
+    const succeeded = recordEvents<ObjectiveInvitationDeclineSucceededEvent>(
+      t.app,
+      'objective-invitation.decline.succeeded',
+    );
+    const bilal = t.signIn('bilal@apex.test');
+
+    const response = await answer('decline', bilal);
 
     expect(response.status).toBe(202);
     const { requestId } = invitationRequestResponseSchema.strict().parse(response.body);
@@ -51,12 +73,12 @@ describe('v2 — accepter une invitation (e2e)', () => {
   });
 
   it("répond aussi 202 à qui n'est pas l'invité : seul l'événement dit le refus", async () => {
-    const failed = recordEvents<ObjectiveInvitationAcceptanceFailedEvent>(
+    const failed = recordEvents<ObjectiveInvitationAcceptFailedEvent>(
       t.app,
-      'objective-invitation-acceptance.failed',
+      'objective-invitation.accept.failed',
     );
 
-    const response = await accept(t.signIn('carole@apex.test'));
+    const response = await answer('accept', t.signIn('carole@apex.test'));
 
     expect(response.status).toBe(202);
     await vi.waitFor(() => expect(failed).toHaveLength(1));
@@ -67,8 +89,8 @@ describe('v2 — accepter une invitation (e2e)', () => {
     expect(t.invitations.invitations).toHaveLength(1);
   });
 
-  it('demande une connexion (401 UNAUTHENTICATED)', async () => {
-    const response = await t.http().post('/v2/invitations/i1/accept');
+  it.each(['accept', 'decline'])('%s demande une connexion (401 UNAUTHENTICATED)', async (gesture) => {
+    const response = await t.http().post(`/v2/invitations/i1/${gesture}`);
 
     expect(response.status).toBe(401);
     expect(response.body.error.code).toBe('UNAUTHENTICATED');

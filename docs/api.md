@@ -136,25 +136,29 @@ cache sans tout relire :
   `OBJECTIVE_NOT_FOUND` (supprimé entre-temps) ou `UNKNOWN_ERROR` (une panne).
 - L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès.
 
-### Accepter une invitation
+### Répondre à une invitation
 
 | Méthode et route | `operationId` | Corps | Réponse |
 |---|---|---|---|
 | `POST /v2/invitations/{invitationId}/accept` | `acceptInvitation` | — | `202 { requestId }` |
+| `POST /v2/invitations/{invitationId}/decline` | `declineInvitation` | — | `202 { requestId }` |
 
-- L'invité devient collaborateur de l'objectif avec le droit proposé, et l'invitation disparaît. Tout compte
-  peut accepter, `standard` compris.
+- **Accepter** : l'invité devient collaborateur de l'objectif avec le droit proposé, et l'invitation disparaît.
+  **Refuser** : l'invitation disparaît, sans rien lui donner ; le propriétaire peut inviter de nouveau. Tout compte
+  peut répondre, `standard` compris.
 - **`202` dit que la demande est prise**, comme pour inviter. La route ne refuse que `400` (l'id) et `401`. Une
   invitation inconnue ou adressée à quelqu'un d'autre reçoit aussi `202`.
 - L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :
 
   | Événement | Charge |
   |---|---|
-  | `objective-invitation-acceptance.succeeded` | `{ requestId, userId, invitationId, objectiveId }` |
-  | `objective-invitation-acceptance.failed` | `{ requestId, userId, invitationId, code, message }` |
+  | `objective-invitation.accept.succeeded`, `objective-invitation.decline.succeeded` | `{ requestId, userId, invitationId, objectiveId }` |
+  | `objective-invitation.accept.failed`, `objective-invitation.decline.failed` | `{ requestId, userId, invitationId, code, message }` |
 
   `code` : `INVITATION_NOT_FOUND` (elle n'existe pas ou plus, est adressée à quelqu'un d'autre, ou son objectif
-  a été supprimé) ou `UNKNOWN_ERROR` (une panne : on peut accepter de nouveau).
+  a été supprimé, ce qui n'empêche pas de refuser) ou `UNKNOWN_ERROR` (une panne : on peut répondre de nouveau).
+- Deux réponses à la fois se traitent l'une après l'autre : la première l'emporte, l'autre reçoit
+  `INVITATION_NOT_FOUND`.
 - **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
   routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
 

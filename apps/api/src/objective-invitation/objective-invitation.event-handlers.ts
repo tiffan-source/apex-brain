@@ -2,13 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { UNKNOWN_ERROR } from '@org/chore';
 import type {
-  ObjectiveInvitationAcceptanceFailedEvent,
+  ObjectiveInvitationAcceptFailedEvent,
+  ObjectiveInvitationDeclineFailedEvent,
   ObjectiveInvitationFailedEvent,
 } from '@org/objective-invitation';
-import {
-  OBJECTIVE_INVITATION_ACCEPTANCE_EVENTS,
-  OBJECTIVE_INVITATION_EVENTS,
-} from '@org/objective-invitation';
+import { OBJECTIVE_INVITATION_EVENTS } from '@org/objective-invitation';
 
 /** Ce que l'API fait des événements de l'invitation (docs/adr/0010). Prévenir les clients viendra ici. */
 @Injectable()
@@ -25,12 +23,21 @@ export class ObjectiveInvitationEventHandlers {
     );
   }
 
-  /** Une acceptation qui échoue ne se voit pas davantage dans une réponse. */
-  @OnEvent(OBJECTIVE_INVITATION_ACCEPTANCE_EVENTS.failed)
-  logAcceptanceFailure({ payload }: ObjectiveInvitationAcceptanceFailedEvent): void {
+  /** Une réponse de l'invité qui échoue ne se voit pas davantage dans la réponse HTTP. */
+  @OnEvent(OBJECTIVE_INVITATION_EVENTS.acceptFailed)
+  logAcceptFailure({ payload }: ObjectiveInvitationAcceptFailedEvent): void {
     this.log(
       payload.code,
-      `Acceptance ${payload.requestId} of invitation ${payload.invitationId}`,
+      `Accept ${payload.requestId} of invitation ${payload.invitationId}`,
+      payload.message,
+    );
+  }
+
+  @OnEvent(OBJECTIVE_INVITATION_EVENTS.declineFailed)
+  logDeclineFailure({ payload }: ObjectiveInvitationDeclineFailedEvent): void {
+    this.log(
+      payload.code,
+      `Decline ${payload.requestId} of invitation ${payload.invitationId}`,
       payload.message,
     );
   }

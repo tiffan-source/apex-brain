@@ -1,0 +1,481 @@
+import { InMemoryAuthorization } from '@org/authorization';
+import { SequentialIdGenerator } from '@org/chore/testing';
+import type { BusEvent } from '@org/event-bus';
+import { Invitation } from '@org/invitation';
+import {
+  InMemoryAddInvitationCommand,
+  InMemoryGetInvitationQuery,
+  InMemoryRemoveInvitationCommand,
+} from '@org/invitation/testing';
+import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objective/testing';
+import { InMemoryGetUserByEmailQuery } from '@org/user/testing';
+import { InMemoryWorkflowStateStore } from '@org/workflow-runtime';
+import { CollaborationService } from '../collaboration/collaboration.service';
+import { InvitationService } from '../invitation/invitation.service';
+import { ObjectiveService } from '../objective/objective.service';
+import { UserService } from '../user/user.service';
+import type { InvitationContext } from './machine';
+import { ObjectiveInvitationWorkflow } from './objective-invitation.workflow';
+
+const LATER = Date.now() + 24 * 60 * 60 * 1000;
+
+describe('ObjectiveInvitationWorkflow', () => {
+  const setup = () => {
+    const { db, isMainObjectiveQuery } = createInMemoryObjectiveInfrastructure();
+    const addInvitation = new InMemoryAddInvitationCommand();
+    const { invitations } = addInvitation;
+    const removeInvitation = new InMemoryRemoveInvitationCommand(invitations);
+    const accounts = [
+      { id: 'alice', email: 'alice@apex.test' },
+      { id: 'bilal', email: 'Bilal@apex.test' },
+    ];
+    const authorization = new InMemoryAuthorization();
+    const workflowStates = new InMemoryWorkflowStateStore<InvitationContext>();
+    const objectiveService = new ObjectiveService(isMainObjectiveQuery);
+    const idGenerator = new SequentialIdGenerator('id');
+    const events: BusEvent[] = [];
+    /** Un serveur : le même stockage, une mémoire à lui. */
+    const startServer = () =>
+      new ObjectiveInvitationWorkflow({
+        objectiveService,
+        userService: new UserService(new InMemoryGetUserByEmailQuery(() => accounts)),
+        invitationService: new InvitationService(
+          addInvitation,
+          new InMemoryGetInvitationQuery(invitations),
+          removeInvitation,
+        ),
+        collaborationService: new CollaborationService(authorization),
+        idGenerator,
+        workflowStates,
+        eventPublisher: { publish: async (event) => void events.push(event) },
+      });
+    const workflow = startServer();
+    seedObjective(db, { id: 'o1', ownerId: 'alice' });
+    seedObjective(db, { id: 'etape', ownerId: 'alice', parentId: 'o1' });
+
+    /** L'événement, et le seul, qui donne l'issue de cette demande. */
+    const outcomeOf = async (request: ReturnType<ObjectiveInvitationWorkflow['accept']>) => {
+      const result = await request;
+      if (!result.success) throw new Error(result.error.message);
+      const { requestId } = result.data;
+      const outcome = await vi.waitFor(() => {
+        const found = events.filter(
+          (event) => (event.payload as { requestId: string }).requestId === requestId,
+        );
+        expect(found).toHaveLength(1);
+        return found[0];
+      });
+      return { requestId, outcome };
+    };
+    const invite = (recipient = 'bilal@apex.test', objectiveId = 'o1') =>
+      outcomeOf(workflow.invite({ userId: 'alice', objectiveId, recipient, right: 'read' }));
+    /** Alice a invité Bilal : l'id de l'invitation. */
+    const invited = async () => {
+      await invite();
+      return invitations[0].id;
+    };
+    /** Une invitation présente dans la table seule, sans instance. */
+    const seedInvitation = (id: string, recipient: string, resource = { type: 'objective', id: 'o1' }) =>
+      addInvitation.execute(new Invitation(id, recipient, resource, 'read'));
+    const readers = () =>
+      authorization.listUsers({ relation: 'reader', resource: { type: 'objective', id: 'o1' } });
+
+    return {
+      objectiveService,
+      addInvitation,
+      removeInvitation,
+      invitations,
+      authorization,
+      workflowStates,
+      events,
+      workflow,
+      startServer,
+      outcomeOf,
+      invite,
+      invited,
+      seedInvitation,
+      readers,
+    };
+  };
+
+  describe('inviter', () => {
+    it("invite sur l'objectif et annonce l'invitation faite", async () => {
+      const { invitations, invite } = setup();
+
+      const { requestId, outcome } = await invite();
+
+      expect(invitations).toMatchObject([
+        { recipient: 'bilal@apex.test', resource: { type: 'objective', id: 'o1' }, right: 'read' },
+      ]);
+      expect(outcome).toEqual({
+        id: expect.any(String),
+        type: 'objective-invitation.succeeded',
+        payload: { requestId, userId: 'alice', objectiveId: 'o1', invitationId: invitations[0].id },
+      });
+    });
+
+    it("invite aussi une adresse qui n'a pas de compte", async () => {
+      const { invitations, invite } = setup();
+
+      const { outcome } = await invite('sans-compte@apex.test');
+
+      expect(outcome.type).toBe('objective-invitation.succeeded');
+      expect(invitations).toMatchObject([{ recipient: 'sans-compte@apex.test' }]);
+    });
+
+    it("rend l'id de la demande sans attendre son issue", async () => {
+      const { workflow, objectiveService, invitations, events } = setup();
+      vi.spyOn(objectiveService, 'isMainObjective').mockReturnValue(new Promise(() => undefined));
+
+      await expect(
+        workflow.invite({
+          userId: 'alice',
+          objectiveId: 'o1',
+          recipient: 'bilal@apex.test',
+          right: 'read',
+        }),
+      ).resolves.toEqual({ success: true, data: { requestId: expect.any(String) } });
+
+      expect(invitations).toEqual([]);
+      expect(events).toEqual([]);
+    });
+
+    it.each([
+      ['sa propre adresse', 'alice@apex.test', 'o1', 'CANNOT_INVITE_YOURSELF'],
+      ['sa propre adresse, écrite autrement', ' Alice@Apex.test', 'o1', 'CANNOT_INVITE_YOURSELF'],
+      ['une adresse déjà invitée', 'carole@apex.test', 'o1', 'ALREADY_INVITED'],
+      ["un objectif qui n'existe plus", 'bilal@apex.test', 'supprime', 'OBJECTIVE_NOT_FOUND'],
+      ['une étape', 'bilal@apex.test', 'etape', 'OBJECTIVE_NOT_FOUND'],
+    ])("annonce l'échec pour %s, et l'instance finit", async (_, recipient, objectiveId, code) => {
+      const { workflow, invitations, invite } = setup();
+      await invite('carole@apex.test');
+
+      const { requestId, outcome } = await invite(recipient, objectiveId);
+
+      expect(outcome).toEqual({
+        id: expect.any(String),
+        type: 'objective-invitation.failed',
+        payload: { requestId, userId: 'alice', objectiveId, code, message: expect.any(String) },
+      });
+      expect(invitations).toHaveLength(1);
+      // Il ne reste que celle de Carole, qui attend sa réponse.
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(1));
+    });
+
+    it('annonce UNKNOWN_ERROR pour une panne', async () => {
+      const { addInvitation, invite } = setup();
+      vi.spyOn(addInvitation, 'execute').mockRejectedValue(new Error('base injoignable'));
+
+      const { outcome } = await invite();
+
+      expect(outcome.payload).toMatchObject({ code: 'UNKNOWN_ERROR', message: 'base injoignable' });
+    });
+
+    it("laisse répondre à une invitation écrite dont l'écriture a semblé échouer", async () => {
+      const { workflow, addInvitation, invitations, invite, outcomeOf } = setup();
+      vi.spyOn(addInvitation, 'execute').mockImplementationOnce(async (invitation) => {
+        invitations.push(invitation);
+        throw new Error('réponse perdue');
+      });
+      expect((await invite()).outcome.payload).toMatchObject({ code: 'UNKNOWN_ERROR' });
+
+      const { outcome } = await outcomeOf(
+        workflow.accept({ userId: 'bilal', invitationId: invitations[0].id }),
+      );
+
+      expect(outcome.type).toBe('objective-invitation.accept.succeeded');
+    });
+  });
+
+  describe('répondre', () => {
+    it("accepter fait de l'invité un collaborateur en lecture, efface l'invitation, et l'annonce", async () => {
+      const { workflow, invitations, invited, outcomeOf, readers } = setup();
+      const invitationId = await invited();
+
+      const { requestId, outcome } = await outcomeOf(workflow.accept({ userId: 'bilal', invitationId }));
+
+      await expect(readers()).resolves.toEqual(['bilal']);
+      expect(invitations).toEqual([]);
+      expect(outcome).toEqual({
+        id: expect.any(String),
+        type: 'objective-invitation.accept.succeeded',
+        payload: { requestId, userId: 'bilal', invitationId, objectiveId: 'o1' },
+      });
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+    });
+
+    it("refuser efface l'invitation sans rien donner, et le propriétaire peut inviter de nouveau", async () => {
+      const { workflow, invitations, invite, invited, outcomeOf, readers } = setup();
+      const invitationId = await invited();
+
+      const { requestId, outcome } = await outcomeOf(workflow.decline({ userId: 'bilal', invitationId }));
+
+      expect(outcome).toEqual({
+        id: expect.any(String),
+        type: 'objective-invitation.decline.succeeded',
+        payload: { requestId, userId: 'bilal', invitationId, objectiveId: 'o1' },
+      });
+      expect(invitations).toEqual([]);
+      await expect(readers()).resolves.toEqual([]);
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+      expect((await invite()).outcome.type).toBe('objective-invitation.succeeded');
+    });
+
+    it("rend l'id de la réponse sans attendre son issue", async () => {
+      const { workflow, objectiveService, events, invited } = setup();
+      const invitationId = await invited();
+      vi.spyOn(objectiveService, 'isMainObjective').mockReturnValue(new Promise(() => undefined));
+
+      await expect(workflow.accept({ userId: 'bilal', invitationId })).resolves.toEqual({
+        success: true,
+        data: { requestId: expect.any(String) },
+      });
+      expect(events).toHaveLength(1);
+    });
+
+    it.each(['accept', 'decline'] as const)(
+      "%s : la réponse de quelqu'un d'autre est rejetée, et l'invitation attend toujours celle de l'invité",
+      async (gesture) => {
+        const { workflow, invitations, invited, outcomeOf, readers } = setup();
+        const invitationId = await invited();
+
+        const { requestId, outcome } = await outcomeOf(workflow[gesture]({ userId: 'alice', invitationId }));
+
+        expect(outcome).toEqual({
+          id: expect.any(String),
+          type: `objective-invitation.${gesture}.failed`,
+          payload: {
+            requestId,
+            userId: 'alice',
+            invitationId,
+            code: 'INVITATION_NOT_FOUND',
+            message: expect.any(String),
+          },
+        });
+        expect(invitations).toHaveLength(1);
+        await expect(readers()).resolves.toEqual([]);
+
+        const bilal = await outcomeOf(workflow[gesture]({ userId: 'bilal', invitationId }));
+        expect(bilal.outcome.type).toBe(`objective-invitation.${gesture}.succeeded`);
+      },
+    );
+
+    it.each(['accept', 'decline'] as const)(
+      '%s : une invitation inconnue est rejetée, sans créer d’instance',
+      async (gesture) => {
+        const { workflow, workflowStates, outcomeOf } = setup();
+        const save = vi.spyOn(workflowStates, 'save');
+
+        const { requestId, outcome } = await outcomeOf(
+          workflow[gesture]({ userId: 'bilal', invitationId: 'inconnue' }),
+        );
+
+        expect(outcome).toMatchObject({
+          type: `objective-invitation.${gesture}.failed`,
+          payload: { requestId, userId: 'bilal', invitationId: 'inconnue', code: 'INVITATION_NOT_FOUND' },
+        });
+        expect(workflow.activeInstanceCount).toBe(0);
+        expect(save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('ne répond pas à une invitation qui porte sur autre chose qu’un objectif', async () => {
+      const { workflow, invitations, seedInvitation, outcomeOf } = setup();
+      await seedInvitation('document', 'bilal@apex.test', { type: 'document', id: 'o1' });
+
+      const { outcome } = await outcomeOf(workflow.accept({ userId: 'bilal', invitationId: 'document' }));
+
+      expect(outcome.payload).toMatchObject({ code: 'INVITATION_NOT_FOUND' });
+      expect(invitations).toHaveLength(1);
+    });
+
+    it('sur un objectif supprimé, on ne peut plus accepter, mais on peut refuser', async () => {
+      const { workflow, invitations, seedInvitation, outcomeOf } = setup();
+      await seedInvitation('i1', 'bilal@apex.test', { type: 'objective', id: 'supprime' });
+      const answer = { userId: 'bilal', invitationId: 'i1' };
+
+      expect((await outcomeOf(workflow.accept(answer))).outcome.payload).toMatchObject({
+        code: 'INVITATION_NOT_FOUND',
+      });
+      expect(invitations).toHaveLength(1);
+
+      expect((await outcomeOf(workflow.decline(answer))).outcome.type).toBe(
+        'objective-invitation.decline.succeeded',
+      );
+      expect(invitations).toEqual([]);
+    });
+
+    it("ne touche pas à l'état d'un autre workflow qui a cette clé", async () => {
+      const { workflow, workflowStates, seedInvitation, outcomeOf } = setup();
+      const assistant = { id: 'i1', value: 'autre', context: {} as InvitationContext };
+      await workflowStates.save(assistant);
+      await seedInvitation('i1', 'bilal@apex.test');
+
+      await outcomeOf(workflow.accept({ userId: 'bilal', invitationId: 'i1' }));
+
+      await expect(workflowStates.findById('i1')).resolves.toEqual(assistant);
+    });
+  });
+
+  describe('deux réponses à la fois', () => {
+    it.each([
+      ['accept', 'decline', ['bilal']],
+      ['decline', 'accept', []],
+      ['accept', 'accept', ['bilal']],
+    ] as const)(
+      "%s puis %s : la première l'emporte, chacune a son issue",
+      async (first, second, expected) => {
+        const { workflow, invited, outcomeOf, readers } = setup();
+        const answer = { userId: 'bilal', invitationId: await invited() };
+
+        const [one, two] = await Promise.all([
+          outcomeOf(workflow[first](answer)),
+          outcomeOf(workflow[second](answer)),
+        ]);
+
+        expect(one.outcome.type).toBe(`objective-invitation.${first}.succeeded`);
+        expect(two.outcome).toMatchObject({
+          type: `objective-invitation.${second}.failed`,
+          payload: { requestId: two.requestId, code: 'INVITATION_NOT_FOUND' },
+        });
+        await expect(readers()).resolves.toEqual(expected);
+      },
+    );
+
+    it("celle de quelqu'un d'autre ne fait pas perdre celle de l'invité, et chaque issue garde sa personne", async () => {
+      const { workflow, invited, outcomeOf } = setup();
+      const invitationId = await invited();
+
+      const [alice, bilal] = await Promise.all([
+        outcomeOf(workflow.accept({ userId: 'alice', invitationId })),
+        outcomeOf(workflow.accept({ userId: 'bilal', invitationId })),
+      ]);
+
+      expect(alice.outcome).toMatchObject({
+        type: 'objective-invitation.accept.failed',
+        payload: { userId: 'alice' },
+      });
+      expect(bilal.outcome).toMatchObject({
+        type: 'objective-invitation.accept.succeeded',
+        payload: { userId: 'bilal' },
+      });
+    });
+  });
+
+  describe('après une panne', () => {
+    it("garde l'invitation quand la collaboration n'a pas pu s'enregistrer, et laisse refuser", async () => {
+      const { workflow, authorization, invitations, invited, outcomeOf, readers } = setup();
+      const answer = { userId: 'bilal', invitationId: await invited() };
+      vi.spyOn(authorization, 'writeRelationship').mockRejectedValueOnce(new Error('OpenFGA injoignable'));
+
+      const { outcome } = await outcomeOf(workflow.accept(answer));
+
+      expect(outcome.payload).toMatchObject({ code: 'UNKNOWN_ERROR', message: 'OpenFGA injoignable' });
+      expect(invitations).toHaveLength(1);
+      expect((await outcomeOf(workflow.decline(answer))).outcome.type).toBe(
+        'objective-invitation.decline.succeeded',
+      );
+      await expect(readers()).resolves.toEqual([]);
+    });
+
+    it("se termine en acceptant de nouveau, quand l'invitation n'a pas pu s'effacer", async () => {
+      const { workflow, removeInvitation, invitations, invited, outcomeOf, readers } = setup();
+      const answer = { userId: 'bilal', invitationId: await invited() };
+      vi.spyOn(removeInvitation, 'execute').mockRejectedValueOnce(new Error('base injoignable'));
+
+      expect((await outcomeOf(workflow.accept(answer))).outcome.payload).toMatchObject({
+        code: 'UNKNOWN_ERROR',
+      });
+      expect((await outcomeOf(workflow.accept(answer))).outcome.type).toBe(
+        'objective-invitation.accept.succeeded',
+      );
+
+      expect(invitations).toEqual([]);
+      await expect(readers()).resolves.toEqual(['bilal']);
+    });
+
+    it("n'annonce pas un refus à qui est déjà collaborateur, et efface l'invitation restée", async () => {
+      const { workflow, removeInvitation, invitations, invited, outcomeOf } = setup();
+      const answer = { userId: 'bilal', invitationId: await invited() };
+      vi.spyOn(removeInvitation, 'execute').mockRejectedValueOnce(new Error('base injoignable'));
+      await outcomeOf(workflow.accept(answer));
+
+      const { outcome } = await outcomeOf(workflow.decline(answer));
+
+      expect(outcome).toMatchObject({
+        type: 'objective-invitation.decline.failed',
+        payload: { code: 'INVITATION_NOT_FOUND' },
+      });
+      expect(invitations).toEqual([]);
+    });
+  });
+
+  describe("l'attente", () => {
+    it('quitte la mémoire au repos, et reprend à la réponse', async () => {
+      const { workflow, invited, outcomeOf } = setup();
+      const invitationId = await invited();
+      await workflow.idle();
+
+      await expect(workflow.evictIdle(LATER)).resolves.toHaveLength(1);
+      expect(workflow.activeInstanceCount).toBe(0);
+
+      const { outcome } = await outcomeOf(workflow.accept({ userId: 'bilal', invitationId }));
+      expect(outcome.type).toBe('objective-invitation.accept.succeeded');
+    });
+
+    it('survit à un redémarrage du serveur', async () => {
+      const { workflow, startServer, invited, outcomeOf, readers } = setup();
+      const invitationId = await invited();
+      await workflow.shutdown();
+
+      const { outcome } = await outcomeOf(startServer().accept({ userId: 'bilal', invitationId }));
+
+      expect(outcome.type).toBe('objective-invitation.accept.succeeded');
+      await expect(readers()).resolves.toEqual(['bilal']);
+    });
+
+    it.each(['accept', 'decline'] as const)(
+      '%s : une invitation sans état stocké se retrouve dans la table',
+      async (gesture) => {
+        const { workflow, invitations, seedInvitation, outcomeOf } = setup();
+        await seedInvitation('i1', 'bilal@apex.test');
+
+        const { outcome } = await outcomeOf(workflow[gesture]({ userId: 'bilal', invitationId: 'i1' }));
+
+        expect(outcome).toMatchObject({
+          type: `objective-invitation.${gesture}.succeeded`,
+          payload: { invitationId: 'i1', objectiveId: 'o1' },
+        });
+        expect(invitations).toEqual([]);
+      },
+    );
+
+    it('un état stocké qui ne se relit plus se rebâtit depuis la table', async () => {
+      const { workflow, workflowStates, startServer, invited, outcomeOf } = setup();
+      const invitationId = await invited();
+      await workflow.shutdown();
+      const key = `objective-invitation:${invitationId}`;
+      const stored = await workflowStates.findById(key);
+      if (!stored) throw new Error('état non stocké');
+      const persistedSnapshot = { ...(stored.persistedSnapshot as object), value: 'ancienne étape' };
+      await workflowStates.save({ ...stored, persistedSnapshot });
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      const { outcome } = await outcomeOf(startServer().accept({ userId: 'bilal', invitationId }));
+
+      expect(outcome.type).toBe('objective-invitation.accept.succeeded');
+    });
+
+    it("la table fait foi : une invitation effacée ailleurs ne s'accepte plus, même si l'instance attend", async () => {
+      const { workflow, removeInvitation, invited, outcomeOf, readers } = setup();
+      const invitationId = await invited();
+      await removeInvitation.execute({ invitationId });
+
+      const { outcome } = await outcomeOf(workflow.accept({ userId: 'bilal', invitationId }));
+
+      expect(outcome.payload).toMatchObject({ code: 'INVITATION_NOT_FOUND' });
+      await expect(readers()).resolves.toEqual([]);
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+    });
+  });
+});
