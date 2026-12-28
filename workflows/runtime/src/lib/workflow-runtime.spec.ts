@@ -141,6 +141,21 @@ describe('WorkflowRuntime', () => {
     expect(fresh?.actor.getSnapshot().context.done).toBe(0);
   });
 
+  it("rebâtit de même l'instance dont l'étape stockée n'existe plus dans la machine", async () => {
+    const { machine, runtime, store } = createRuntime({
+      recover: (state) => machine.resolveState({ value: 'idle', context: state.context }),
+    });
+    const persistedSnapshot = {
+      ...(machine.resolveState({ value: 'idle', context: { done: 7 } }).toJSON() as object),
+      value: 'disparue',
+    };
+    await store.overwrite({ id: 'k', value: 'disparue', context: { done: 7 }, persistedSnapshot });
+
+    const recovered = await runtime.obtain('k', { create: false });
+
+    expect(recovered?.actor.getSnapshot()).toMatchObject({ status: 'active', context: { done: 7 } });
+  });
+
   it("libère la mémoire des instances au repos, jamais d'une instance en pleine étape", async () => {
     const { restart, step } = createRuntime();
     const runtime = restart({ idleTimeoutMs: 1000 });

@@ -233,7 +233,12 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
 
     if (persisted && persisted.status === 'active') {
       try {
-        return this.track(key, this.createActor(persisted));
+        const actor = this.createActor(persisted);
+        const restored = actor.getSnapshot() as Snapshot<unknown>;
+        // XState ne lève rien pour un snapshot qu'il ne sait pas relire (une étape qui n'existe plus dans la
+        // machine) : il rend un acteur déjà en erreur, qui n'entendrait plus rien.
+        if (restored.status === 'error') throw restored.error;
+        return this.track(key, actor);
       } catch (error) {
         this.logger.error(`Workflow ${key}: the persisted snapshot could not be restored`, error);
       }
