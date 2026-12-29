@@ -27,4 +27,23 @@ export class CollaborationService implements ICollaborationActor {
       resource: { type: 'objective', id: objectiveId },
     });
   }
+
+  /**
+   * Mettre fin à la collaboration de la personne sur l'objectif, quel que soit son droit ; `false` si elle n'y
+   * collabore pas. Le workflow ne s'en sert pas : l'invitation est finie depuis longtemps, et l'API l'appelle.
+   */
+  async removeCollaborator(userId: string, objectiveId: string): Promise<boolean> {
+    if (!(await this.isCollaborator(userId, objectiveId))) return false;
+
+    await Promise.all(
+      Object.values(RELATION_OF_RIGHT).map((relation) =>
+        this.authorization.deleteRelationship({
+          userId,
+          relation,
+          resource: { type: 'objective', id: objectiveId },
+        }),
+      ),
+    );
+    return true;
+  }
 }

@@ -41,6 +41,7 @@ accept() | decline() | cancel()
   `AddInvitationCommand`, `GetInvitationQuery` et `RemoveInvitationCommand`, `CollaborationService` sur
   `Authorization`. Aucun cas d'usage, aucun dépôt.
 - Ses erreurs sont dans `errors/`.
+- Retirer un collaborateur ne passe pas par le workflow : l'API appelle `CollaborationService.removeCollaborator`.
 - Le droit d'inviter ou d'annuler ne se vérifie pas ici : OpenFGA le décide à l'entrée de l'API (`can_invite`). Que l'invitation
   soit adressée à qui y répond se vérifie au contraire ici : OpenFGA ne connaît pas les invitations.
 - Une réponse interrompue par un arrêt du serveur reprend à la réponse suivante, avant elle.

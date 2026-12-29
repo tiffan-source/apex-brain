@@ -44,7 +44,7 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 | 400 | `VALIDATION_ERROR`, `BAD_REQUEST` (JSON illisible), `WEAK_PASSWORD`, `INVALID_EMAIL` |
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
 | 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé) |
-| 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `NOT_FOUND` (route) |
+| 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `COLLABORATOR_NOT_FOUND`, `NOT_FOUND` (route) |
 | 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
 | 429 | `TOO_MANY_REQUESTS` |
 | 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `UNKNOWN_ERROR` |
@@ -185,6 +185,20 @@ cache sans tout relire :
   `INVITATION_NOT_FOUND`.
 - **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
   routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
+
+### Retirer un collaborateur
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `DELETE /v2/objectives/{objectiveId}/collaborators/{collaboratorId}` | `removeCollaborator` | — | `204` |
+
+- `collaboratorId` est l'id de la personne, celui que rend `getObjectiveParticipants`.
+- **`204` dit que c'est fait**, sans événement : dès sa requête suivante, la personne reçoit `404` comme une étrangère.
+  Les autres collaborateurs gardent leur droit, et le propriétaire peut l'inviter de nouveau.
+- `404 OBJECTIVE_NOT_FOUND` : qui appelle n'est pas propriétaire de cet objectif. `404 COLLABORATOR_NOT_FOUND` : la
+  personne visée n'y collabore pas, ou plus ; c'est aussi la réponse au propriétaire qui se vise lui-même. `500` si OpenFGA
+  ne répond pas : on peut recommencer.
+- Aucun rôle n'est exigé : qui n'est plus `premium` retire encore.
 
 ### Lectures BFF
 

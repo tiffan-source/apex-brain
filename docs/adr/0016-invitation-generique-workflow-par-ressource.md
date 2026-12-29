@@ -111,6 +111,20 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
   acceptation qui a donné le droit sans pouvoir effacer l'invitation l'emporte aussi : annuler efface l'invitation
   restée, mais échoue.
 
+### Retirer un collaborateur (29 décembre 2026)
+
+`DELETE /v2/objectives/{objectiveId}/collaborators/{collaboratorId}` efface la relation de la personne dans OpenFGA, et
+répond `204`, ou `404 COLLABORATOR_NOT_FOUND` si elle ne collabore pas à cet objectif.
+
+- **Pas de workflow** : le geste ne touche qu'OpenFGA, ne traverse aucun domaine et n'attend personne. La route rend donc
+  l'issue elle-même, sans événement. `CollaborationService`, qui sait déjà quelle relation donne un droit, l'efface.
+- **La permission est `can_invite`**, comme pour annuler : qui peut ouvrir un accès peut le reprendre. Aucun rôle n'est
+  exigé (ADR 0012).
+- **Rien d'autre à défaire** : l'invitation acceptée n'existe plus, et la relation est la collaboration. La personne
+  redevient étrangère, et une nouvelle invitation réussit.
+- **Deux retraits simultanés peuvent réussir tous les deux** : on vérifie puis on efface, et effacer deux fois ne change
+  rien.
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -129,5 +143,7 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
 - **Une acceptation simultanée peut échapper à la vérification** : si l'invité accepte entre celle-ci et
   l'enregistrement, un collaborateur garde une invitation en attente, faute de transaction commune aux deux
   bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
+- **Retirer ne ferme pas une invitation restée** : si une acceptation a donné le droit sans pouvoir effacer
+  l'invitation, la personne retirée peut l'accepter de nouveau. Le propriétaire doit aussi l'annuler.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.
