@@ -32,17 +32,26 @@ type Requester = { requestId: string; userId: string };
 /** Une demande d'invitation, telle que la machine la reçoit. */
 export type InvitationRequest = Requester & InviteToObjectiveInput;
 
-/** La réponse de l'invité, telle que la machine la reçoit. */
-export type AnswerRequest = Requester & { gesture: 'accept' | 'decline' };
+/**
+ * Ce qui met fin à l'attente : l'invité accepte ou refuse, ou le propriétaire annule, depuis un objectif qui doit
+ * être celui de l'invitation.
+ */
+export type AnswerGesture =
+  { gesture: 'accept' | 'decline' } | { gesture: 'cancel'; fromObjectiveId: string };
+
+/** Une réponse, telle que la machine la reçoit. */
+export type AnswerRequest = Requester & AnswerGesture;
 
 export type InvitationContext = InviteToObjectiveInput & {
   /** La demande en cours, ou la dernière traitée. */
   gesture: 'invite' | AnswerRequest['gesture'];
   requestId: string;
   userId: string;
+  /** L'objectif depuis lequel on annule ; ne vaut que pour ce geste. */
+  fromObjectiveId: string;
   /** Les réponses reçues pendant une autre étape : elles passent l'une après l'autre. */
   answers: AnswerRequest[];
-  /** La collaboration est enregistrée, mais l'invitation n'a pas encore pu s'effacer : il est trop tard pour refuser. */
+  /** La collaboration est enregistrée, mais l'invitation n'a pas encore pu s'effacer : il est trop tard pour refuser ou annuler. */
   collaborating: boolean;
 };
 
@@ -68,6 +77,7 @@ const requestOf = ({ gesture, requestId, userId }: InvitationContext) => ({ gest
  *     répondre : trouver l'invitation ─► vérifier le destinataire  ◄────┘
  *                  accepter ─► vérifier l'objectif ─► ajouter le collaborateur ─► effacer ─► acceptée
  *                  refuser  ──────────────────────────────────────────────────► effacer ─► refusée
+ *     annuler  : trouver l'invitation, sur cet objectif ─────────────────────────► effacer ─► annulée
  *
  * La table des invitations fait foi, pas cette machine : chaque réponse commence par y relire l'invitation. Une
  * instance neuve (son état stocké manque, ou ne se relit plus) peut donc recevoir une réponse aussitôt.
@@ -139,7 +149,8 @@ export const getMachine = (deps: MachineDependencies) =>
     guards: {
       hasAnswer: ({ context }) => context.answers.length > 0,
       isDecline: ({ context }) => context.gesture === 'decline',
-      declinesTooLate: ({ context }) => context.gesture === 'decline' && context.collaborating,
+      isCancel: ({ context }) => context.gesture === 'cancel',
+      comesTooLate: ({ context }) => context.gesture !== 'accept' && context.collaborating,
     },
     actions: {
       takeNextAnswer: assign(({ context: { answers } }) => ({ ...answers[0], answers: answers.slice(1) })),
@@ -163,6 +174,7 @@ export const getMachine = (deps: MachineDependencies) =>
       gesture: 'invite',
       requestId: '',
       userId: '',
+      fromObjectiveId: '',
       invitationId: '',
       objectiveId: '',
       recipient: '',
@@ -268,6 +280,21 @@ export const getMachine = (deps: MachineDependencies) =>
                     params: ({ context }) => toFailure(new InvitationNotFoundError(context.invitationId)),
                   },
                 },
+                {
+                  // OpenFGA a dit que la personne peut annuler sur l'objectif de sa demande, pas sur un autre.
+                  guard: ({ context, event }) =>
+                    context.gesture === 'cancel' && event.output?.objectiveId !== context.fromObjectiveId,
+                  target: '#awaitingAnswer',
+                  actions: {
+                    type: 'announceFailure',
+                    params: ({ context }) => toFailure(new InvitationNotFoundError(context.invitationId)),
+                  },
+                },
+                {
+                  guard: 'isCancel',
+                  target: 'removingInvitation',
+                  actions: assign(({ event }) => event.output ?? {}),
+                },
                 { target: 'checkingInvitee', actions: assign(({ event }) => event.output ?? {}) },
               ],
               onError: {
@@ -315,8 +342,8 @@ export const getMachine = (deps: MachineDependencies) =>
               input: ({ context }) => context,
               onDone: [
                 {
-                  // Une acceptation était allée jusqu'à la collaboration : elle est finie, et n'est pas un refus.
-                  guard: 'declinesTooLate',
+                  // Une acceptation était allée jusqu'à la collaboration : elle est finie, et l'emporte.
+                  guard: 'comesTooLate',
                   target: '#closed',
                   actions: {
                     type: 'announceFailure',
@@ -324,6 +351,7 @@ export const getMachine = (deps: MachineDependencies) =>
                   },
                 },
                 { guard: 'isDecline', target: '#declined', actions: 'announceSuccess' },
+                { guard: 'isCancel', target: '#cancelled', actions: 'announceSuccess' },
                 { target: '#accepted', actions: 'announceSuccess' },
               ],
               onError: {
@@ -338,6 +366,7 @@ export const getMachine = (deps: MachineDependencies) =>
       rejected: { id: 'rejected', type: 'final', entry: 'refuseRemainingAnswers' },
       accepted: { id: 'accepted', type: 'final', entry: 'refuseRemainingAnswers' },
       declined: { id: 'declined', type: 'final', entry: 'refuseRemainingAnswers' },
+      cancelled: { id: 'cancelled', type: 'final', entry: 'refuseRemainingAnswers' },
       /** L'invitation n'existe plus, sans que cette réponse y soit pour quelque chose. */
       closed: { id: 'closed', type: 'final', entry: 'refuseRemainingAnswers' },
     },

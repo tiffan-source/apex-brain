@@ -95,6 +95,22 @@ cet objectif, et refuse par `ALREADY_COLLABORATOR`.
   (`reader`), et non une permission `can_*`.
 - **Une panne d'OpenFGA refuse l'invitation** (`UNKNOWN_ERROR`), plutôt que d'en faire une à tort.
 
+### Annuler (29 décembre 2026)
+
+`DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` est une réponse de plus dans la même machine, à la
+suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objectif, l'effacer. La route répond
+`202 { requestId }`, et non le `204` prévu par l'[ADR 0012](./0012-collaboration-sur-un-objectif.md) ; l'issue est
+`objective-invitation.cancel.succeeded` ou `.failed`.
+
+- **La permission est `can_invite`** : qui peut proposer un accès peut retirer sa proposition. Aucun rôle n'est exigé
+  (ADR 0012).
+- **OpenFGA répond pour l'objectif de la route, le workflow pour l'invitation.** Sans la seconde vérification, être
+  propriétaire d'un objectif quelconque suffirait à annuler l'invitation d'un autre. L'échec est
+  `INVITATION_NOT_FOUND`, et l'invitation attend toujours.
+- **Entre annuler et accepter, la première demande prise l'emporte**, l'autre reçoit `INVITATION_NOT_FOUND`. Une
+  acceptation qui a donné le droit sans pouvoir effacer l'invitation l'emporte aussi : annuler efface l'invitation
+  restée, mais échoue.
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -106,8 +122,8 @@ cet objectif, et refuse par `ALREADY_COLLABORATOR`.
 - **Une réponse interrompue par un arrêt du serveur reprend à la réponse suivante**, avant elle : une acceptation
   interrompue l'emporte sur un refus envoyé après le redémarrage. Une demande d'inviter interrompue avant son
   écriture est perdue, et aucun événement ne le dit.
-- **Annuler sera une réponse de plus** dans la même machine, à la suite des autres : une acceptation en cours se
-  terminera avant.
+- **Une écriture dans OpenFGA dont la réponse se perd passe pour un échec** : l'acceptation est annoncée en panne, et
+  refuser ou annuler ensuite efface l'invitation sans retirer le droit. Accepter de nouveau remet tout d'accord.
 - **Une seule instance de l'API** : la file des réponses est dans la mémoire du processus qui héberge l'instance
   (ADR 0010).
 - **Une acceptation simultanée peut échapper à la vérification** : si l'invité accepte entre celle-ci et

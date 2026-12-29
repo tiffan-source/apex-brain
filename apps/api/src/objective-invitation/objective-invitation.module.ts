@@ -23,7 +23,7 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
 /** À quelle fréquence libérer la mémoire des invitations qui attendent une réponse. */
 const EVICTION_INTERVAL_MS = 5 * 60_000;
 
-/** Inviter sur un objectif, accepter, refuser (docs/adr/0016) : le workflow, construit avec ses dépendances. */
+/** Inviter sur un objectif, accepter, refuser, annuler (docs/adr/0016) : le workflow, construit avec ses dépendances. */
 @Module({
   controllers: [ObjectiveInvitationController, InvitationController],
   providers: [

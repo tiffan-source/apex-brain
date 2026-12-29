@@ -137,6 +137,29 @@ cache sans tout relire :
   `OBJECTIVE_NOT_FOUND` (supprimé entre-temps) ou `UNKNOWN_ERROR` (une panne).
 - L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès.
 
+### Annuler une invitation
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `DELETE /v2/objectives/{objectiveId}/invitations/{invitationId}` | `cancelInvitation` | — | `202 { requestId }` |
+
+- L'invitation disparaît et son id ne sert plus à rien ; le propriétaire peut inviter de nouveau la même adresse, sous
+  un nouvel id. Aucun rôle n'est exigé : qui n'est plus `premium` annule encore ce qu'il a proposé.
+- **`202` dit que la demande est prise**, comme pour inviter. La route ne refuse que `400` (les ids), `401`,
+  `404 OBJECTIVE_NOT_FOUND` (une personne qui n'est pas propriétaire de cet objectif), et `500` si OpenFGA ou le
+  stockage ne répond pas.
+- L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :
+
+  | Événement | Charge |
+  |---|---|
+  | `objective-invitation.cancel.succeeded` | `{ requestId, userId, invitationId, objectiveId }` |
+  | `objective-invitation.cancel.failed` | `{ requestId, userId, invitationId, code, message }` |
+
+  `code` : `INVITATION_NOT_FOUND` (elle n'existe pas ou plus, ou porte sur un autre objectif que celui de la route :
+  elle reste alors intacte) ou `UNKNOWN_ERROR` (une panne : on peut annuler de nouveau).
+- Si l'invité répond au même moment, une seule décision prend effet : la première prise, l'autre reçoit
+  `INVITATION_NOT_FOUND`.
+
 ### Répondre à une invitation
 
 | Méthode et route | `operationId` | Corps | Réponse |
@@ -158,7 +181,7 @@ cache sans tout relire :
 
   `code` : `INVITATION_NOT_FOUND` (elle n'existe pas ou plus, est adressée à quelqu'un d'autre, ou son objectif
   a été supprimé, ce qui n'empêche pas de refuser) ou `UNKNOWN_ERROR` (une panne : on peut répondre de nouveau).
-- Deux réponses à la fois se traitent l'une après l'autre : la première l'emporte, l'autre reçoit
+- Deux réponses à la fois, ou une réponse et une annulation, se traitent l'une après l'autre : la première l'emporte, l'autre reçoit
   `INVITATION_NOT_FOUND`.
 - **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
   routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
