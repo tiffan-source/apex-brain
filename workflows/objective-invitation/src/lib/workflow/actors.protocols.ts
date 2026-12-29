@@ -1,7 +1,8 @@
 /**
- * Ce que la machine demande au reste de l'application. Le workflow déclare ici ses besoins, avec ses propres
- * types : ni lui ni sa machine ne connaissent un dépôt ou un cas d'usage. Les services qui implémentent ces
- * protocoles (`objective/`, `user/`, `invitation/`) passent par les queries et les commandes des domaines.
+ * Ce que les machines demandent au reste de l'application. Les workflows déclarent ici leurs besoins, avec leurs
+ * propres types : ni eux ni leurs machines ne connaissent un dépôt ou un cas d'usage. Les services qui implémentent ces
+ * protocoles (`objective/`, `user/`, `invitation/`, `collaboration/`) passent par les queries et les commandes
+ * des domaines, et par l'autorisation.
  */
 
 // #region objective actor protocols
@@ -41,8 +42,37 @@ export type InviteToObjectiveResult = {
   alreadyInvited: boolean;
 };
 
+/** Une invitation sur un objectif, qui attend sa réponse. */
+export type PendingInvitation = {
+  objectiveId: string;
+  /** L'adresse invitée. */
+  recipient: string;
+  right: ProposedRight;
+};
+
 export abstract class IInvitationActor {
   abstract invite(input: InviteToObjectiveInput): Promise<InviteToObjectiveResult>;
+
+  /** `null` si elle n'existe pas, ou plus, ou ne porte pas sur un objectif. */
+  abstract findInvitation(invitationId: string): Promise<PendingInvitation | null>;
+
+  /** L'effacer de nouveau ne change rien. */
+  abstract removeInvitation(invitationId: string): Promise<void>;
+}
+
+// #endregion
+
+// #region collaboration actor protocols
+
+export type AddCollaboratorInput = {
+  userId: string;
+  objectiveId: string;
+  right: ProposedRight;
+};
+
+export abstract class ICollaborationActor {
+  /** Donner ce droit à la personne sur l'objectif. Le lui donner de nouveau ne change rien. */
+  abstract addCollaborator(input: AddCollaboratorInput): Promise<void>;
 }
 
 // #endregion

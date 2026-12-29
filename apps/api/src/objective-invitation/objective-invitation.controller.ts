@@ -1,7 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Inject, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUserOutput } from '@org/auth';
-import { InviteToObjectiveWorkflow } from '@org/objective-invitation';
+import { ObjectiveInvitationWorkflow } from '@org/objective-invitation';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import { RequiresAccess } from '../authorization/authorization.guard';
 import { openApiErrorSchema, openApiSchema } from '../http/openapi';
@@ -14,7 +14,7 @@ import { invitationRequestResponseSchema, inviteToObjectiveSchema } from './obje
 @ApiBearerAuth()
 @Controller({ path: 'objectives/:objectiveId/invitations', version: '2' })
 export class ObjectiveInvitationController {
-  constructor(@Inject(InviteToObjectiveWorkflow) private readonly workflow: InviteToObjectiveWorkflow) {}
+  constructor(@Inject(ObjectiveInvitationWorkflow) private readonly workflow: ObjectiveInvitationWorkflow) {}
 
   /**
    * Prendre la demande, sans en attendre l'issue : une adresse déjà invitée ou la sienne ne se voient pas
@@ -39,7 +39,7 @@ export class ObjectiveInvitationController {
     @Body({ schema: inviteToObjectiveSchema }) body: InviteToObjectiveBody,
   ) {
     return unwrap(
-      await this.workflow.request({
+      await this.workflow.invite({
         userId: user.id,
         objectiveId,
         recipient: body.email,

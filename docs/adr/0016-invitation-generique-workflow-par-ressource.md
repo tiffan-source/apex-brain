@@ -46,8 +46,42 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
 - **La route répond `202 { requestId }`** dès que la demande est prise. Elle ne refuse que ce qui se sait
   avant : le corps, le rôle (`premium` ou `admin`, ADR 0012), la permission. Le reste arrive par
   `objective-invitation.succeeded` ou `objective-invitation.failed`, sous le même `requestId`.
-- **Une instance de workflow par demande, qui finit.** Le runtime garde son état final et libère sa mémoire
+- **Une instance de workflow par invitation**, qui attend la réponse et finit avec elle (voir plus bas). Une demande
+  rejetée finit aussitôt. Le runtime garde l'état final et libère sa mémoire
   ([ADR 0010](./0010-runtime-des-workflows-et-bus-d-evenements.md)).
+
+### Répondre (28 décembre 2026)
+
+Accepter et refuser prolongent le même workflow, `ObjectiveInvitationWorkflow` : son instance naît avec
+l'invitation, attend la réponse, et finit quand l'invité accepte ou refuse. Un workflow par geste aurait
+passé le relais par la base, sans rien pour ordonner deux gestes simultanés. Chaque réponse reste asynchrone :
+`202 { requestId }`, puis `objective-invitation.accept.succeeded` ou `.failed`,
+`objective-invitation.decline.succeeded` ou `.failed`.
+
+- **La table fait foi, pas l'instance.** Chaque réponse commence par relire l'invitation. L'unicité et la liste des
+  invitations d'une personne ont besoin de la table, le stockage des workflows ne cherchant que par clé ; et une
+  sauvegarde d'état ratée n'est que journalisée. L'instance se rebâtit donc depuis la table quand son état manque
+  ou ne se relit plus, ce qui arrivera : une invitation peut attendre des semaines, et la machine changer.
+- **La clé est l'id de l'invitation, préfixé** (`objective-invitation:<id>`). Le stockage est commun aux workflows
+  et cet id vient de l'URL : sans préfixe, l'id d'un objectif ouvrirait l'état de son assistant.
+- **Une réponse à la fois.** Celles qui arrivent pendant une étape attendent leur tour, et chacune a son issue. Entre
+  accepter et refuser, la première l'emporte. Chaque fait annoncé porte donc sa demande (`requestId`, `userId`).
+- **Un échec ramène à l'attente** : une panne, ou la réponse de quelqu'un d'autre, ne ferme pas l'invitation. Il en va
+  de même d'une panne pendant l'enregistrement de l'invitation, qui ne dit pas si elle s'est écrite.
+- **Accepter** : trouver l'invitation ; vérifier que son adresse est celle du compte ; vérifier que l'objectif existe
+  toujours ; enregistrer la collaboration ; effacer l'invitation. **Refuser** : les deux premières étapes, puis effacer.
+  On peut refuser une invitation sur un objectif supprimé.
+- **Le destinataire se vérifie dans le workflow**, pas par `@RequiresAccess` : OpenFGA ne connaît pas les
+  invitations, qui visent une adresse et non un compte. C'est donc cette étape qui protège
+  `GetInvitationQuery` et `RemoveInvitationCommand`, qui ne prennent aucun id de personne.
+- **Un seul refus, `INVITATION_NOT_FOUND`**, que l'invitation n'existe plus, soit adressée à quelqu'un d'autre
+  ou vise un objectif supprimé.
+- **La collaboration est la relation `reader`** du modèle OpenFGA. Elle rend `participant`, qui ouvre la
+  consultation des participants. Inviter reste au propriétaire.
+- **La collaboration s'enregistre avant que l'invitation s'efface**, faute de transaction commune aux deux
+  bases : une panne entre les deux laisse une invitation qu'on peut accepter de nouveau. L'ordre inverse
+  pourrait la perdre sans rien donner. Refuser à ce moment-là échoue, et efface l'invitation restée : la
+  personne est déjà collaboratrice.
 
 ## Conséquences
 
@@ -55,9 +89,16 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
   ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md)). Un échec est journalisé.
 - **Pas de clé étrangère vers l'objectif**, puisque la ressource est générique : le supprimer laisse ses
   invitations. Il faudra les effacer, comme sa relation dans OpenFGA.
-- **L'état final d'une demande reste dans le stockage des workflows** (Firestore), avec l'adresse invitée.
-  C'est une trace technique, que rien ne lit ; « aucun historique » vaut pour les invitations.
-- **Une demande interrompue par un arrêt du serveur est perdue** : personne ne redemande sa clé, et aucun
-  événement ne le dit.
+- **L'état d'une invitation, final compris, reste dans le stockage des workflows** (Firestore), avec l'adresse
+  invitée. C'est une trace technique ; « aucun historique » vaut pour les invitations.
+- **Une réponse interrompue par un arrêt du serveur reprend à la réponse suivante**, avant elle : une acceptation
+  interrompue l'emporte sur un refus envoyé après le redémarrage. Une demande d'inviter interrompue avant son
+  écriture est perdue, et aucun événement ne le dit.
+- **Annuler sera une réponse de plus** dans la même machine, à la suite des autres : une acceptation en cours se
+  terminera avant.
+- **Une seule instance de l'API** : la file des réponses est dans la mémoire du processus qui héberge l'instance
+  (ADR 0010).
+- **Un collaborateur peut être invité de nouveau**, puisque son invitation a disparu. Accepter ne change alors
+  rien.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.

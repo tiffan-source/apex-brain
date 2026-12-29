@@ -1,5 +1,5 @@
 # Qui peut faire quoi dans Apex (docs/adr/0015-openfga-decide-de-l-acces.md).
-# Les relations (`owner`) sont des faits qu'on écrit. Le reste, OpenFGA l'en déduit : qui participe, et ce que
+# Les relations (`owner`, `reader`) sont des faits qu'on écrit. Le reste, OpenFGA l'en déduit : qui participe, et ce que
 # chacun peut faire (`can_*`).
 model
   schema 1.1
@@ -9,8 +9,9 @@ type user
 type objective
   relations
     define owner: [user]
+    define reader: [user]
 
-    define participant: owner
+    define participant: owner or reader
 
-    define can_view_participants: owner
+    define can_view_participants: participant
     define can_invite: owner

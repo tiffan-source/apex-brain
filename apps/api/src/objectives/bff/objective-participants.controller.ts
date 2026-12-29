@@ -17,7 +17,7 @@ export class ObjectiveParticipantsController {
   @RequiresAccess({ resource: 'objective', relation: 'can_view_participants', idParam: 'objectiveId' })
   @ApiOperation({
     operationId: 'getObjectiveParticipants',
-    summary: 'Qui participe à un objectif : son propriétaire, seul pour l’instant',
+    summary: 'Qui participe à un objectif : son propriétaire et ses collaborateurs',
   })
   @ApiResponse({ status: 200, schema: openApiSchema(objectiveParticipantsResponseSchema) })
   @ApiResponse({ status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() })

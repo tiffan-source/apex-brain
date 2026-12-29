@@ -1,25 +1,31 @@
-import type { OnApplicationShutdown } from '@nestjs/common';
+import type { OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { Inject, Module } from '@nestjs/common';
+import { Authorization } from '@org/authorization';
 import { IdGenerator } from '@org/chore';
 import { EventPublisher } from '@org/event-bus';
-import { AddInvitationCommand } from '@org/invitation';
+import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
 import { IsMainObjectiveQuery } from '@org/objective';
-import type { InviteToObjectiveWorkflowDependencies } from '@org/objective-invitation';
+import type { ObjectiveInvitationWorkflowDependencies } from '@org/objective-invitation';
 import {
+  CollaborationService,
   InvitationService,
-  InviteToObjectiveWorkflow,
+  ObjectiveInvitationWorkflow,
   ObjectiveService,
   UserService,
 } from '@org/objective-invitation';
 import { GetUserByEmailQuery } from '@org/user';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 import { nestWorkflowLogger } from '../workflows/nest-workflow-logger';
+import { InvitationController } from './invitation.controller';
 import { ObjectiveInvitationController } from './objective-invitation.controller';
 import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-handlers';
 
-/** Inviter sur un objectif (docs/adr/0016) : le workflow, construit avec ses dépendances. */
+/** À quelle fréquence libérer la mémoire des invitations qui attendent une réponse. */
+const EVICTION_INTERVAL_MS = 5 * 60_000;
+
+/** Inviter sur un objectif, accepter, refuser (docs/adr/0016) : le workflow, construit avec ses dépendances. */
 @Module({
-  controllers: [ObjectiveInvitationController],
+  controllers: [ObjectiveInvitationController, InvitationController],
   providers: [
     ObjectiveInvitationEventHandlers,
     {
@@ -34,23 +40,34 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
     },
     {
       provide: InvitationService,
-      useFactory: (addInvitation: AddInvitationCommand) => new InvitationService(addInvitation),
-      inject: [AddInvitationCommand],
+      useFactory: (
+        addInvitation: AddInvitationCommand,
+        getInvitation: GetInvitationQuery,
+        removeInvitation: RemoveInvitationCommand,
+      ) => new InvitationService(addInvitation, getInvitation, removeInvitation),
+      inject: [AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand],
     },
     {
-      provide: InviteToObjectiveWorkflow,
+      provide: CollaborationService,
+      useFactory: (authorization: Authorization) => new CollaborationService(authorization),
+      inject: [Authorization],
+    },
+    {
+      provide: ObjectiveInvitationWorkflow,
       useFactory: (
         objectiveService: ObjectiveService,
         userService: UserService,
         invitationService: InvitationService,
+        collaborationService: CollaborationService,
         idGenerator: IdGenerator,
-        workflowStates: InviteToObjectiveWorkflowDependencies['workflowStates'],
+        workflowStates: ObjectiveInvitationWorkflowDependencies['workflowStates'],
         eventPublisher: EventPublisher,
       ) =>
-        new InviteToObjectiveWorkflow({
+        new ObjectiveInvitationWorkflow({
           objectiveService,
           userService,
           invitationService,
+          collaborationService,
           idGenerator,
           workflowStates,
           eventPublisher,
@@ -60,6 +77,7 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
         ObjectiveService,
         UserService,
         InvitationService,
+        CollaborationService,
         IdGenerator,
         WorkflowStateStore,
         EventPublisher,
@@ -67,11 +85,19 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
     },
   ],
 })
-export class ObjectiveInvitationModule implements OnApplicationShutdown {
-  constructor(@Inject(InviteToObjectiveWorkflow) private readonly workflow: InviteToObjectiveWorkflow) {}
+export class ObjectiveInvitationModule implements OnModuleInit, OnApplicationShutdown {
+  private evictionTimer?: NodeJS.Timeout;
 
-  /** Pas d'éviction à programmer, à la différence de l'assistant : une demande finie quitte seule la mémoire. */
-  onApplicationShutdown(): Promise<void> {
-    return this.workflow.shutdown();
+  constructor(@Inject(ObjectiveInvitationWorkflow) private readonly workflow: ObjectiveInvitationWorkflow) {}
+
+  /** Une invitation peut attendre des semaines : elle n'a pas à rester en mémoire. */
+  onModuleInit(): void {
+    this.evictionTimer = setInterval(() => void this.workflow.evictIdle(), EVICTION_INTERVAL_MS);
+    this.evictionTimer.unref();
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    clearInterval(this.evictionTimer);
+    await this.workflow.shutdown();
   }
 }

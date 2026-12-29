@@ -17,8 +17,12 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
-import { AddInvitationCommand } from '@org/invitation';
-import { InMemoryAddInvitationCommand } from '@org/invitation/testing';
+import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
+import {
+  InMemoryAddInvitationCommand,
+  InMemoryGetInvitationQuery,
+  InMemoryRemoveInvitationCommand,
+} from '@org/invitation/testing';
 import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
@@ -93,6 +97,11 @@ export async function createTestApp(
         useValue: new InMemoryGetUserByEmailQuery(() => auth.accounts.values()),
       },
       { provide: AddInvitationCommand, useValue: invitations },
+      { provide: GetInvitationQuery, useValue: new InMemoryGetInvitationQuery(invitations.invitations) },
+      {
+        provide: RemoveInvitationCommand,
+        useValue: new InMemoryRemoveInvitationCommand(invitations.invitations),
+      },
       { provide: AuthProvider, useValue: auth },
       { provide: Authorization, useValue: options.authorization ?? authorization },
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },

@@ -13,6 +13,8 @@ export * from './lib/objectives/bff/get-objective-tree.query';
 // invitations
 
 export * from './lib/invitation/commands/add-invitation.command';
+export * from './lib/invitation/commands/remove-invitation.command';
+export * from './lib/invitation/queries/get-invitation.query';
 
 // user
 
