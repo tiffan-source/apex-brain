@@ -27,4 +27,18 @@ export class CollaborationService implements ICollaborationActor {
       resource: { type: 'objective', id: objectiveId },
     });
   }
+
+  /** Seule la personne connectée peut abandonner son droit. La propriété reste intacte. */
+  async leaveObjective(userId: string, objectiveId: string): Promise<'left' | 'owner' | 'absent'> {
+    const resource = { type: 'objective', id: objectiveId };
+    if (await this.authorization.check({ userId, relation: 'owner', resource })) return 'owner';
+    if (!(await this.isCollaborator(userId, objectiveId))) return 'absent';
+
+    await Promise.all(
+      Object.values(RELATION_OF_RIGHT).map((relation) =>
+        this.authorization.deleteRelationship({ userId, relation, resource }),
+      ),
+    );
+    return 'left';
+  }
 }

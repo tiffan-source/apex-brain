@@ -17,6 +17,7 @@ import { GetUserByEmailQuery } from '@org/user';
 import { WorkflowStateStore } from '@org/workflow-runtime';
 import { nestWorkflowLogger } from '../workflows/nest-workflow-logger';
 import { InvitationController } from './invitation.controller';
+import { ObjectiveCollaboratorController } from './objective-collaborator.controller';
 import { ObjectiveInvitationController } from './objective-invitation.controller';
 import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-handlers';
 
@@ -25,7 +26,7 @@ const EVICTION_INTERVAL_MS = 5 * 60_000;
 
 /** Inviter sur un objectif, accepter, refuser, annuler (docs/adr/0016) : le workflow, construit avec ses dépendances. */
 @Module({
-  controllers: [ObjectiveInvitationController, InvitationController],
+  controllers: [ObjectiveInvitationController, InvitationController, ObjectiveCollaboratorController],
   providers: [
     ObjectiveInvitationEventHandlers,
     {

@@ -45,7 +45,7 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
 | 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé) |
 | 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `NOT_FOUND` (route) |
-| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
+| 409 | `OWNER_CANNOT_LEAVE`, `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
 | 429 | `TOO_MANY_REQUESTS` |
 | 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `UNKNOWN_ERROR` |
 
@@ -183,8 +183,20 @@ cache sans tout relire :
   a été supprimé, ce qui n'empêche pas de refuser) ou `UNKNOWN_ERROR` (une panne : on peut répondre de nouveau).
 - Deux réponses à la fois, ou une réponse et une annulation, se traitent l'une après l'autre : la première l'emporte, l'autre reçoit
   `INVITATION_NOT_FOUND`.
-- **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
+- **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants et quitter l'objectif. Les autres
   routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
+
+### Quitter un objectif
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `POST /v2/objectives/{objectiveId}/leave` | `leaveObjective` | — | `204` |
+
+Le serveur identifie la personne par son jeton. Il retire son droit sur ce seul objectif avant de répondre.
+Une nouvelle invitation est possible. Aucun rôle particulier n'est exigé.
+
+- `409 OWNER_CANNOT_LEAVE` si la personne est propriétaire de l'objectif.
+- `404 OBJECTIVE_NOT_FOUND` si l'objectif est inconnu ou si la personne n'y participe pas ou plus.
 
 ### Lectures BFF
 
