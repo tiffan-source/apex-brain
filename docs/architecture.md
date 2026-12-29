@@ -94,6 +94,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
     (`OBJECTIVE_NOT_FOUND`).
   - *Enregistrer une relation* : `Authorization.writeRelationship`, avant de créer la ressource. La
     création d'un objectif le fait (`ObjectivesV2Controller.create`) ; le métier n'en sait rien.
+  - *Effacer une relation* : `Authorization.deleteRelationship`. Quitter un objectif le fait
+    (`CollaborationService.leave`).
   - *Un nouveau geste* : une permission `can_…` de plus dans le modèle. *Une nouvelle ressource* : un type
     de plus dans le modèle, et son code `<TYPE>_NOT_FOUND` dans `apps/api/src/http/api-error.ts`. Ni la
     garde, ni le port, ni l'adaptateur ne changent.
@@ -125,6 +127,10 @@ domaine, rien hors du dossier `bff/` ne les lit.
   attend la réponse de l'invité et finit quand il accepte ou refuse, ou quand le propriétaire annule. La table fait foi : chaque réponse y relit
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
+  Quitter met fin à cette collaboration sans workflow ni événement : `ObjectiveCollaborationController` appelle
+  `CollaborationService.leave`, qui lit ce que la personne est pour l'objectif (le propriétaire ne part pas) et
+  n'efface que sa relation. La réponse donne l'issue ; la route n'a pas de `@RequiresAccess`, la garde ne sachant
+  répondre que `404`.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,
@@ -236,7 +242,7 @@ Deux exemples : `CounterWorkflow`, le plus petit possible
 | Unitaires | `libs/*/src/**/*.spec.ts`, `workflows/*/src/**/*.spec.ts` | toute l'infrastructure (doublures en mémoire) | `npx nx run-many -t vite:test` |
 | e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, OpenFGA | `npx nx vite:test api` |
 | Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
-| Intégration, OpenFGA | `apps/api/test/integration/` (`authorization…`, `objective-participants…`, `objective-invitation…`) | Supabase, Gemini, Firestore (mémoire) | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api`, un serveur lancé ([`libs/openfga`](../libs/openfga/README.md)) |
+| Intégration, OpenFGA | `apps/api/test/integration/` (`authorization…`, `objective-participants…`, `objective-invitation…`, `objective-collaboration…`) | Supabase, Gemini, Firestore (mémoire) | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api`, un serveur lancé ([`libs/openfga`](../libs/openfga/README.md)) |
 
 Les doublures en mémoire suivent les règles des vrais adaptateurs (filtre par propriétaire,
 écriture par champ, élément absent introuvable, un même id inséré deux fois refusé comme par

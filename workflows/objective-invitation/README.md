@@ -41,6 +41,10 @@ accept() | decline() | cancel()
   `AddInvitationCommand`, `GetInvitationQuery` et `RemoveInvitationCommand`, `CollaborationService` sur
   `Authorization`. Aucun cas d'usage, aucun dépôt.
 - Ses erreurs sont dans `errors/`.
+- **Quitter l'objectif ne passe pas par le workflow** : le geste ne touche que l'autorisation, et n'attend personne.
+  `CollaborationService.leave` rend son issue (`Result`) : la collaboration de la personne a pris fin,
+  `OWNER_CANNOT_LEAVE` pour le propriétaire, `OBJECTIVE_NOT_FOUND` pour qui n'y collabore pas. L'API l'appelle
+  directement, sans garde : le geste lit lui-même ce que la personne est pour l'objectif.
 - Le droit d'inviter ou d'annuler ne se vérifie pas ici : OpenFGA le décide à l'entrée de l'API (`can_invite`). Que l'invitation
   soit adressée à qui y répond se vérifie au contraire ici : OpenFGA ne connaît pas les invitations.
 - Une réponse interrompue par un arrêt du serveur reprend à la réponse suivante, avant elle.

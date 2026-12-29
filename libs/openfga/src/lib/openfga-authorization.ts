@@ -1,5 +1,10 @@
 import { Authorization, CheckRequest, ListUsersRequest, Relationship } from '@org/authorization';
-import { ClientWriteRequestOnDuplicateWrites, CredentialsMethod, OpenFgaClient } from '@openfga/sdk';
+import {
+  ClientWriteRequestOnDuplicateWrites,
+  ClientWriteRequestOnMissingDeletes,
+  CredentialsMethod,
+  OpenFgaClient,
+} from '@openfga/sdk';
 
 export type OpenFgaConfig = {
   apiUrl: string;
@@ -58,6 +63,15 @@ export class OpenFgaAuthorization extends Authorization {
       [{ user: `user:${userId}`, relation, object: `${resource.type}:${resource.id}` }],
       // Le SDK réessaie après une coupure : la relation peut alors être déjà enregistrée.
       { conflict: { onDuplicateWrites: ClientWriteRequestOnDuplicateWrites.Ignore } },
+    );
+  }
+
+  async deleteRelationship({ userId, relation, resource }: Relationship): Promise<void> {
+    await this.client.deleteTuples(
+      [{ user: `user:${userId}`, relation, object: `${resource.type}:${resource.id}` }],
+      // Sans cela, OpenFGA refuse d'effacer une relation qui n'existe pas : or deux demandes peuvent se croiser,
+      // et le SDK réessaie après une coupure.
+      { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } },
     );
   }
 }

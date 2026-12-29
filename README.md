@@ -55,7 +55,7 @@ libs/ai/                  Capacité générique de génération IA
 libs/authorization/       L'autorisation : qui a quelle relation avec quelle ressource
 libs/supabase|gemini|firebase|openfga/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant
-workflows/objective-invitation/  Inviter une personne sur un objectif, accepter, refuser
+workflows/objective-invitation/  Inviter une personne sur un objectif, accepter, refuser, annuler ; quitter l'objectif
 supabase/                 Schéma de la base (migrations)
 docs/                     Plan, architecture, décisions, contrat de l'API
 ```

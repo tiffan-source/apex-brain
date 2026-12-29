@@ -111,6 +111,32 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
   acceptation qui a donné le droit sans pouvoir effacer l'invitation l'emporte aussi : annuler efface l'invitation
   restée, mais échoue.
 
+### Quitter (29 décembre 2026)
+
+`POST /v2/objectives/{objectiveId}/leave` : le collaborateur met fin lui-même à sa collaboration. Sa relation
+s'efface d'OpenFGA, et la route répond `204`.
+
+- **Pas de workflow, ni d'événement** : le geste ne touche qu'OpenFGA, ne traverse aucun domaine, n'attend personne et
+  n'a rien à ordonner. La réponse donne donc l'issue, comme le prévoyait
+  l'[ADR 0012](./0012-collaboration-sur-un-objectif.md). `CollaborationService`, qui sait déjà quelle relation donne un
+  droit, porte le geste et sa règle ; l'API l'appelle.
+- **Des faits, pas une permission.** La garde ne sait répondre que `404`, or le propriétaire doit apprendre pourquoi
+  il ne part pas : la route n'a pas de `@RequiresAccess`, et le geste lit lui-même ce que la personne est pour
+  l'objectif.
+
+  | Elle est… | Réponse |
+  |---|---|
+  | propriétaire | `409 OWNER_CANNOT_LEAVE` : elle n'y collabore pas, elle le possède, et il ne change pas de propriétaire |
+  | collaboratrice | `204`, sa relation est effacée |
+  | ni l'un ni l'autre | `404 OBJECTIVE_NOT_FOUND`, la réponse faite à tout étranger |
+
+- **La propriété l'emporte** : un propriétaire qui aurait aussi un droit de collaborateur reçoit `409`, et le garde.
+- **On ne quitte que pour soi** : la personne vient du jeton, et seule sa relation sur cet objectif s'efface.
+- **Rien d'autre à défaire** : la relation est la collaboration. La personne redevient étrangère, et une nouvelle
+  invitation réussit.
+- **Effacer une relation qui n'existe plus ne change rien** (`Authorization.deleteRelationship`) : deux départs
+  simultanés réussissent tous les deux.
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -129,5 +155,8 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
 - **Une acceptation simultanée peut échapper à la vérification** : si l'invité accepte entre celle-ci et
   l'enregistrement, un collaborateur garde une invitation en attente, faute de transaction commune aux deux
   bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
+- **Quitter ne ferme pas une invitation restée en attente** (une acceptation qui a donné le droit sans pouvoir
+  l'effacer, ou simultanée à une nouvelle invitation) : la personne partie peut l'accepter, et revenir. Le propriétaire
+  l'a invitée, et peut annuler.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.
