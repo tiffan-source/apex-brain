@@ -5,7 +5,7 @@ import { Authorization, CheckRequest, ListUsersRequest, Relationship } from '../
  * pour l'API tant qu'OpenFGA n'est pas configuré : rien n'est alors accordé, et tout est refusé.
  */
 export class InMemoryAuthorization extends Authorization {
-  private readonly granted: CheckRequest[] = [];
+  private granted: CheckRequest[] = [];
 
   /** Accorder une relation, telle quelle : rien d'autre n'en est déduit. */
   grant(request: CheckRequest): void {
@@ -15,6 +15,16 @@ export class InMemoryAuthorization extends Authorization {
   /** Aucune règle ici : la relation est gardée, mais aucune permission n'en découle. */
   async writeRelationship(relationship: Relationship): Promise<void> {
     if (!(await this.check(relationship))) this.grant(relationship);
+  }
+
+  async deleteRelationship({ userId, relation, resource }: Relationship): Promise<void> {
+    this.granted = this.granted.filter(
+      (grant) =>
+        grant.userId !== userId ||
+        grant.relation !== relation ||
+        grant.resource.type !== resource.type ||
+        grant.resource.id !== resource.id,
+    );
   }
 
   async check({ userId, ...asked }: CheckRequest): Promise<boolean> {
