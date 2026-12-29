@@ -11,6 +11,7 @@ est prise ; son issue n'arrive que par un événement (`events/`), et personne n
 invite()
   vérifier l'objectif          OBJECTIVE_NOT_FOUND       ┐
   vérifier le destinataire     CANNOT_INVITE_YOURSELF    ├─► fin
+  vérifier la collaboration    ALREADY_COLLABORATOR      │
   enregistrer                  ALREADY_INVITED           ┘
     │   objective-invitation.succeeded | .failed
     ▼

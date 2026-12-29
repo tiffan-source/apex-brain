@@ -11,6 +11,15 @@ const RELATION_OF_RIGHT: Record<ProposedRight, string> = { read: 'reader' };
 export class CollaborationService implements ICollaborationActor {
   constructor(private readonly authorization: Authorization) {}
 
+  async isCollaborator(userId: string, objectiveId: string): Promise<boolean> {
+    const held = await Promise.all(
+      Object.values(RELATION_OF_RIGHT).map((relation) =>
+        this.authorization.check({ userId, relation, resource: { type: 'objective', id: objectiveId } }),
+      ),
+    );
+    return held.includes(true);
+  }
+
   addCollaborator({ userId, objectiveId, right }: AddCollaboratorInput): Promise<void> {
     return this.authorization.writeRelationship({
       userId,

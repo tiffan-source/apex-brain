@@ -120,7 +120,7 @@ domaine, rien hors du dossier `bff/` ne les lit.
 - **Invitation** ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md)) :
   `libs/invitation` est générique (un type et un id de ressource) et ne connaît pas les objectifs ;
   `workflows/objective-invitation` relie objectif, personne et invitation, et porte les règles qui les
-  traversent (ne pas s'inviter soi-même). La route prend la demande (`202`), l'issue est un
+  traversent (ne pas s'inviter soi-même, ni inviter un collaborateur). La route prend la demande (`202`), l'issue est un
   événement. `ObjectiveInvitationWorkflow` porte toute la vie de l'invitation : une instance par invitation, qui
   attend la réponse de l'invité et finit quand il accepte ou refuse. La table fait foi : chaque réponse y relit
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la

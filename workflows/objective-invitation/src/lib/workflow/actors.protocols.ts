@@ -71,6 +71,9 @@ export type AddCollaboratorInput = {
 };
 
 export abstract class ICollaborationActor {
+  /** La personne a-t-elle déjà un droit de collaborateur sur l'objectif, quel qu'il soit ? */
+  abstract isCollaborator(userId: string, objectiveId: string): Promise<boolean>;
+
   /** Donner ce droit à la personne sur l'objectif. Le lui donner de nouveau ne change rien. */
   abstract addCollaborator(input: AddCollaboratorInput): Promise<void>;
 }
