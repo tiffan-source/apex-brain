@@ -45,7 +45,7 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
 | 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé) |
 | 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `NOT_FOUND` (route) |
-| 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
+| 409 | `USER_ALREADY_EXIST`, `OWNER_CANNOT_LEAVE`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
 | 429 | `TOO_MANY_REQUESTS` |
 | 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `UNKNOWN_ERROR` |
 
@@ -183,8 +183,23 @@ cache sans tout relire :
   a été supprimé, ce qui n'empêche pas de refuser) ou `UNKNOWN_ERROR` (une panne : on peut répondre de nouveau).
 - Deux réponses à la fois, ou une réponse et une annulation, se traitent l'une après l'autre : la première l'emporte, l'autre reçoit
   `INVITATION_NOT_FOUND`.
-- **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
-  routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
+- Un collaborateur peut consulter les participants et quitter l'objectif. La lecture de l'arbre reste
+  réservée au propriétaire.
+
+### Quitter un objectif partagé
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `POST /v2/objectives/{objectiveId}/leave` | `leaveObjective` | — | `204` |
+
+Tout collaborateur peut quitter l'objectif, y compris avec un compte standard. Le jeton identifie la
+personne qui part. L'API répond `204` une fois son droit retiré. Les autres participants, les autres
+objectifs et le contenu de l'arbre restent intacts. Le propriétaire peut l'inviter de nouveau.
+
+- Le propriétaire reçoit `409 OWNER_CANNOT_LEAVE` et garde ses droits.
+- Une personne extérieure ou déjà partie reçoit `404 OBJECTIVE_NOT_FOUND`, comme pour un objectif
+  inexistant ou supprimé.
+- En cas de panne, l'API répond `500 UNKNOWN_ERROR`.
 
 ### Lectures BFF
 

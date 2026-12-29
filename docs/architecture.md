@@ -55,8 +55,9 @@ Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du 
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
 (les droits Akari de chaque rôle) aussi. L'accès à une ressource se vérifie lui aussi à l'entrée de
-l'API, auprès d'OpenFGA ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) : une seule route le
-demande pour l'instant, les autres filtrent encore sur l'id du propriétaire.
+l'API, auprès d'OpenFGA ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)). La consultation des participants,
+l'invitation, l'annulation et le départ passent par cette garde. Les commandes qui modifient l'arbre
+filtrent encore sur l'id du propriétaire.
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -125,6 +126,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
   attend la réponse de l'invité et finit quand il accepte ou refuse, ou quand le propriétaire annule. La table fait foi : chaque réponse y relit
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
+  Quand un **collaborateur quitte l'objectif**, l'API appelle directement `CollaborationService.leaveObjective`.
+  Le service vérifie la propriété et efface le droit du compte connecté par `Authorization.deleteRelationship`.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,

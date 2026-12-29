@@ -325,6 +325,72 @@ describe.skipIf(!openFgaTestUrl)('Inviter sur un objectif, contre OpenFGA (inté
     ]);
   });
 
+  it('Bilal quitte le tournoi, perd aussitôt son accès et peut accepter une nouvelle invitation', async () => {
+    const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
+    const accepted = recordEvents<ObjectiveInvitationAcceptSucceededEvent>(
+      t.app,
+      'objective-invitation.accept.succeeded',
+    );
+    const alice = t.signIn('alice@apex.test', ['premium']);
+    const bilal = t.signIn('bilal@apex.test');
+    const carole = t.signIn('carole@apex.test');
+    const david = t.signIn('david@apex.test');
+    const as = ({ authorization }: typeof alice) => ({ Authorization: authorization });
+    const create = async (title: string) =>
+      (await t.http().post('/v2/objectives').set(as(alice)).send({ title }).expect(201)).body.id;
+    const tournoi = await create('Organiser un tournoi');
+    const voyage = await create('Préparer un voyage');
+    const participants = (who: typeof alice, id = tournoi) =>
+      t.http().get(`/v2/bff/objectives/${id}/participants`).set(as(who));
+    const leave = (who: typeof alice) => t.http().post(`/v2/objectives/${tournoi}/leave`).set(as(who));
+    const share = async (id: string, email: string, who: typeof alice) => {
+      const index = invited.length;
+      await t
+        .http()
+        .post(`/v2/objectives/${id}/invitations`)
+        .set(as(alice))
+        .send({ email, right: 'read' })
+        .expect(202);
+      await vi.waitFor(() => expect(invited).toHaveLength(index + 1));
+      const { invitationId } = invited[index].payload;
+      await t.http().post(`/v2/invitations/${invitationId}/accept`).set(as(who)).expect(202);
+      await vi.waitFor(() =>
+        expect(accepted[index]?.payload).toMatchObject({ invitationId, userId: who.id }),
+      );
+      return invitationId;
+    };
+
+    const first = await share(tournoi, 'bilal@apex.test', bilal);
+    await share(tournoi, 'carole@apex.test', carole);
+    await share(voyage, 'bilal@apex.test', bilal);
+    expect((await leave(alice).expect(409)).body.error.code).toBe('OWNER_CANNOT_LEAVE');
+    expect((await participants(bilal).expect(200)).body.participants).toHaveLength(3);
+
+    await leave(bilal).expect(204);
+    const refused = await participants(bilal).expect(404);
+    expect(refused.body.error.code).toBe('OBJECTIVE_NOT_FOUND');
+    expect(refused.body).toEqual((await participants(david).expect(404)).body);
+    expect((await leave(bilal).expect(404)).body).toEqual((await leave(david).expect(404)).body);
+
+    const remaining = (await participants(carole).expect(200)).body.participants;
+    expect(remaining).toHaveLength(2);
+    expect(remaining).toContainEqual({ id: alice.id, isOwner: true });
+    expect(remaining).toContainEqual({ id: carole.id, isOwner: false });
+    await participants(bilal, voyage).expect(200);
+
+    // L'invitation déjà consommée ne permet pas à Bilal de revenir.
+    const rejected = recordEvents<ObjectiveInvitationAcceptFailedEvent>(
+      t.app,
+      'objective-invitation.accept.failed',
+    );
+    await t.http().post(`/v2/invitations/${first}/accept`).set(as(bilal)).expect(202);
+    await vi.waitFor(() => expect(rejected[0]?.payload.code).toBe('INVITATION_NOT_FOUND'));
+    await participants(bilal).expect(404);
+
+    expect(await share(tournoi, 'bilal@apex.test', bilal)).not.toBe(first);
+    await participants(bilal).expect(200);
+  });
+
   it("Alice ne peut plus inviter sur un objectif qu'elle a supprimé, même si OpenFGA l'en dit encore propriétaire", async () => {
     const failed = recordEvents<ObjectiveInvitationFailedEvent>(t.app, 'objective-invitation.failed');
     const alice = t.signIn('alice@apex.test', ['premium']);

@@ -51,6 +51,20 @@ describe.skipIf(!openFgaTestUrl)('OpenFgaAuthorization, contre OpenFGA (intégra
     await expect(canRead('bilal', 'c1')).resolves.toBe(true);
   });
 
+  it('efface une relation et les permissions qui en découlent, même en cas de nouvel essai', async () => {
+    const relationship = {
+      userId: 'alice',
+      relation: 'reader',
+      resource: { type: 'conversation', id: 'c1' },
+    };
+    await expect(canRead('alice', 'c1')).resolves.toBe(true);
+
+    await authorization.deleteRelationship(relationship);
+    await authorization.deleteRelationship(relationship);
+
+    await expect(canRead('alice', 'c1')).resolves.toBe(false);
+  });
+
   it("refuse un id qu'OpenFGA ne sait pas lire, au lieu d'en faire une panne", async () => {
     for (const id of ['inconnu', 'a b', 'c1#reader', 'c1:c2', '*', '', 'x'.repeat(300)]) {
       expect([id, await canRead('alice', id)]).toEqual([id, false]);

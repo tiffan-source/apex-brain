@@ -111,6 +111,17 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
   acceptation qui a donné le droit sans pouvoir effacer l'invitation l'emporte aussi : annuler efface l'invitation
   restée, mais échoue.
 
+### Quitter l'objectif (29 décembre 2026)
+
+Une fois l'invitation acceptée, le workflow est terminé. Le départ agit directement sur la collaboration.
+`POST /v2/objectives/{objectiveId}/leave` identifie la personne par son jeton. La route répond `204` après
+la suppression de sa relation de lecture sur cet objectif. Le propriétaire peut alors l'inviter à nouveau.
+
+La garde vérifie `can_request_leave`, une permission propre à cette commande. Tout participant peut
+faire la demande. Le propriétaire reçoit ainsi `409 OWNER_CANNOT_LEAVE` même s'il a aussi un droit
+de lecture. Les tiers et les anciens collaborateurs reçoivent `404 OBJECTIVE_NOT_FOUND`.
+La route vérifie aussi l'existence de l'objectif principal, car une relation peut survivre à sa suppression.
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -130,4 +141,4 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
   l'enregistrement, un collaborateur garde une invitation en attente, faute de transaction commune aux deux
   bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
-  (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.
+  (`FGA_MODEL_ID`). La route de départ exige la version qui définit `can_request_leave`.

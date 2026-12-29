@@ -15,3 +15,5 @@ type objective
 
     define can_view_participants: participant
     define can_invite: owner
+    # Le propriétaire peut faire la demande et recevoir OWNER_CANNOT_LEAVE. Un tiers ne voit pas l'objectif.
+    define can_request_leave: participant
