@@ -46,7 +46,10 @@ export type ObjectiveInvitationSucceededEvent = BusEvent<
   InvitationRequest & { invitationId: string }
 >;
 
-/** Aucune invitation n'a été annoncée : `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED`, `OBJECTIVE_NOT_FOUND`, ou une panne. */
+/**
+ * Aucune invitation n'a été annoncée : `CANNOT_INVITE_YOURSELF`, `ALREADY_COLLABORATOR`, `ALREADY_INVITED`,
+ * `OBJECTIVE_NOT_FOUND`, ou une panne.
+ */
 export type ObjectiveInvitationFailedEvent = BusEvent<
   typeof OBJECTIVE_INVITATION_EVENTS.failed,
   InvitationRequest & FailureReason

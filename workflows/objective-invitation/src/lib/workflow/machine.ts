@@ -1,4 +1,5 @@
 import { assign, emit, enqueueActions, fromPromise, setup } from 'xstate';
+import { AlreadyCollaboratorError } from '../errors/already-collaborator.error';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
 import { CannotInviteYourselfError } from '../errors/cannot-invite-yourself.error';
 import { InvitationNotFoundError } from '../errors/invitation-not-found.error';
@@ -21,7 +22,7 @@ export type MachineDependencies = {
   userService: IUserActor;
   /** Faire l'invitation, la relire, l'effacer. */
   invitationService: IInvitationActor;
-  /** Faire de l'invité un collaborateur. */
+  /** L'invité collabore-t-il déjà ? En faire un collaborateur. */
   collaborationService: ICollaborationActor;
 };
 
@@ -58,8 +59,9 @@ const requestOf = ({ gesture, requestId, userId }: InvitationContext) => ({ gest
 /**
  * La vie d'une invitation sur un objectif : une instance par invitation, de la demande à la réponse.
  *
- *     inviter : vérifier l'objectif ─► vérifier le destinataire ─► enregistrer
- *                      └──────────────────────┴──────────► rejetée     │
+ *     inviter : vérifier l'objectif ─► vérifier le destinataire ─► vérifier qu'il ne collabore pas ─► enregistrer
+ *                      └──────────────────────┴─────────────────────────────┴──────► rejetée ◄────────────┤
+ *                                                                       ┌────────────────────────────────┘
  *                                                                       ▼
  *        ┌───────────── refus ou panne ────────────────────► en attente d'une réponse
  *        │                                                              │
@@ -96,6 +98,15 @@ export const getMachine = (deps: MachineDependencies) =>
           throw new CannotInviteYourselfError();
         }
       }),
+      checkNotCollaborator: fromPromise<void, InvitationContext>(
+        async ({ input: { recipient, objectiveId } }) => {
+          // Sans compte, on ne collabore à rien.
+          const userId = await deps.userService.findUserIdByEmail(recipient);
+          if (userId !== null && (await deps.collaborationService.isCollaborator(userId, objectiveId))) {
+            throw new AlreadyCollaboratorError(objectiveId);
+          }
+        },
+      ),
       invite: fromPromise<void, InviteToObjectiveInput>(async ({ input }) => {
         const { alreadyInvited } = await deps.invitationService.invite(input);
         if (alreadyInvited) throw new AlreadyInvitedError(input.objectiveId);
@@ -191,6 +202,17 @@ export const getMachine = (deps: MachineDependencies) =>
           checkingRecipient: {
             invoke: {
               src: 'checkNotOneself',
+              input: ({ context }) => context,
+              onDone: 'checkingCollaboration',
+              onError: {
+                target: '#rejected',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          checkingCollaboration: {
+            invoke: {
+              src: 'checkNotCollaborator',
               input: ({ context }) => context,
               onDone: 'recording',
               onError: {

@@ -132,7 +132,8 @@ cache sans tout relire :
   | `objective-invitation.succeeded` | `{ requestId, userId, objectiveId, invitationId }` |
   | `objective-invitation.failed` | `{ requestId, userId, objectiveId, code, message }` |
 
-  `code` : `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED` (cette adresse, sur cet objectif),
+  `code` : `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED` (cette adresse a une invitation en attente sur cet
+  objectif), `ALREADY_COLLABORATOR` (son titulaire collabore déjà à cet objectif : son droit ne change pas),
   `OBJECTIVE_NOT_FOUND` (supprimé entre-temps) ou `UNKNOWN_ERROR` (une panne).
 - L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès.
 

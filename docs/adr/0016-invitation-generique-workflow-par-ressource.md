@@ -83,6 +83,18 @@ passé le relais par la base, sans rien pour ordonner deux gestes simultanés. C
   pourrait la perdre sans rien donner. Refuser à ce moment-là échoue, et efface l'invitation restée : la
   personne est déjà collaboratrice.
 
+### Refuser d'inviter un collaborateur (29 décembre 2026)
+
+Une fois l'invitation acceptée, elle disparaît : l'unicité de la table ne protège plus de rien. Une étape du workflow,
+juste avant d'enregistrer, demande donc à OpenFGA si le titulaire de l'adresse a déjà un droit de collaborateur sur
+cet objectif, et refuse par `ALREADY_COLLABORATOR`.
+
+- **Rien n'est gardé ailleurs** : la relation d'OpenFGA est la collaboration. L'effacer (retrait, départ) suffira à
+  rendre une nouvelle invitation possible.
+- **C'est un fait qu'on vérifie, pas un accès** : l'étape lit les relations enregistrées qui donnent un droit
+  (`reader`), et non une permission `can_*`.
+- **Une panne d'OpenFGA refuse l'invitation** (`UNKNOWN_ERROR`), plutôt que d'en faire une à tort.
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -98,7 +110,8 @@ passé le relais par la base, sans rien pour ordonner deux gestes simultanés. C
   terminera avant.
 - **Une seule instance de l'API** : la file des réponses est dans la mémoire du processus qui héberge l'instance
   (ADR 0010).
-- **Un collaborateur peut être invité de nouveau**, puisque son invitation a disparu. Accepter ne change alors
-  rien.
+- **Une acceptation simultanée peut échapper à la vérification** : si l'invité accepte entre celle-ci et
+  l'enregistrement, un collaborateur garde une invitation en attente, faute de transaction commune aux deux
+  bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.

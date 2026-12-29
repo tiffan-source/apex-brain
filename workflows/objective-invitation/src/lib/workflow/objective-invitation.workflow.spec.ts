@@ -81,6 +81,7 @@ describe('ObjectiveInvitationWorkflow', () => {
       authorization.listUsers({ relation: 'reader', resource: { type: 'objective', id: 'o1' } });
 
     return {
+      db,
       objectiveService,
       addInvitation,
       removeInvitation,
@@ -160,6 +161,44 @@ describe('ObjectiveInvitationWorkflow', () => {
       expect(invitations).toHaveLength(1);
       // Il ne reste que celle de Carole, qui attend sa réponse.
       await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(1));
+    });
+
+    it.each(['bilal@apex.test', ' BILAL@Apex.test '])(
+      "n'invite pas un collaborateur (« %s »), dont le droit ne change pas, mais l'invite sur un autre objectif",
+      async (recipient) => {
+        const { db, workflow, invitations, invite, invited, outcomeOf, readers } = setup();
+        seedObjective(db, { id: 'o2', ownerId: 'alice' });
+        await outcomeOf(workflow.accept({ userId: 'bilal', invitationId: await invited() }));
+
+        const { requestId, outcome } = await invite(recipient);
+
+        expect(outcome).toEqual({
+          id: expect.any(String),
+          type: 'objective-invitation.failed',
+          payload: {
+            requestId,
+            userId: 'alice',
+            objectiveId: 'o1',
+            code: 'ALREADY_COLLABORATOR',
+            message: expect.any(String),
+          },
+        });
+        expect(invitations).toEqual([]);
+        await expect(readers()).resolves.toEqual(['bilal']);
+        await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+
+        expect((await invite(recipient, 'o2')).outcome.type).toBe('objective-invitation.succeeded');
+      },
+    );
+
+    it("n'invite pas quand on ne peut pas savoir si la personne collabore déjà", async () => {
+      const { authorization, invitations, invite } = setup();
+      vi.spyOn(authorization, 'check').mockRejectedValue(new Error('OpenFGA injoignable'));
+
+      const { outcome } = await invite();
+
+      expect(outcome.payload).toMatchObject({ code: 'UNKNOWN_ERROR', message: 'OpenFGA injoignable' });
+      expect(invitations).toEqual([]);
     });
 
     it('annonce UNKNOWN_ERROR pour une panne', async () => {

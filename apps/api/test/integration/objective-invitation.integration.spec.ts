@@ -165,6 +165,54 @@ describe.skipIf(!openFgaTestUrl)('Inviter sur un objectif, contre OpenFGA (inté
     await vi.waitFor(() => expect(invited).toHaveLength(2));
   });
 
+  it("Alice ne peut pas réinviter Bilal sur le tournoi, où il collabore déjà, mais elle l'invite sur le voyage", async () => {
+    const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
+    const failed = recordEvents<ObjectiveInvitationFailedEvent>(t.app, 'objective-invitation.failed');
+    const accepted = recordEvents<ObjectiveInvitationAcceptSucceededEvent>(
+      t.app,
+      'objective-invitation.accept.succeeded',
+    );
+    const alice = t.signIn('alice@apex.test', ['premium']);
+    const bilal = t.signIn('bilal@apex.test');
+    const post = (path: string, who: { authorization: string }, body: object = {}) =>
+      t.http().post(path).set('Authorization', who.authorization).send(body);
+    const invite = (objectiveId: string, email: string) =>
+      post(`/v2/objectives/${objectiveId}/invitations`, alice, { email, right: 'read' });
+    const relationsOf = async (objectiveId: string) =>
+      (await openFga.relations.read({ object: `objective:${objectiveId}` })).tuples.map(({ key }) => key);
+
+    const { id: tournoi } = (await post('/v2/objectives', alice, { title: 'Organiser un tournoi' })).body;
+    const { id: voyage } = (await post('/v2/objectives', alice, { title: 'Préparer un voyage' })).body;
+    await invite(tournoi, 'bilal@apex.test');
+    await vi.waitFor(() => expect(invited).toHaveLength(1));
+    await post(`/v2/invitations/${invited[0].payload.invitationId}/accept`, bilal);
+    await vi.waitFor(() => expect(accepted).toHaveLength(1));
+    const before = await relationsOf(tournoi);
+    expect(before).toHaveLength(2);
+
+    // La même adresse, écrite autrement : la demande est prise, et c'est l'événement qui la refuse.
+    const again = await invite(tournoi, '  Bilal@Apex.TEST ');
+    expect(again.status).toBe(202);
+    await vi.waitFor(() => expect(failed).toHaveLength(1));
+    expect(failed[0].payload).toMatchObject({
+      requestId: again.body.requestId,
+      userId: alice.id,
+      objectiveId: tournoi,
+      code: 'ALREADY_COLLABORATOR',
+    });
+
+    // Ni invitation, ni droit de plus : celui de Bilal n'a pas bougé.
+    expect(t.invitations.invitations).toEqual([]);
+    expect(await relationsOf(tournoi)).toEqual(before);
+
+    // Collaborer au tournoi ne dit rien du voyage.
+    await invite(voyage, 'bilal@apex.test');
+    await vi.waitFor(() => expect(invited).toHaveLength(2));
+    expect(t.invitations.invitations).toMatchObject([
+      { recipient: 'bilal@apex.test', resource: { type: 'objective', id: voyage } },
+    ]);
+  });
+
   it("Alice ne peut plus inviter sur un objectif qu'elle a supprimé, même si OpenFGA l'en dit encore propriétaire", async () => {
     const failed = recordEvents<ObjectiveInvitationFailedEvent>(t.app, 'objective-invitation.failed');
     const alice = t.signIn('alice@apex.test', ['premium']);
