@@ -1,6 +1,8 @@
 import type {
   ObjectiveInvitationAcceptFailedEvent,
   ObjectiveInvitationAcceptSucceededEvent,
+  ObjectiveInvitationCancelFailedEvent,
+  ObjectiveInvitationCancelSucceededEvent,
   ObjectiveInvitationDeclineSucceededEvent,
   ObjectiveInvitationFailedEvent,
   ObjectiveInvitationSucceededEvent,
@@ -163,6 +165,116 @@ describe.skipIf(!openFgaTestUrl)('Inviter sur un objectif, contre OpenFGA (inté
 
     await invite();
     await vi.waitFor(() => expect(invited).toHaveLength(2));
+  });
+
+  it("Alice annule l'invitation de Bilal : l'ancien id ne sert plus à rien, et une nouvelle invitation réussit", async () => {
+    const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
+    const cancelled = recordEvents<ObjectiveInvitationCancelSucceededEvent>(
+      t.app,
+      'objective-invitation.cancel.succeeded',
+    );
+    const notCancelled = recordEvents<ObjectiveInvitationCancelFailedEvent>(
+      t.app,
+      'objective-invitation.cancel.failed',
+    );
+    const accepted = recordEvents<ObjectiveInvitationAcceptSucceededEvent>(
+      t.app,
+      'objective-invitation.accept.succeeded',
+    );
+    const refused = recordEvents<ObjectiveInvitationAcceptFailedEvent>(
+      t.app,
+      'objective-invitation.accept.failed',
+    );
+    const alice = t.signIn('alice@apex.test', ['premium']);
+    const bilal = t.signIn('bilal@apex.test', ['premium']);
+    const post = (path: string, who: { authorization: string }, body: object = {}) =>
+      t.http().post(path).set('Authorization', who.authorization).send(body);
+    const { id: tournoi } = (await post('/v2/objectives', alice, { title: 'Organiser un tournoi' })).body;
+    const { id: voyage } = (await post('/v2/objectives', alice, { title: 'Préparer un voyage' })).body;
+    const invite = () =>
+      post(`/v2/objectives/${tournoi}/invitations`, alice, { email: 'bilal@apex.test', right: 'read' });
+    const cancel = (who: { authorization: string }, objectiveId: string, invitationId: string) =>
+      t
+        .http()
+        .delete(`/v2/objectives/${objectiveId}/invitations/${invitationId}`)
+        .set('Authorization', who.authorization);
+    await invite();
+    await vi.waitFor(() => expect(invited).toHaveLength(1));
+    const { invitationId } = invited[0].payload;
+
+    // Par le mauvais objectif, même le sien, l'invitation reste intacte.
+    const elsewhere = await cancel(alice, voyage, invitationId);
+    expect(elsewhere.status).toBe(202);
+    await vi.waitFor(() => expect(notCancelled).toHaveLength(1));
+    expect(notCancelled[0].payload).toMatchObject({
+      requestId: elsewhere.body.requestId,
+      code: 'INVITATION_NOT_FOUND',
+    });
+    expect(t.invitations.invitations).toMatchObject([{ id: invitationId }]);
+
+    // Annuler est au propriétaire : l'invité, lui, refuse.
+    expect((await cancel(bilal, tournoi, invitationId)).status).toBe(404);
+    expect(t.invitations.invitations).toHaveLength(1);
+
+    const response = await cancel(alice, tournoi, invitationId);
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(cancelled).toHaveLength(1));
+    expect(cancelled[0].payload).toEqual({
+      requestId: response.body.requestId,
+      userId: alice.id,
+      invitationId,
+      objectiveId: tournoi,
+    });
+    expect(t.invitations.invitations).toEqual([]);
+
+    // Bilal a gardé l'ancien id : il n'obtient rien.
+    await post(`/v2/invitations/${invitationId}/accept`, bilal);
+    await vi.waitFor(() => expect(refused).toHaveLength(1));
+    expect(refused[0].payload.code).toBe('INVITATION_NOT_FOUND');
+    const relations = await openFga.relations.read({ object: `objective:${tournoi}` });
+    expect(relations.tuples).toHaveLength(1);
+
+    // La nouvelle invitation a un autre id, et s'accepte.
+    await invite();
+    await vi.waitFor(() => expect(invited).toHaveLength(2));
+    const { invitationId: newId } = invited[1].payload;
+    expect(newId).not.toBe(invitationId);
+    await post(`/v2/invitations/${newId}/accept`, bilal);
+    await vi.waitFor(() => expect(accepted).toHaveLength(1));
+  });
+
+  it('quand Alice annule pendant que Bilal accepte, une seule décision prend effet', async () => {
+    const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
+    const cancelled = recordEvents(t.app, 'objective-invitation.cancel.succeeded');
+    const notCancelled = recordEvents(t.app, 'objective-invitation.cancel.failed');
+    const accepted = recordEvents(t.app, 'objective-invitation.accept.succeeded');
+    const refused = recordEvents(t.app, 'objective-invitation.accept.failed');
+    const alice = t.signIn('alice@apex.test', ['premium']);
+    const bilal = t.signIn('bilal@apex.test');
+    const as = ({ authorization }: { authorization: string }) => ({ Authorization: authorization });
+
+    for (let round = 1; round <= 5; round++) {
+      const { id } = (await t.http().post('/v2/objectives').set(as(alice)).send({ title: 'Courir' })).body;
+      const invitationsPath = `/v2/objectives/${id}/invitations`;
+      await t.http().post(invitationsPath).set(as(alice)).send({ email: 'bilal@apex.test', right: 'read' });
+      await vi.waitFor(() => expect(invited).toHaveLength(round));
+      const { invitationId } = invited[round - 1].payload;
+      const acceptedBefore = accepted.length;
+
+      await Promise.all([
+        t.http().delete(`${invitationsPath}/${invitationId}`).set(as(alice)),
+        t.http().post(`/v2/invitations/${invitationId}/accept`).set(as(bilal)),
+      ]);
+
+      await vi.waitFor(() => {
+        expect(cancelled.length + accepted.length).toBe(round);
+        expect(notCancelled.length + refused.length).toBe(round);
+      });
+      // Celle qui a réussi est celle qui se voit : Bilal ne participe que s'il a accepté.
+      const participants = await t.http().get(`/v2/bff/objectives/${id}/participants`).set(as(bilal));
+      expect(participants.status).toBe(accepted.length > acceptedBefore ? 200 : 404);
+      expect(t.invitations.invitations).toEqual([]);
+    }
   });
 
   it("Alice ne peut pas réinviter Bilal sur le tournoi, où il collabore déjà, mais elle l'invite sur le voyage", async () => {

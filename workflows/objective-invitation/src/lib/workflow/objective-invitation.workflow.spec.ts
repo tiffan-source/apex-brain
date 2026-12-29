@@ -356,7 +356,117 @@ describe('ObjectiveInvitationWorkflow', () => {
     });
   });
 
+  describe('annuler', () => {
+    it("efface l'invitation et l'annonce ; l'ancien id ne sert plus à rien, et inviter de nouveau en donne un autre", async () => {
+      const { workflow, invitations, invited, outcomeOf, readers } = setup();
+      const invitationId = await invited();
+      const cancellation = { userId: 'alice', objectiveId: 'o1', invitationId };
+
+      const { requestId, outcome } = await outcomeOf(workflow.cancel(cancellation));
+
+      expect(outcome).toEqual({
+        id: expect.any(String),
+        type: 'objective-invitation.cancel.succeeded',
+        payload: { requestId, userId: 'alice', invitationId, objectiveId: 'o1' },
+      });
+      expect(invitations).toEqual([]);
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+
+      const newId = await invited();
+      expect(newId).not.toBe(invitationId);
+      const answer = { userId: 'bilal', invitationId };
+      for (const late of [workflow.accept(answer), workflow.decline(answer), workflow.cancel(cancellation)]) {
+        expect((await outcomeOf(late)).outcome.payload).toMatchObject({ code: 'INVITATION_NOT_FOUND' });
+      }
+      await expect(readers()).resolves.toEqual([]);
+      expect(invitations).toMatchObject([{ id: newId }]);
+    });
+
+    it.each(['avec', 'sans'])(
+      "depuis un autre objectif, échoue sans toucher à l'invitation (%s instance)",
+      async (instance) => {
+        const { workflow, invitations, invited, seedInvitation, outcomeOf } = setup();
+        if (instance === 'sans') await seedInvitation('i1', 'bilal@apex.test');
+        const invitationId = instance === 'sans' ? 'i1' : await invited();
+
+        const { requestId, outcome } = await outcomeOf(
+          workflow.cancel({ userId: 'alice', objectiveId: 'o2', invitationId }),
+        );
+
+        // L'événement ne dit pas sur quel objectif elle porte.
+        expect(outcome).toEqual({
+          id: expect.any(String),
+          type: 'objective-invitation.cancel.failed',
+          payload: {
+            requestId,
+            userId: 'alice',
+            invitationId,
+            code: 'INVITATION_NOT_FOUND',
+            message: expect.any(String),
+          },
+        });
+        expect(invitations).toHaveLength(1);
+
+        const { outcome: accepted } = await outcomeOf(workflow.accept({ userId: 'bilal', invitationId }));
+        expect(accepted.type).toBe('objective-invitation.accept.succeeded');
+      },
+    );
+
+    it('peut se refaire après une panne', async () => {
+      const { workflow, removeInvitation, invitations, invited, outcomeOf } = setup();
+      const cancellation = { userId: 'alice', objectiveId: 'o1', invitationId: await invited() };
+      vi.spyOn(removeInvitation, 'execute').mockRejectedValueOnce(new Error('base injoignable'));
+
+      expect((await outcomeOf(workflow.cancel(cancellation))).outcome.payload).toMatchObject({
+        code: 'UNKNOWN_ERROR',
+      });
+      expect((await outcomeOf(workflow.cancel(cancellation))).outcome.type).toBe(
+        'objective-invitation.cancel.succeeded',
+      );
+      expect(invitations).toEqual([]);
+    });
+  });
+
   describe('deux réponses à la fois', () => {
+    it.each([
+      ['accept', 'cancel', ['bilal']],
+      ['cancel', 'accept', []],
+      ['decline', 'cancel', []],
+      ['cancel', 'cancel', []],
+    ] as const)(
+      "%s puis %s, arrivée pendant l'effacement : la première l'emporte",
+      async (first, second, expected) => {
+        const { workflow, removeInvitation, invitations, invited, outcomeOf, readers } = setup();
+        const invitationId = await invited();
+        const send = (gesture: 'accept' | 'decline' | 'cancel') =>
+          gesture === 'cancel'
+            ? workflow.cancel({ userId: 'alice', objectiveId: 'o1', invitationId })
+            : workflow[gesture]({ userId: 'bilal', invitationId });
+        const remove = removeInvitation.execute.bind(removeInvitation);
+        let release: () => void = () => undefined;
+        const blocked = new Promise<void>((resolve) => (release = resolve));
+        const removing = vi.spyOn(removeInvitation, 'execute').mockImplementation(async (input) => {
+          await blocked;
+          return remove(input);
+        });
+
+        const one = outcomeOf(send(first));
+        await vi.waitFor(() => expect(removing).toHaveBeenCalled());
+        const two = send(second);
+        await two;
+        release();
+
+        expect((await one).outcome.type).toBe(`objective-invitation.${first}.succeeded`);
+        expect((await outcomeOf(two)).outcome).toMatchObject({
+          type: `objective-invitation.${second}.failed`,
+          payload: { code: 'INVITATION_NOT_FOUND' },
+        });
+        expect(removing).toHaveBeenCalledTimes(1);
+        expect(invitations).toEqual([]);
+        await expect(readers()).resolves.toEqual(expected);
+      },
+    );
+
     it.each([
       ['accept', 'decline', ['bilal']],
       ['decline', 'accept', []],
@@ -433,20 +543,28 @@ describe('ObjectiveInvitationWorkflow', () => {
       await expect(readers()).resolves.toEqual(['bilal']);
     });
 
-    it("n'annonce pas un refus à qui est déjà collaborateur, et efface l'invitation restée", async () => {
-      const { workflow, removeInvitation, invitations, invited, outcomeOf } = setup();
-      const answer = { userId: 'bilal', invitationId: await invited() };
-      vi.spyOn(removeInvitation, 'execute').mockRejectedValueOnce(new Error('base injoignable'));
-      await outcomeOf(workflow.accept(answer));
+    it.each(['decline', 'cancel'] as const)(
+      "%s : échoue quand l'invité est déjà devenu collaborateur, et efface l'invitation restée",
+      async (gesture) => {
+        const { workflow, removeInvitation, invitations, invited, outcomeOf, readers } = setup();
+        const answer = { userId: 'bilal', invitationId: await invited() };
+        vi.spyOn(removeInvitation, 'execute').mockRejectedValueOnce(new Error('base injoignable'));
+        await outcomeOf(workflow.accept(answer));
 
-      const { outcome } = await outcomeOf(workflow.decline(answer));
+        const { outcome } = await outcomeOf(
+          gesture === 'cancel'
+            ? workflow.cancel({ ...answer, userId: 'alice', objectiveId: 'o1' })
+            : workflow.decline(answer),
+        );
 
-      expect(outcome).toMatchObject({
-        type: 'objective-invitation.decline.failed',
-        payload: { code: 'INVITATION_NOT_FOUND' },
-      });
-      expect(invitations).toEqual([]);
-    });
+        expect(outcome).toMatchObject({
+          type: `objective-invitation.${gesture}.failed`,
+          payload: { code: 'INVITATION_NOT_FOUND' },
+        });
+        expect(invitations).toEqual([]);
+        await expect(readers()).resolves.toEqual(['bilal']);
+      },
+    );
   });
 
   describe("l'attente", () => {

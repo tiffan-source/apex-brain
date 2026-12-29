@@ -3,6 +3,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { UNKNOWN_ERROR } from '@org/chore';
 import type {
   ObjectiveInvitationAcceptFailedEvent,
+  ObjectiveInvitationCancelFailedEvent,
   ObjectiveInvitationDeclineFailedEvent,
   ObjectiveInvitationFailedEvent,
 } from '@org/objective-invitation';
@@ -38,6 +39,15 @@ export class ObjectiveInvitationEventHandlers {
     this.log(
       payload.code,
       `Decline ${payload.requestId} of invitation ${payload.invitationId}`,
+      payload.message,
+    );
+  }
+
+  @OnEvent(OBJECTIVE_INVITATION_EVENTS.cancelFailed)
+  logCancelFailure({ payload }: ObjectiveInvitationCancelFailedEvent): void {
+    this.log(
+      payload.code,
+      `Cancel ${payload.requestId} of invitation ${payload.invitationId}`,
       payload.message,
     );
   }

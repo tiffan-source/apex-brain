@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Inject, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Inject, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUserOutput } from '@org/auth';
 import { ObjectiveInvitationWorkflow } from '@org/objective-invitation';
@@ -46,5 +46,28 @@ export class ObjectiveInvitationController {
         right: body.right,
       }),
     );
+  }
+
+  /**
+   * Prendre la demande, sans en attendre l'issue. Pas de `@Roles` : qui n'est plus premium annule encore ce qu'il
+   * a proposé. La garde ne regarde que l'objectif ; que l'invitation porte sur lui, le workflow le vérifie.
+   */
+  @Delete(':invitationId')
+  @RequiresAccess({ resource: 'objective', relation: 'can_invite', idParam: 'objectiveId' })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    operationId: 'cancelInvitation',
+    summary: 'Annuler une invitation en attente sur un objectif, qui disparaît',
+    description: 'La demande est prise ; son issue est annoncée ensuite par un événement du serveur.',
+  })
+  @ApiResponse({ status: 202, schema: openApiSchema(invitationRequestResponseSchema) })
+  @ApiResponse({ status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() })
+  @ApiResponse({ status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() })
+  async cancel(
+    @CurrentUser() user: AuthenticatedUserOutput,
+    @Param('objectiveId', { schema: idSchema }) objectiveId: string,
+    @Param('invitationId', { schema: idSchema }) invitationId: string,
+  ) {
+    return unwrap(await this.workflow.cancel({ userId: user.id, objectiveId, invitationId }));
   }
 }

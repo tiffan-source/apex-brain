@@ -296,8 +296,9 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   collaborateur en lecture (relation `reader` d'OpenFGA) et l'invitation disparaît ; il consulte les
   participants, mais pas encore l'arbre. Fait (29 décembre 2026) : **refuser d'inviter un collaborateur**
   (`ALREADY_COLLABORATOR`) ; ce scénario est à rejouer après un retrait puis après un départ, quand ces deux
-  gestes existeront : une nouvelle invitation doit alors réussir. Restent notamment : ouvrir l'arbre aux collaborateurs, montrer à
-  l'invité ses invitations, annuler, l'e-mail
+  gestes existeront : une nouvelle invitation doit alors réussir. Fait (29 décembre 2026) : **étape 10, annuler une
+  invitation**. Restent notamment : ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au
+  propriétaire celles qu'il peut annuler, l'e-mail
   à une adresse sans compte, porter l'issue au client (ADR 0014), effacer les invitations d'un objectif
   supprimé, déployer OpenFGA, y
   reprendre les propriétaires des objectifs qui existent, effacer la relation d'un objectif supprimé, et

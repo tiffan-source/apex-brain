@@ -10,6 +10,7 @@ import {
 } from '../events/objective-invitation-events';
 import { toFailure } from './failure';
 import {
+  AnswerGesture,
   AnswerRequest,
   getMachine,
   InvitationAnnouncement,
@@ -33,6 +34,22 @@ export type ObjectiveInvitationWorkflowDependencies = MachineDependencies & {
 /** La réponse d'une personne à une invitation. */
 export type InvitationAnswerInput = { userId: string; invitationId: string };
 
+/** Les événements qui donnent l'issue de chaque réponse. */
+const ANSWER_EVENTS = {
+  accept: {
+    succeeded: OBJECTIVE_INVITATION_EVENTS.acceptSucceeded,
+    failed: OBJECTIVE_INVITATION_EVENTS.acceptFailed,
+  },
+  decline: {
+    succeeded: OBJECTIVE_INVITATION_EVENTS.declineSucceeded,
+    failed: OBJECTIVE_INVITATION_EVENTS.declineFailed,
+  },
+  cancel: {
+    succeeded: OBJECTIVE_INVITATION_EVENTS.cancelSucceeded,
+    failed: OBJECTIVE_INVITATION_EVENTS.cancelFailed,
+  },
+} as const;
+
 /**
  * Le stockage des états est commun à tous les workflows, et l'id d'une réponse vient de l'URL : sans ce préfixe,
  * répondre à « l'invitation » qui porte l'id d'un objectif ouvrirait l'état de son assistant.
@@ -42,11 +59,11 @@ const keyOf = (invitationId: string): string =>
 
 /**
  * Le workflow de l'invitation sur un objectif (docs/adr/0016) : une instance par invitation, qui naît avec elle,
- * attend la réponse de l'invité, et finit quand il accepte ou refuse. Il relie les domaines objectif, personne et
- * invitation, qui ne se connaissent pas, et porte les règles qui les traversent.
+ * attend la réponse de l'invité, et finit quand il accepte ou refuse, ou quand le propriétaire annule. Il relie
+ * les domaines objectif, personne et invitation, qui ne se connaissent pas, et porte les règles qui les traversent.
  *
  * Chaque geste prend la demande et rend son id, sans en attendre la fin : l'issue arrive par un événement
- * (`ObjectiveInvitationEvent`). Que la personne ait le droit d'inviter se vérifie avant, à l'entrée de l'API ; que
+ * (`ObjectiveInvitationEvent`). Que la personne ait le droit d'inviter, ou d'annuler, se vérifie avant, à l'entrée de l'API ; que
  * l'invitation soit adressée à qui y répond est une étape de la machine, OpenFGA ne connaissant pas les invitations.
  *
  * L'instance suit l'invitation, mais c'est la table qui fait foi : si son état stocké manque, elle se rebâtit.
@@ -99,22 +116,33 @@ export class ObjectiveInvitationWorkflow extends ApplicationWorkflow<
 
   /** Prendre l'acceptation de l'invité, qui deviendra collaborateur avec le droit proposé. */
   accept(input: InvitationAnswerInput): Promise<Result<{ requestId: string }>> {
-    return this.answer('accept', input);
+    return this.answer({ gesture: 'accept' }, input);
   }
 
   /** Prendre le refus de l'invité : l'invitation disparaîtra, sans rien lui donner. */
   decline(input: InvitationAnswerInput): Promise<Result<{ requestId: string }>> {
-    return this.answer('decline', input);
+    return this.answer({ gesture: 'decline' }, input);
+  }
+
+  /**
+   * Prendre l'annulation : l'invitation disparaîtra, si elle porte bien sur cet objectif. Que la personne puisse
+   * annuler sur celui-ci se vérifie avant, à l'entrée de l'API.
+   */
+  cancel({
+    objectiveId,
+    ...input
+  }: InvitationAnswerInput & { objectiveId: string }): Promise<Result<{ requestId: string }>> {
+    return this.answer({ gesture: 'cancel', fromObjectiveId: objectiveId }, input);
   }
 
   private answer(
-    gesture: AnswerRequest['gesture'],
+    gesture: AnswerGesture,
     { userId, invitationId }: InvitationAnswerInput,
   ): Promise<Result<{ requestId: string }>> {
     return runWithResult(
       async () => {
         const answer: AnswerRequest = {
-          gesture,
+          ...gesture,
           requestId: this.deps.idGenerator.generateId(),
           userId,
         };
@@ -173,20 +201,11 @@ export class ObjectiveInvitationWorkflow extends ApplicationWorkflow<
     }
 
     const answer = { requestId, userId, invitationId };
-    const isAccept = gesture === 'accept';
     return fact.type === 'succeeded'
-      ? {
-          id,
-          type: isAccept
-            ? OBJECTIVE_INVITATION_EVENTS.acceptSucceeded
-            : OBJECTIVE_INVITATION_EVENTS.declineSucceeded,
-          payload: { ...answer, objectiveId },
-        }
+      ? { id, type: ANSWER_EVENTS[gesture].succeeded, payload: { ...answer, objectiveId } }
       : {
           id,
-          type: isAccept
-            ? OBJECTIVE_INVITATION_EVENTS.acceptFailed
-            : OBJECTIVE_INVITATION_EVENTS.declineFailed,
+          type: ANSWER_EVENTS[gesture].failed,
           payload: { ...answer, code: fact.code, message: fact.message },
         };
   }

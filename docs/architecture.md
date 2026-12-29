@@ -122,7 +122,7 @@ domaine, rien hors du dossier `bff/` ne les lit.
   `workflows/objective-invitation` relie objectif, personne et invitation, et porte les règles qui les
   traversent (ne pas s'inviter soi-même, ni inviter un collaborateur). La route prend la demande (`202`), l'issue est un
   événement. `ObjectiveInvitationWorkflow` porte toute la vie de l'invitation : une instance par invitation, qui
-  attend la réponse de l'invité et finit quand il accepte ou refuse. La table fait foi : chaque réponse y relit
+  attend la réponse de l'invité et finit quand il accepte ou refuse, ou quand le propriétaire annule. La table fait foi : chaque réponse y relit
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
