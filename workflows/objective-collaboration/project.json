@@ -1,0 +1,10 @@
+{
+  "name": "objective-collaboration",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "workflows/objective-collaboration/src",
+  "projectType": "library",
+  "tags": ["type:workflow"],
+  "targets": {
+    "typecheck": {}
+  }
+}

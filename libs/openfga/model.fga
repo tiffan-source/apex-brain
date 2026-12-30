@@ -15,3 +15,4 @@ type objective
 
     define can_view_participants: participant
     define can_invite: owner
+    define can_remove_collaborator: owner
