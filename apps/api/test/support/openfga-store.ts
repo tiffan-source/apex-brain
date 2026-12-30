@@ -21,6 +21,17 @@ export async function createOpenFgaStore(model = readFileSync(modelFile, 'utf8')
     config: { apiUrl, storeId, modelId },
     /** Poser et retirer des relations, comme les données que le test prépare. */
     relations: store,
+    /** Les relations de ce type qu'on enregistre pour une personne ; les autres, OpenFGA les en déduit. */
+    recordedRelations: async (type: string): Promise<string[]> => {
+      const { authorization_model: written } = await store.readAuthorizationModel({
+        authorizationModelId: modelId,
+      });
+      const relations = written?.type_definitions.find((definition) => definition.type === type)?.metadata
+        ?.relations;
+      return Object.entries(relations ?? {})
+        .filter(([, { directly_related_user_types: users }]) => users?.some((user) => user.type === 'user'))
+        .map(([relation]) => relation);
+    },
     delete: () => store.deleteStore(),
   };
 }

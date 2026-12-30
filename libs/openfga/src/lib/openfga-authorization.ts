@@ -1,5 +1,10 @@
 import { Authorization, CheckRequest, ListUsersRequest, Relationship } from '@org/authorization';
-import { ClientWriteRequestOnDuplicateWrites, CredentialsMethod, OpenFgaClient } from '@openfga/sdk';
+import {
+  ClientWriteRequestOnDuplicateWrites,
+  ClientWriteRequestOnMissingDeletes,
+  CredentialsMethod,
+  OpenFgaClient,
+} from '@openfga/sdk';
 
 export type OpenFgaConfig = {
   apiUrl: string;
@@ -13,9 +18,9 @@ export type OpenFgaConfig = {
 
 /**
  * La forme d'un id dans Apex. À un id qu'il ne sait pas lire (une espace, `#`, `:`…), OpenFGA répond par une
- * erreur ; il ne désigne pourtant qu'une ressource qui n'existe pas.
+ * erreur ; il ne désigne pourtant qu'une ressource, ou une personne, qui n'existe pas.
  */
-const RESOURCE_ID = /^[\w-]{1,200}$/;
+const APEX_ID = /^[\w-]{1,200}$/;
 
 /** L'autorisation, décidée par OpenFGA d'après son modèle et les relations qu'il garde. */
 export class OpenFgaAuthorization extends Authorization {
@@ -32,7 +37,7 @@ export class OpenFgaAuthorization extends Authorization {
   }
 
   async check({ userId, relation, resource }: CheckRequest): Promise<boolean> {
-    if (!RESOURCE_ID.test(resource.id)) return false;
+    if (!APEX_ID.test(resource.id) || !APEX_ID.test(userId)) return false;
 
     const { allowed } = await this.client.check({
       user: `user:${userId}`,
@@ -58,6 +63,14 @@ export class OpenFgaAuthorization extends Authorization {
       [{ user: `user:${userId}`, relation, object: `${resource.type}:${resource.id}` }],
       // Le SDK réessaie après une coupure : la relation peut alors être déjà enregistrée.
       { conflict: { onDuplicateWrites: ClientWriteRequestOnDuplicateWrites.Ignore } },
+    );
+  }
+
+  async deleteRelationship({ userId, relation, resource }: Relationship): Promise<void> {
+    await this.client.deleteTuples(
+      [{ user: `user:${userId}`, relation, object: `${resource.type}:${resource.id}` }],
+      // Le SDK réessaie après une coupure : la relation peut alors être déjà effacée.
+      { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } },
     );
   }
 }

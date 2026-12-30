@@ -186,6 +186,28 @@ cache sans tout relire :
 - **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
   routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
 
+### Retirer un collaborateur
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `DELETE /v2/objectives/{objectiveId}/collaborators/{collaboratorId}` | `removeCollaborator` | — | `202 { requestId }` |
+
+- `collaboratorId` est l'id de la personne, tel que les participants le donnent. Elle perd tout droit sur l'objectif :
+  sa requête suivante y reçoit la réponse d'une personne étrangère. Les autres collaborateurs gardent leurs droits, et
+  elle garde les siens sur les autres objectifs. Le propriétaire peut l'inviter de nouveau.
+- Aucun rôle n'est exigé : qui n'est plus `premium` retire encore un collaborateur.
+- **`202` dit que la demande est prise**, comme pour inviter. La route ne refuse que `400` (les ids), `401`,
+  `404 OBJECTIVE_NOT_FOUND` (une personne qui n'est pas propriétaire de cet objectif), et `500` si OpenFGA ne répond pas.
+- L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :
+
+  | Événement | Charge |
+  |---|---|
+  | `objective-collaboration.remove.succeeded` | `{ requestId, userId, objectiveId, collaboratorId }` |
+  | `objective-collaboration.remove.failed` | `{ requestId, userId, objectiveId, collaboratorId, code, message }` |
+
+  `code` : `COLLABORATOR_NOT_FOUND` (cette personne ne collabore pas, ou plus, à cet objectif ; le propriétaire non plus)
+  ou `UNKNOWN_ERROR` (une panne : on peut retirer de nouveau).
+
 ### Lectures BFF
 
 Des lectures taillées pour les clients d'Apex (web et mobile), sans logique métier : un port que

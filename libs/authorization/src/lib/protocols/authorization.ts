@@ -15,7 +15,7 @@ export interface CheckRequest {
 /** La même question sans la personne : qui a cette relation avec cette ressource ? */
 export type ListUsersRequest = Omit<CheckRequest, 'userId'>;
 
-/** Un fait à enregistrer : cette personne a cette relation avec cette ressource. */
+/** Un fait, à enregistrer ou à effacer : cette personne a cette relation avec cette ressource. */
 export interface Relationship {
   userId: string;
   /** Une relation enregistrée du modèle (`owner`), jamais une permission (`can_…`) : celles-ci s'en déduisent. */
@@ -37,4 +37,7 @@ export abstract class Authorization {
 
   /** Enregistrer une relation. L'enregistrer de nouveau ne change rien ; une panne lève une erreur. */
   abstract writeRelationship(relationship: Relationship): Promise<void>;
+
+  /** Effacer une relation enregistrée. En effacer une qui n'existe pas ne change rien ; une panne lève une erreur. */
+  abstract deleteRelationship(relationship: Relationship): Promise<void>;
 }

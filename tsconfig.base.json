@@ -47,6 +47,7 @@
       "@org/firebase": ["./libs/firebase/src/index.ts"],
       "@org/openfga": ["./libs/openfga/src/index.ts"],
       "@org/ai-assistant": ["./workflows/ai-assistant/src/index.ts"],
+      "@org/objective-collaboration": ["./workflows/objective-collaboration/src/index.ts"],
       "@org/objective-invitation": ["./workflows/objective-invitation/src/index.ts"],
       "@org/workflow-runtime": ["./workflows/runtime/src/index.ts"],
       "@org/event-bus": ["./libs/event-bus/src/index.ts"]
