@@ -111,6 +111,25 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
   acceptation qui a donné le droit sans pouvoir effacer l'invitation l'emporte aussi : annuler efface l'invitation
   restée, mais échoue.
 
+### Écrire à une adresse sans compte (30 décembre 2026)
+
+Une fois l'invitation enregistrée, une étape écrit à l'adresse invitée si aucun compte confirmé ne la porte, pour
+l'inviter à rejoindre Apex. Le titulaire d'un compte confirmé ne reçoit rien : il verra l'invitation dans l'application.
+
+- **Seul un compte confirmé compte**, dans tout le workflow : `get_user_id_by_email` ne rend plus les autres. Un
+  compte non confirmé n'a pas prouvé que l'adresse est à lui. Il ne prive donc pas son titulaire de l'e-mail, et ne peut
+  ni accepter ni refuser.
+- **La recherche du compte précède l'enregistrement** (c'est celle qui vérifie la collaboration) : si elle échoue, rien
+  n'est écrit.
+- **Rien ne distingue les deux cas pour qui invite** : même `202`, même événement.
+- **L'e-mail ne nomme ni l'objectif, ni qui invite** : une faute de frappe dans l'adresse n'apprend rien à un inconnu, et
+  aucun texte écrit par une personne ne part au nom d'Apex. Il mène au client web (`WEB_APP_URL`).
+- **L'envoi est un mécanisme transversal**, comme l'autorisation : un port, `EmailSender` (`libs/email`), que Resend
+  implémente (`libs/resend`). `EMAIL_SENDER=memory` garde les e-mails en mémoire, sans rien envoyer. Le texte du message
+  appartient au workflow (`EmailService`).
+- **L'id de l'invitation sert de clé d'idempotence** : une étape rejouée après un arrêt du serveur n'envoie pas deux
+  e-mails (Resend retient la clé 24 heures).
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -129,5 +148,10 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
 - **Une acceptation simultanée peut échapper à la vérification** : si l'invité accepte entre celle-ci et
   l'enregistrement, un collaborateur garde une invitation en attente, faute de transaction commune aux deux
   bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
+- **Un arrêt du serveur pendant l'envoi peut laisser une invitation sans e-mail** : l'étape ne reprend qu'à la
+  réponse suivante. Annuler puis inviter de nouveau en envoie un.
+- **À déployer avec l'e-mail** : la migration `20261230120000`, un domaine d'envoi vérifié chez Resend, et
+  `RESEND_API_KEY`, `EMAIL_FROM`, `WEB_APP_URL`, sans lesquels l'API ne démarre pas (sauf `EMAIL_SENDER=memory`). La
+  confirmation des adresses doit être activée sur le projet Supabase.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.

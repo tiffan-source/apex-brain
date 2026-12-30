@@ -17,6 +17,7 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
+import { InMemoryEmailSender, EmailSender } from '@org/email';
 import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
 import {
   InMemoryAddInvitationCommand,
@@ -45,6 +46,7 @@ export const TEST_ENVIRONMENT = {
   GEMINI_API_KEY: 'gemini',
   WORKFLOW_STATE_STORE: 'memory',
   AKARI_ACCESS_STORE: 'memory',
+  EMAIL_SENDER: 'memory',
   CORS_ORIGINS: 'http://localhost:4200',
   // Assez haut pour que les tests ne butent pas sur la limitation de débit (testée à part).
   THROTTLE_DEFAULT_LIMIT: '10000',
@@ -57,7 +59,7 @@ class InMemoryAdaptersModule {}
 
 /**
  * L'application complète (modules, gardes, validation, filtre d'erreurs, configuration HTTP, événements),
- * branchée sur des doublures en mémoire à la place de Supabase, Gemini, Firestore et OpenFGA. `modules`
+ * branchée sur des doublures en mémoire à la place de Supabase, Gemini, Firestore, OpenFGA et Resend. `modules`
  * ajoute des modules propres à un test (des routes qui n'existent que pour lui) ; `authorization`
  * remplace l'autorisation en mémoire (par un vrai OpenFGA).
  */
@@ -70,6 +72,7 @@ export async function createTestApp(
   const chat = createInMemoryChatInfrastructure();
   const auth = new InMemoryAuthProvider();
   const authorization = new InMemoryAuthorization();
+  const emails = new InMemoryEmailSender();
   const ai = new ScriptedAIProvider();
   const workflowStates = new InMemoryWorkflowStateStore();
   const akariRules = new InMemoryAkariRuleSource();
@@ -104,6 +107,7 @@ export async function createTestApp(
       },
       { provide: AuthProvider, useValue: auth },
       { provide: Authorization, useValue: options.authorization ?? authorization },
+      { provide: EmailSender, useValue: emails },
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },
       { provide: AddMessageCommand, useValue: chat.addMessageCommand },
       { provide: InteractiveAIProvider, useValue: ai },
@@ -153,6 +157,7 @@ export async function createTestApp(
     chat,
     auth,
     authorization,
+    emails,
     ai,
     workflowStates,
     akariRules,

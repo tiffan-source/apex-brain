@@ -1,8 +1,10 @@
 import { Test } from '@nestjs/testing';
 import { AkariRuleSource, AkariUsageJournal } from '@org/akari-access';
 import { Authorization } from '@org/authorization';
+import { EmailSender, InMemoryEmailSender } from '@org/email';
 import { FirebaseAkariRuleSource, FirebaseAkariUsageJournal } from '@org/firebase';
 import { OpenFgaAuthorization } from '@org/openfga';
+import { ResendEmailSender } from '@org/resend';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
 import { loadEnvironment } from '../config/environment';
 import { ProductionAdaptersModule } from './production-adapters.module';
@@ -14,6 +16,7 @@ const adaptersFor = async (configuration: Record<string, string>) => {
     SUPABASE_PUBLISHABLE_KEY: 'publishable',
     SUPABASE_SECRET_KEY: 'secret',
     GEMINI_API_KEY: 'gemini',
+    EMAIL_SENDER: 'memory',
     ...configuration,
   });
 
@@ -70,5 +73,23 @@ describe('Adaptateurs de production : qui décide des accès', () => {
         resource: { type: 'objective', id: 'o1' },
       }),
     ).resolves.toBe(false);
+  });
+});
+
+describe("Adaptateurs de production : l'envoi des e-mails", () => {
+  const inMemory = { WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' };
+
+  it("Resend, ou la mémoire, d'où rien ne part", async () => {
+    const withResend = await adaptersFor({
+      ...inMemory,
+      EMAIL_SENDER: 'resend',
+      RESEND_API_KEY: 're_test',
+      EMAIL_FROM: 'Apex <apex@apex.test>',
+      WEB_APP_URL: 'https://apex.test',
+    });
+    expect(withResend.get(EmailSender)).toBeInstanceOf(ResendEmailSender);
+
+    const inMemoryOnly = await adaptersFor({ ...inMemory, EMAIL_SENDER: 'memory' });
+    expect(inMemoryOnly.get(EmailSender)).toBeInstanceOf(InMemoryEmailSender);
   });
 });

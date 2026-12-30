@@ -13,6 +13,7 @@ import { AuthProvider } from '@org/auth';
 import { Authorization, InMemoryAuthorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
+import { EmailSender, InMemoryEmailSender } from '@org/email';
 import {
   FirebaseAkariRuleSource,
   FirebaseAkariUsageJournal,
@@ -24,6 +25,7 @@ import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } fro
 import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { OpenFgaAuthorization } from '@org/openfga';
+import { ResendEmailSender } from '@org/resend';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
@@ -45,7 +47,7 @@ import { PORTS } from './ports';
 
 @Module({})
 export class ProductionAdaptersModule {
-  /** Les ports branchés sur Supabase, Gemini, Firestore et OpenFGA, d'après la configuration. */
+  /** Les ports branchés sur Supabase, Gemini, Firestore, OpenFGA et Resend, d'après la configuration. */
   static register(environment: Environment): DynamicModule {
     const supabase: Provider = {
       provide: SupabaseClientDataAccess,
@@ -134,6 +136,17 @@ export class ProductionAdaptersModule {
                   apiToken: environment.FGA_API_TOKEN,
                 })
               : new InMemoryAuthorization(),
+        },
+        // En mémoire, pour le développement : aucun e-mail ne part.
+        {
+          provide: EmailSender,
+          useFactory: () =>
+            environment.EMAIL_SENDER === 'memory'
+              ? new InMemoryEmailSender()
+              : new ResendEmailSender({
+                  apiKey: environment.RESEND_API_KEY as string,
+                  from: environment.EMAIL_FROM as string,
+                }),
         },
       ],
       exports: [...PORTS],

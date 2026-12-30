@@ -46,9 +46,9 @@ l'application NestJS `apps/api`.
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
 | `type:domain` | `objective`, `invitation`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
 | `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
-| `type:runtime` | `workflow-runtime`, `event-bus`, `authorization` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
+| `type:runtime` | `workflow-runtime`, `event-bus`, `authorization`, `email` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
 | `type:workflow` | `ai-assistant`, `objective-invitation`, `objective-collaboration` | `type:domain`, `user`, `type:runtime`, `type:kernel` | le reste de l'identité, l'infrastructure, NestJS |
-| `type:infra` | `supabase`, `gemini`, `firebase`, `openfga` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
+| `type:infra` | `supabase`, `gemini`, `firebase`, `openfga`, `resend` | `type:domain`, `type:identity`, `type:workflow`, `type:runtime`, `type:kernel` | — |
 | `type:app` | `api` | tout | — |
 
 Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du propriétaire
@@ -125,6 +125,7 @@ domaine, rien hors du dossier `bff/` ne les lit.
   attend la réponse de l'invité et finit quand il accepte ou refuse, ou quand le propriétaire annule. La table fait foi : chaque réponse y relit
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
+  Une adresse sans compte confirmé reçoit un e-mail, par `EmailSender` (`libs/email`, implémenté par `libs/resend`).
 - **Collaboration** ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)) : une fois l'invitation acceptée,
   `workflows/objective-collaboration` prend la suite. `ObjectiveCollaborationWorkflow` retire un collaborateur, avec une
   instance par demande : vérifier qu'il collabore, puis effacer ses relations dans OpenFGA. La route répond `202`,
@@ -238,7 +239,7 @@ Deux exemples : `CounterWorkflow`, le plus petit possible
 | Niveau | Où | Ce qu'ils remplacent | Commande |
 |---|---|---|---|
 | Unitaires | `libs/*/src/**/*.spec.ts`, `workflows/*/src/**/*.spec.ts` | toute l'infrastructure (doublures en mémoire) | `npx nx run-many -t vite:test` |
-| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, OpenFGA | `npx nx vite:test api` |
+| e2e HTTP | `apps/api/test/*.e2e.spec.ts` | Supabase, Gemini, Firestore, OpenFGA, Resend | `npx nx vite:test api` |
 | Intégration | `libs/supabase/src/integration/`, `apps/api/test/integration/` | Gemini (IA scriptée), Firestore (mémoire) | `npx nx run api:test-integration` et `SUPABASE_INTEGRATION=1 npx nx vite:test supabase`, après `supabase start` |
 | Intégration, OpenFGA | `apps/api/test/integration/` (`authorization…`, `objective-participants…`, `objective-invitation…`, `objective-collaboration…`) | Supabase, Gemini, Firestore (mémoire) | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api`, un serveur lancé ([`libs/openfga`](../libs/openfga/README.md)) |
 
