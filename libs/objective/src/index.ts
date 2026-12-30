@@ -18,6 +18,10 @@ export * from './lib/mappers/command-output.mapper';
 
 // Queries : des lectures sans règle métier.
 export * from './lib/queries/is-main-objective.query';
+export * from './lib/queries/get-main-objective-id.query';
+
+// Écritures que la garde d'autorisation précède : sans propriétaire.
+export * from './lib/commands/edit-task.command';
 
 export * from './lib/protocols/objective.repository';
 export * from './lib/protocols/task.repository';

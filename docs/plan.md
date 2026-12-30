@@ -299,7 +299,11 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   existera : une nouvelle invitation doit alors réussir. Fait (29 décembre 2026) : **étape 10, annuler une
   invitation**. Fait (30 décembre 2026) : **étape 12, retirer un collaborateur**, dans un workflow propre à la
   collaboration ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)), où quitter et changer un droit
-  viendront s'ajouter. Restent notamment : quitter un objectif, ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au
+  viendront s'ajouter. Fait (30 décembre 2026) : **étape 21, cocher un pas d'un objectif partagé**. Le modèle gagne la
+  relation `writer` et la permission `can_write` ; `completeTask` est la première commande de l'arbre à passer par la garde
+  (`@RequiresWriteInTree`), les autres suivront une à une (étapes 24 à 35). **Avant la mise en production** : le nouveau
+  modèle écrit dans OpenFGA (`FGA_MODEL_ID`), et les propriétaires des objectifs existants repris (étape 03), sinon ils ne
+  peuvent plus cocher leurs pas. Restent notamment : quitter un objectif, ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au
   propriétaire celles qu'il peut annuler, l'e-mail
   à une adresse sans compte, porter l'issue au client (ADR 0014), effacer les invitations d'un objectif
   supprimé, déployer OpenFGA, y

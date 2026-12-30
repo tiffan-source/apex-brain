@@ -21,7 +21,13 @@ import {
 } from '@org/firebase';
 import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@org/gemini';
 import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
-import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
+import {
+  EditTaskCommand,
+  GetMainObjectiveIdQuery,
+  IsMainObjectiveQuery,
+  ObjectiveRepository,
+  TaskRepository,
+} from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { OpenFgaAuthorization } from '@org/openfga';
 import {
@@ -29,6 +35,8 @@ import {
   SupabaseAuthServices,
   SupabaseClientDataAccess,
   SupabaseGetAllMessagesQuery,
+  SupabaseEditTaskCommand,
+  SupabaseGetMainObjectiveIdQuery,
   SupabaseGetObjectiveTreeQuery,
   SupabaseAddInvitationCommand,
   SupabaseGetInvitationQuery,
@@ -85,6 +93,8 @@ export class ProductionAdaptersModule {
         { provide: IdGenerator, useFactory: () => new UuidIdGenerator() },
         fromSupabase(ObjectiveRepository, (client) => new SupabaseObjectiveRepository(client)),
         fromSupabase(TaskRepository, (client) => new SupabaseTaskRepository(client)),
+        fromSupabase(EditTaskCommand, (client) => new SupabaseEditTaskCommand(client)),
+        fromSupabase(GetMainObjectiveIdQuery, (client) => new SupabaseGetMainObjectiveIdQuery(client)),
         fromSupabase(IsMainObjectiveQuery, (client) => new SupabaseIsMainObjectiveQuery(client)),
         fromSupabase(GetObjectiveTreeQuery, (client) => new SupabaseGetObjectiveTreeQuery(client)),
         fromSupabase(GetUserByEmailQuery, (client) => new SupabaseGetUserByEmailQuery(client)),
