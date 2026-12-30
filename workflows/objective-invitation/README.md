@@ -12,7 +12,8 @@ invite()
   vérifier l'objectif          OBJECTIVE_NOT_FOUND       ┐
   vérifier le destinataire     CANNOT_INVITE_YOURSELF    ├─► fin
   vérifier la collaboration    ALREADY_COLLABORATOR      │
-  enregistrer                  ALREADY_INVITED           ┘
+  enregistrer                  ALREADY_INVITED,          ┘
+                               OBJECTIVE_NOT_FOUND (supprimé entre-temps)
     │   objective-invitation.succeeded | .failed
     ▼
 en attente d'une réponse ◄──────────────────────────── refus ou panne

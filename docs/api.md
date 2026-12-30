@@ -108,7 +108,8 @@ cache sans tout relire :
 - `deleteObjective` vaut pour un objectif comme pour une étape, et emporte tout ce qui en dépend :
   ses étapes, leurs pas et, pour un objectif principal, sa conversation, ses messages et son
   assistant (arrêté même en plein tour). Supprimer une étape ne touche ni à son objectif, ni à sa
-  conversation. La suppression est définitive : il n'y a pas de corbeille.
+  conversation. Les invitations en attente sur l'objectif disparaissent avec lui : y répondre échoue par
+  `INVITATION_NOT_FOUND`. La suppression est définitive : il n'y a pas de corbeille.
 - Supprimer un élément déjà supprimé (double appui, nouvel essai après une coupure) répond `404` :
   le client peut le traiter comme un succès.
 - `importance` et `urgency` vont de 1 à 5 (à partir de 3 : important, urgent).
@@ -180,7 +181,7 @@ cache sans tout relire :
   | `objective-invitation.accept.failed`, `objective-invitation.decline.failed` | `{ requestId, userId, invitationId, code, message }` |
 
   `code` : `INVITATION_NOT_FOUND` (elle n'existe pas ou plus, est adressée à quelqu'un d'autre, ou son objectif
-  a été supprimé, ce qui n'empêche pas de refuser) ou `UNKNOWN_ERROR` (une panne : on peut répondre de nouveau).
+  a été supprimé) ou `UNKNOWN_ERROR` (une panne : on peut répondre de nouveau).
 - Deux réponses à la fois, ou une réponse et une annulation, se traitent l'une après l'autre : la première l'emporte, l'autre reçoit
   `INVITATION_NOT_FOUND`.
 - **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
