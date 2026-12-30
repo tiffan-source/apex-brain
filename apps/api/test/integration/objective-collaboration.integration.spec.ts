@@ -152,7 +152,7 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
 
     // Les relations qu'on enregistre pour une personne, propriété mise à part : un droit ajouté au modèle y sera.
     const rights = await openFga.recordedRelations('objective');
-    expect(rights).toEqual(expect.arrayContaining(['owner', 'reader']));
+    expect(rights).toEqual(expect.arrayContaining(['owner', 'reader', 'writer']));
     for (const relation of rights.filter((right) => right !== 'owner')) {
       await authorization.writeRelationship({ userId: 'bilal', relation, resource });
     }
