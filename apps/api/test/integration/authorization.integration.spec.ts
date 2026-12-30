@@ -10,7 +10,9 @@ type user
 type conversation
   relations
     define reader: [user]
+    define writer: [user]
     define can_read: reader
+    define can_write: writer
 `;
 
 describe.skipIf(!openFgaTestUrl)('OpenFgaAuthorization, contre OpenFGA (intégration)', () => {
@@ -68,6 +70,50 @@ describe.skipIf(!openFgaTestUrl)('OpenFgaAuthorization, contre OpenFGA (intégra
     await expect(canRead('alice', 'c1')).resolves.toBe(false);
     await expect(canRead('bilal', 'c1')).resolves.toBe(true);
     await expect(canRead('alice', 'c2')).resolves.toBe(true);
+  });
+
+  describe('remplacer une relation', () => {
+    const c1 = { type: 'conversation', id: 'c1' };
+    const canWrite = (userId: string) => authorization.check({ userId, relation: 'can_write', resource: c1 });
+    const replace = (userId: string, relation: string, newRelation: string) =>
+      authorization.replaceRelationship({ userId, relation, resource: c1 }, newRelation);
+
+    it('échange la relation, et les permissions qui en découlent', async () => {
+      await expect(replace('alice', 'reader', 'writer')).resolves.toBe(true);
+
+      await expect(canWrite('alice')).resolves.toBe(true);
+      await expect(canRead('alice', 'c1')).resolves.toBe(false);
+    });
+
+    it("rend false et n'écrit rien si la relation à remplacer n'existe pas", async () => {
+      await expect(replace('bilal', 'reader', 'writer')).resolves.toBe(false);
+      await expect(replace('a b', 'reader', 'writer')).resolves.toBe(false);
+
+      await expect(canWrite('bilal')).resolves.toBe(false);
+    });
+
+    it('réussit si la nouvelle relation existe déjà', async () => {
+      await authorization.writeRelationship({ userId: 'alice', relation: 'writer', resource: c1 });
+
+      await expect(replace('alice', 'reader', 'writer')).resolves.toBe(true);
+
+      await expect(canWrite('alice')).resolves.toBe(true);
+      await expect(canRead('alice', 'c1')).resolves.toBe(false);
+    });
+
+    it("lance une erreur pour une relation que le modèle ne connaît pas : ce n'est pas une absence", async () => {
+      await expect(replace('alice', 'reader', 'inconnue')).rejects.toThrow();
+      await expect(canRead('alice', 'c1')).resolves.toBe(true);
+    });
+
+    it('efface plusieurs relations à la fois, même si certaines manquent', async () => {
+      await authorization.deleteRelationships([
+        { userId: 'alice', relation: 'reader', resource: c1 },
+        { userId: 'alice', relation: 'writer', resource: c1 },
+      ]);
+
+      await expect(canRead('alice', 'c1')).resolves.toBe(false);
+    });
   });
 
   it("refuse un id qu'OpenFGA ne sait pas lire, au lieu d'en faire une panne", async () => {

@@ -208,6 +208,30 @@ cache sans tout relire :
   `code` : `COLLABORATOR_NOT_FOUND` (cette personne ne collabore pas, ou plus, à cet objectif ; le propriétaire non plus)
   ou `UNKNOWN_ERROR` (une panne : on peut retirer de nouveau).
 
+### Changer le droit d'un collaborateur
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` | `changeCollaboratorRight` | `{ right }` | `202 { requestId }` |
+
+- `right` vaut `read` ou `write`, et remplace le droit de la personne sur tout l'arbre, sans nouvelle invitation. Le
+  changement compte dès sa requête suivante. Redonner le droit qu'elle a déjà réussit sans rien changer.
+- **Changer un droit ne crée jamais un collaborateur** : qui ne collabore pas, ou plus, n'obtient rien.
+- Aucun rôle n'est exigé. Comme pour retirer, `202` dit que la demande est prise ; la route ne refuse que `400` (les
+  ids, `right`), `401`, `404 OBJECTIVE_NOT_FOUND` (une personne qui n'est pas propriétaire de cet objectif), et `500` si
+  OpenFGA ne répond pas.
+- **Aucune commande ne s'ouvre encore à l'écriture** : le droit est enregistré, et les commandes de l'arbre le liront
+  une à une.
+- L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :
+
+  | Événement | Charge |
+  |---|---|
+  | `objective-collaboration.change-right.succeeded` | `{ requestId, userId, objectiveId, collaboratorId, right }` |
+  | `objective-collaboration.change-right.failed` | `{ requestId, userId, objectiveId, collaboratorId, right, code, message }` |
+
+  `code` : `COLLABORATOR_NOT_FOUND` (cette personne ne collabore pas, ou plus, à cet objectif ; le propriétaire non plus)
+  ou `UNKNOWN_ERROR` (une panne : on peut recommencer).
+
 ### Lectures BFF
 
 Des lectures taillées pour les clients d'Apex (web et mobile), sans logique métier : un port que

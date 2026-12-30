@@ -298,8 +298,10 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   (`ALREADY_COLLABORATOR`) ; ce scénario, rejoué après un retrait, reste à rejouer après un départ, quand ce geste
   existera : une nouvelle invitation doit alors réussir. Fait (29 décembre 2026) : **étape 10, annuler une
   invitation**. Fait (30 décembre 2026) : **étape 12, retirer un collaborateur**, dans un workflow propre à la
-  collaboration ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)), où quitter et changer un droit
-  viendront s'ajouter. Restent notamment : quitter un objectif, ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au
+  collaboration ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)), où quitter
+  viendra s'ajouter. Fait (30 décembre 2026) : **étapes 22 et 23, changer le droit d'un collaborateur**, de l'écriture
+  à la lecture et inversement (relation `writer` d'OpenFGA) ; à rejouer en cochant un pas quand l'étape 21 existera.
+  Restent notamment : quitter un objectif, ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au
   propriétaire celles qu'il peut annuler, l'e-mail
   à une adresse sans compte, porter l'issue au client (ADR 0014), effacer les invitations d'un objectif
   supprimé, déployer OpenFGA, y

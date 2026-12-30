@@ -1,4 +1,4 @@
-import { Controller, Delete, HttpCode, HttpStatus, Inject, Param } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Inject, Param, Patch } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUserOutput } from '@org/auth';
 import { ObjectiveCollaborationWorkflow } from '@org/objective-collaboration';
@@ -7,7 +7,11 @@ import { RequiresAccess } from '../authorization/authorization.guard';
 import { openApiErrorSchema, openApiSchema } from '../http/openapi';
 import { unwrap } from '../http/result';
 import { idSchema } from '../http/schemas';
-import { collaborationRequestResponseSchema } from './objective-collaboration.schemas';
+import type { ChangeCollaboratorRightBody } from './objective-collaboration.schemas';
+import {
+  changeCollaboratorRightSchema,
+  collaborationRequestResponseSchema,
+} from './objective-collaboration.schemas';
 
 @ApiTags('objectives')
 @ApiBearerAuth()
@@ -39,5 +43,30 @@ export class ObjectiveCollaborationController {
     @Param('collaboratorId', { schema: idSchema }) collaboratorId: string,
   ) {
     return unwrap(await this.workflow.remove({ userId: user.id, objectiveId, collaboratorId }));
+  }
+
+  /** Comme `remove` : `202`, l'issue dans un événement, et aucun rôle exigé. */
+  @Patch(':collaboratorId/change-right')
+  @RequiresAccess({
+    resource: 'objective',
+    relation: 'can_change_collaborator_right',
+    idParam: 'objectiveId',
+  })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    operationId: 'changeCollaboratorRight',
+    summary: 'Donner la lecture ou l’écriture à un collaborateur, à la place de son droit',
+    description: 'La demande est prise ; son issue est annoncée ensuite par un événement du serveur.',
+  })
+  @ApiResponse({ status: 202, schema: openApiSchema(collaborationRequestResponseSchema) })
+  @ApiResponse({ status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() })
+  @ApiResponse({ status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() })
+  async changeRight(
+    @CurrentUser() user: AuthenticatedUserOutput,
+    @Param('objectiveId', { schema: idSchema }) objectiveId: string,
+    @Param('collaboratorId', { schema: idSchema }) collaboratorId: string,
+    @Body({ schema: changeCollaboratorRightSchema }) { right }: ChangeCollaboratorRightBody,
+  ) {
+    return unwrap(await this.workflow.changeRight({ userId: user.id, objectiveId, collaboratorId, right }));
   }
 }

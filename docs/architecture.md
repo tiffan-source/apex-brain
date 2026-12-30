@@ -126,9 +126,9 @@ domaine, rien hors du dossier `bff/` ne les lit.
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
 - **Collaboration** ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)) : une fois l'invitation acceptée,
-  `workflows/objective-collaboration` prend la suite. `ObjectiveCollaborationWorkflow` retire un collaborateur, avec une
-  instance par demande : vérifier qu'il collabore, puis effacer ses relations dans OpenFGA. La route répond `202`,
-  l'issue est un événement.
+  `workflows/objective-collaboration` prend la suite. `ObjectiveCollaborationWorkflow` retire un collaborateur (vérifier
+  qu'il collabore, puis effacer ses relations dans OpenFGA) ou change son droit (remplacer une relation par l'autre, en
+  une seule écriture), avec une instance par demande. La route répond `202`, l'issue est un événement.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,

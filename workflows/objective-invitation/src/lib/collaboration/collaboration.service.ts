@@ -1,8 +1,14 @@
 import { Authorization } from '@org/authorization';
 import { AddCollaboratorInput, ICollaborationActor, ProposedRight } from '../workflow/actors.protocols';
 
-/** La relation du modèle (`libs/openfga/model.fga`) qui donne chaque droit. */
+/** La relation du modèle (`libs/openfga/model.fga`) qui donne chaque droit qu'une invitation propose. */
 const RELATION_OF_RIGHT: Record<ProposedRight, string> = { read: 'reader' };
+
+/**
+ * Toutes celles qui font un collaborateur : son droit a pu changer depuis l'invitation
+ * (`workflows/objective-collaboration`).
+ */
+const COLLABORATOR_RELATIONS = ['reader', 'writer'];
 
 /**
  * L'acteur collaboration du workflow, branché sur `@org/authorization` : une collaboration est une relation du
@@ -13,7 +19,7 @@ export class CollaborationService implements ICollaborationActor {
 
   async isCollaborator(userId: string, objectiveId: string): Promise<boolean> {
     const held = await Promise.all(
-      Object.values(RELATION_OF_RIGHT).map((relation) =>
+      COLLABORATOR_RELATIONS.map((relation) =>
         this.authorization.check({ userId, relation, resource: { type: 'objective', id: objectiveId } }),
       ),
     );

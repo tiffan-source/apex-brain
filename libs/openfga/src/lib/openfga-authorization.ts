@@ -3,6 +3,8 @@ import {
   ClientWriteRequestOnDuplicateWrites,
   ClientWriteRequestOnMissingDeletes,
   CredentialsMethod,
+  ErrorCode,
+  FgaApiValidationError,
   OpenFgaClient,
 } from '@openfga/sdk';
 
@@ -58,19 +60,56 @@ export class OpenFgaAuthorization extends Authorization {
     return users.flatMap(({ object }) => (object ? [object.id] : []));
   }
 
-  async writeRelationship({ userId, relation, resource }: Relationship): Promise<void> {
+  async writeRelationship(relationship: Relationship): Promise<void> {
     await this.client.writeTuples(
-      [{ user: `user:${userId}`, relation, object: `${resource.type}:${resource.id}` }],
+      [toTuple(relationship)],
       // Le SDK réessaie après une coupure : la relation peut alors être déjà enregistrée.
       { conflict: { onDuplicateWrites: ClientWriteRequestOnDuplicateWrites.Ignore } },
     );
   }
 
-  async deleteRelationship({ userId, relation, resource }: Relationship): Promise<void> {
+  deleteRelationship(relationship: Relationship): Promise<void> {
+    return this.deleteRelationships([relationship]);
+  }
+
+  async deleteRelationships(relationships: Relationship[]): Promise<void> {
     await this.client.deleteTuples(
-      [{ user: `user:${userId}`, relation, object: `${resource.type}:${resource.id}` }],
+      relationships.map(toTuple),
       // Le SDK réessaie après une coupure : la relation peut alors être déjà effacée.
       { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } },
     );
   }
+
+  async replaceRelationship(relationship: Relationship, newRelation: string): Promise<boolean> {
+    if (!APEX_ID.test(relationship.resource.id) || !APEX_ID.test(relationship.userId)) return false;
+
+    try {
+      await this.client.write(
+        { deletes: [toTuple(relationship)], writes: [toTuple({ ...relationship, relation: newRelation })] },
+        {
+          conflict: {
+            // C'est ce refus qui dit que la relation à remplacer n'existe pas, ou plus.
+            onMissingDeletes: ClientWriteRequestOnMissingDeletes.Error,
+            onDuplicateWrites: ClientWriteRequestOnDuplicateWrites.Ignore,
+          },
+        },
+      );
+      return true;
+    } catch (error) {
+      if (
+        error instanceof FgaApiValidationError &&
+        error.apiErrorCode === ErrorCode.WriteFailedDueToInvalidInput
+      ) {
+        return false;
+      }
+      throw error;
+    }
+  }
 }
+
+/** Une relation d'Apex, telle qu'OpenFGA la garde. */
+const toTuple = ({ userId, relation, resource }: Relationship) => ({
+  user: `user:${userId}`,
+  relation,
+  object: `${resource.type}:${resource.id}`,
+});

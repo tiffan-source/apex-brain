@@ -1,4 +1,6 @@
 import type {
+  ObjectiveCollaborationChangeRightFailedEvent,
+  ObjectiveCollaborationChangeRightSucceededEvent,
   ObjectiveCollaborationRemoveFailedEvent,
   ObjectiveCollaborationRemoveSucceededEvent,
 } from '@org/objective-collaboration';
@@ -165,5 +167,101 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
 
     await vi.waitFor(() => expect(removed).toHaveLength(1));
     await expect(authorization.listUsers({ relation: 'participant', resource })).resolves.toEqual([alice.id]);
+  });
+
+  // Cocher un pas prouvera l'effet du droit d'écriture dès que cette commande passera par la garde (étape 21).
+  it("Alice fait passer Bilal de la lecture à l'écriture, le ramène à la lecture, puis le retire", async () => {
+    const authorization = new OpenFgaAuthorization(openFga.config);
+    const changed = recordEvents<ObjectiveCollaborationChangeRightSucceededEvent>(
+      t.app,
+      'objective-collaboration.change-right.succeeded',
+    );
+    const failed = recordEvents<ObjectiveCollaborationChangeRightFailedEvent>(
+      t.app,
+      'objective-collaboration.change-right.failed',
+    );
+    const removed = recordEvents<ObjectiveCollaborationRemoveSucceededEvent>(
+      t.app,
+      'objective-collaboration.remove.succeeded',
+    );
+    // Un compte standard : perdre son rôle premium n'empêche pas de changer un droit.
+    const alice = t.signIn('alice@apex.test');
+    const bilal = t.signIn('bilal@apex.test', ['premium']);
+    const carole = t.signIn('carole@apex.test');
+    const david = t.signIn('david@apex.test');
+    type Person = typeof alice;
+    const as = ({ authorization: bearer }: Person) => ({ Authorization: bearer });
+    const { id: tournoi } = (
+      await t.http().post('/v2/objectives').set(as(alice)).send({ title: 'Organiser un tournoi' })
+    ).body;
+    const resource = { type: 'objective', id: tournoi };
+    for (const { id: userId } of [bilal, carole]) {
+      await authorization.writeRelationship({ userId, relation: 'reader', resource });
+    }
+    const change = (who: Person, collaboratorId: string, right: string) =>
+      t
+        .http()
+        .patch(`/v2/objectives/${tournoi}/collaborators/${collaboratorId}/change-right`)
+        .set(as(who))
+        .send({ right });
+    const rights = async () => ({
+      readers: (await authorization.listUsers({ relation: 'reader', resource })).sort(),
+      writers: (await authorization.listUsers({ relation: 'writer', resource })).sort(),
+    });
+    /** La question que posera une commande d'écriture. */
+    const bilalCanWrite = () => authorization.check({ userId: bilal.id, relation: 'can_write', resource });
+    const participants = (who: Person) =>
+      t.http().get(`/v2/bff/objectives/${tournoi}/participants`).set(as(who));
+    const both = [bilal.id, carole.id].sort();
+
+    // Lui donner l'écriture ne demande pas de nouvelle invitation, et la redonner ne change rien.
+    for (const count of [1, 2]) {
+      const response = await change(alice, bilal.id, 'write');
+      expect(response.status).toBe(202);
+      await vi.waitFor(() => expect(changed).toHaveLength(count));
+      expect(changed[count - 1].payload).toMatchObject({
+        requestId: response.body.requestId,
+        right: 'write',
+      });
+      expect(await rights()).toEqual({ readers: [carole.id], writers: [bilal.id] });
+      expect(await bilalCanWrite()).toBe(true);
+    }
+    expect((await participants(bilal)).body.participants).toHaveLength(3);
+
+    // Changer un droit est réservé à Alice : Bilal n'y touche pas, même en écriture, ni au sien.
+    for (const who of [bilal, carole, david]) {
+      const refused = await change(who, carole.id, 'write');
+      expect(refused.status).toBe(404);
+      expect(refused.body.error.code).toBe('OBJECTIVE_NOT_FOUND');
+    }
+
+    // La lecture, deux fois aussi.
+    for (const count of [3, 4]) {
+      await change(alice, bilal.id, 'read');
+      await vi.waitFor(() => expect(changed).toHaveLength(count));
+      expect(await rights()).toEqual({ readers: both, writers: [] });
+      expect(await bilalCanWrite()).toBe(false);
+    }
+    expect((await participants(bilal)).status).toBe(200);
+
+    // De nouveau l'écriture, puis le retrait : il ne reste aucun droit à Bilal.
+    await change(alice, bilal.id, 'write');
+    await vi.waitFor(() => expect(changed).toHaveLength(5));
+    await t.http().delete(`/v2/objectives/${tournoi}/collaborators/${bilal.id}`).set(as(alice)).expect(202);
+    await vi.waitFor(() => expect(removed).toHaveLength(1));
+    expect((await participants(bilal)).status).toBe(404);
+    expect(await bilalCanWrite()).toBe(false);
+
+    // Changer un droit ne crée pas de collaborateur : Bilal retiré, David, Alice elle-même, un id illisible.
+    const absents = [bilal.id, david.id, alice.id, 'a%23b'].flatMap((id) => [
+      [id, 'read'],
+      [id, 'write'],
+    ]);
+    for (const [index, [absent, right]] of absents.entries()) {
+      expect((await change(alice, absent, right)).status).toBe(202);
+      await vi.waitFor(() => expect(failed).toHaveLength(index + 1));
+      expect(failed[index].payload).toMatchObject({ right, code: 'COLLABORATOR_NOT_FOUND' });
+    }
+    expect(await rights()).toEqual({ readers: [carole.id], writers: [] });
   });
 });

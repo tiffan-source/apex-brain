@@ -31,6 +31,15 @@ d'invitation, directement depuis le contrôleur. Ce service servait alors à deu
   chacun connaît donc les relations qui font un collaborateur. Un test contre OpenFGA donne à une personne toutes
   celles du modèle et échoue si le retrait en oublie une, par exemple quand l'écriture arrivera.
 
+- **Changer le droit** : `PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` prend
+  `{ right }` (`read` ou `write`) et répond `202 { requestId }`. Une seule commande porte les deux sens (étapes 22 et
+  23). Sa permission est `can_change_collaborator_right`, au propriétaire seul, sans rôle exigé.
+- **Un collaborateur a une seule relation**, `reader` ou `writer`. Changer son droit remplace l'une par l'autre en une
+  seule écriture d'OpenFGA, qui échoue si la première n'existe pas. C'est cet échec qui donne
+  `COLLABORATOR_NOT_FOUND`, et non une vérification faite avant : entre les deux, un retrait pourrait passer, et la
+  personne retirée redeviendrait collaboratrice. Pour la même raison, retirer efface toutes les relations en une seule
+  écriture. Le port `Authorization` gagne pour cela `replaceRelationship` et `deleteRelationships`.
+
 ## Conséquences
 
 - **L'effet est immédiat** : l'accès se demande à OpenFGA à chaque requête. La requête suivante de la personne retirée
@@ -42,4 +51,4 @@ d'invitation, directement depuis le contrôleur. Ce service servait alors à deu
 - **L'issue ne sort pas encore du serveur** ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md)). Un échec est
   journalisé.
 - **À déployer** : écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API (`FGA_MODEL_ID`). Avec
-  l'ancienne, retirer répond `500`.
+  l'ancienne, retirer et changer un droit répondent `500`.

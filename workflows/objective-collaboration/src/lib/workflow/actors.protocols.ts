@@ -10,10 +10,19 @@ export type Collaboration = {
   collaboratorId: string;
 };
 
+/** Le droit d'un collaborateur, sur tout l'arbre de l'objectif. */
+export type CollaboratorRight = 'read' | 'write';
+
 export abstract class ICollaborationActor {
   /** La personne a-t-elle un droit de collaborateur sur l'objectif, quel qu'il soit ? */
   abstract isCollaborator(collaboration: Collaboration): Promise<boolean>;
 
   /** Mettre fin à la collaboration : la personne perd tout droit de collaborateur sur l'objectif, quel qu'il soit. */
   abstract endCollaboration(collaboration: Collaboration): Promise<void>;
+
+  /**
+   * Donner ce droit au collaborateur, à la place du sien ; s'il l'a déjà, rien ne change. Rend `false`, sans rien
+   * accorder, si la personne ne collabore pas, ou plus, à l'objectif.
+   */
+  abstract changeRight(collaboration: Collaboration, right: CollaboratorRight): Promise<boolean>;
 }
