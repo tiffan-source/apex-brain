@@ -16,6 +16,7 @@ import { Authorization, InMemoryAuthorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { createInMemoryChatInfrastructure } from '@org/chat/testing';
 import { IdGenerator } from '@org/chore';
+import { CollaborationRepository } from '@org/collaboration';
 import { SequentialIdGenerator } from '@org/chore/testing';
 import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
 import {
@@ -25,6 +26,7 @@ import {
 } from '@org/invitation/testing';
 import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
+import { OpenFgaCollaborationRepository } from '@org/openfga';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
 import type { Role } from '@org/user';
 import { GetUserByEmailQuery } from '@org/user';
@@ -104,6 +106,11 @@ export async function createTestApp(
       },
       { provide: AuthProvider, useValue: auth },
       { provide: Authorization, useValue: options.authorization ?? authorization },
+      // Les collaborations sont des relations de l'autorisation : le vrai dépôt, sur celle du test.
+      {
+        provide: CollaborationRepository,
+        useValue: new OpenFgaCollaborationRepository(options.authorization ?? authorization),
+      },
       { provide: GetConversationsQuery, useValue: chat.getConversationsQuery },
       { provide: AddMessageCommand, useValue: chat.addMessageCommand },
       { provide: InteractiveAIProvider, useValue: ai },

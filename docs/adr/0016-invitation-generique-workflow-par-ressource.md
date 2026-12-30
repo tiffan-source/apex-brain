@@ -16,7 +16,7 @@ domaine, lié à l'objectif. Depuis, OpenFGA garde les relations.
 |---|---|
 | Domaine invitation | générique : une ressource est un type et un id |
 | Workflow d'invitation | propre aux objectifs |
-| Collaborations | dans OpenFGA, sans domaine ni table |
+| Collaborations | dans OpenFGA, sans table ; sans domaine d'abord, puis `libs/collaboration` (voir « Quitter ») |
 | Historique des invitations | aucun |
 | Statut d'une invitation | implicite : elle existe, donc elle attend |
 | Interdiction de s'inviter soi-même | une étape du workflow |
@@ -111,31 +111,44 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
   acceptation qui a donné le droit sans pouvoir effacer l'invitation l'emporte aussi : annuler efface l'invitation
   restée, mais échoue.
 
-### Quitter (29 décembre 2026)
+### Quitter (30 décembre 2026)
 
-`POST /v2/objectives/{objectiveId}/leave` : le collaborateur met fin lui-même à sa collaboration. Sa relation
-s'efface d'OpenFGA, et la route répond `204`.
+`POST /v2/objectives/{objectiveId}/leave` : le collaborateur met fin lui-même à sa collaboration. La route répond
+`204`.
 
-- **Pas de workflow, ni d'événement** : le geste ne touche qu'OpenFGA, ne traverse aucun domaine, n'attend personne et
-  n'a rien à ordonner. La réponse donne donc l'issue, comme le prévoyait
-  l'[ADR 0012](./0012-collaboration-sur-un-objectif.md). `CollaborationService`, qui sait déjà quelle relation donne un
-  droit, porte le geste et sa règle ; l'API l'appelle.
-- **Des faits, pas une permission.** La garde ne sait répondre que `404`, or le propriétaire doit apprendre pourquoi
-  il ne part pas : la route n'a pas de `@RequiresAccess`, et le geste lit lui-même ce que la personne est pour
-  l'objectif.
+- **Un geste est un cas d'usage ou un workflow**, jamais un service que la route appelle. Quitter ne traverse aucun
+  domaine, n'attend personne et n'a rien à ordonner : c'est un cas d'usage, et la réponse donne l'issue, comme le
+  prévoyait l'[ADR 0012](./0012-collaboration-sur-un-objectif.md). Écarté, après l'avoir essayé (première version de
+  la [PR #45](https://github.com/tiffan-source/apex-brain/pull/45)) : porter le geste dans `CollaborationService`,
+  l'acteur du workflow d'invitation, appelé par la route. Une règle métier vivait alors hors des deux seuls endroits
+  où on la cherche.
+- **La collaboration devient un domaine**, `libs/collaboration`, générique comme l'invitation : une ressource est un
+  type et un id. Il porte `Collaboration` (un collaborateur, une ressource, un droit), le cas d'usage
+  `LeaveSharedResourceUsecase` et son port, `CollaborationRepository`.
+- **Toujours sans table** : la relation d'OpenFGA reste la collaboration. `libs/openfga` implémente le port
+  (`OpenFgaCollaborationRepository`) par-dessus `Authorization`. Il y lit des faits, les relations enregistrées
+  (`owner`, `reader`), jamais une permission.
+- **La permission est `can_leave`**, vérifiée à l'entrée de l'API ([ADR 0015](./0015-openfga-decide-de-l-acces.md)).
+  Tout participant l'a, propriétaire compris : elle dit qui peut le demander, et le cas d'usage porte la règle, comme
+  `can_invite` laisse au workflow le refus de s'inviter soi-même. Un `404` ferait croire au propriétaire que son
+  objectif a disparu ; il doit apprendre pourquoi il ne part pas.
 
-  | Elle est… | Réponse |
-  |---|---|
-  | propriétaire | `409 OWNER_CANNOT_LEAVE` : elle n'y collabore pas, elle le possède, et il ne change pas de propriétaire |
-  | collaboratrice | `204`, sa relation est effacée |
-  | ni l'un ni l'autre | `404 OBJECTIVE_NOT_FOUND`, la réponse faite à tout étranger |
+  | La personne est… | Réponse | Qui répond |
+  |---|---|---|
+  | étrangère à l'objectif | `404 OBJECTIVE_NOT_FOUND`, comme partout ailleurs | la garde |
+  | propriétaire | `409 OWNER_CANNOT_LEAVE` : elle n'y collabore pas, elle le possède | le cas d'usage |
+  | collaboratrice | `204`, sa collaboration est effacée | le cas d'usage |
 
 - **La propriété l'emporte** : un propriétaire qui aurait aussi un droit de collaborateur reçoit `409`, et le garde.
-- **On ne quitte que pour soi** : la personne vient du jeton, et seule sa relation sur cet objectif s'efface.
+- **On ne quitte que pour soi** : la personne vient du jeton, et seule sa collaboration sur cet objectif s'efface.
+- **Le cas d'usage ne suppose pas la garde** : qui ne collabore pas n'a rien à quitter (`COLLABORATION_NOT_FOUND`).
+  Derrière la garde, cela n'arrive qu'à une demande arrivée pendant qu'une autre met fin à la même collaboration : elle
+  reçoit `404`, ou réussit si elle a lu la collaboration avant son effacement, qui ne change alors rien.
 - **Rien d'autre à défaire** : la relation est la collaboration. La personne redevient étrangère, et une nouvelle
   invitation réussit.
-- **Effacer une relation qui n'existe plus ne change rien** (`Authorization.deleteRelationship`) : deux départs
-  simultanés réussissent tous les deux.
+- **Le workflow d'invitation n'est pas rebranché** : `CollaborationService` enregistre et cherche toujours la
+  collaboration par `Authorization`, sans passer par le domaine. Le lien entre un droit et sa relation (`read`,
+  `reader`) est donc écrit à deux endroits, en attendant que le domaine offre au workflow une commande et une query.
 
 ## Conséquences
 
@@ -159,4 +172,4 @@ s'efface d'OpenFGA, et la route répond `204`.
   l'effacer, ou simultanée à une nouvelle invitation) : la personne partie peut l'accepter, et revenir. Le propriétaire
   l'a invitée, et peut annuler.
 - **À déployer** : les deux migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
-  (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.
+  (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`. Quitter aussi, tant que le modèle n'a pas `can_leave`.

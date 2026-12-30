@@ -2,9 +2,9 @@ import type { TestApp } from '../support/test-app';
 import { createTestApp } from '../support/test-app';
 
 /**
- * La route, sur l'autorisation en mémoire : elle ne déduit rien, les relations y sont posées telles quelles. Ce que
- * la personne partie ne voit plus, et ce que les autres gardent, se testent contre un vrai OpenFGA dans
- * `test/integration/objective-collaboration…`.
+ * La route, sur l'autorisation en mémoire : elle ne déduit rien, les relations et les permissions y sont posées
+ * telles quelles. Les règles du modèle (qui peut demander à quitter, ce que la personne partie ne voit plus) se
+ * testent contre un vrai OpenFGA dans `test/integration/objective-collaboration…`.
  */
 describe('v2 — quitter un objectif (e2e)', () => {
   let t: TestApp;
@@ -15,16 +15,22 @@ describe('v2 — quitter un objectif (e2e)', () => {
   const tournoi = { type: 'objective', id: 'tournoi' };
   const voyage = { type: 'objective', id: 'voyage' };
 
+  /** Comme le modèle le déduit : qui participe peut demander à quitter. */
+  const participate = (who: { id: string }, relation: 'owner' | 'reader', resource: typeof tournoi) => {
+    t.authorization.grant({ userId: who.id, relation, resource });
+    t.authorization.grant({ userId: who.id, relation: 'can_leave', resource });
+  };
+
   beforeEach(async () => {
     t = await createTestApp();
     alice = t.signIn('alice@apex.test');
     bilal = t.signIn('bilal@apex.test');
     carole = t.signIn('carole@apex.test');
     for (const resource of [tournoi, voyage]) {
-      t.authorization.grant({ userId: alice.id, relation: 'owner', resource });
-      t.authorization.grant({ userId: bilal.id, relation: 'reader', resource });
+      participate(alice, 'owner', resource);
+      participate(bilal, 'reader', resource);
     }
-    t.authorization.grant({ userId: carole.id, relation: 'reader', resource: tournoi });
+    participate(carole, 'reader', tournoi);
   });
 
   afterEach(() => t.close());
@@ -48,36 +54,53 @@ describe('v2 — quitter un objectif (e2e)', () => {
     const response = await leave(alice);
 
     expect(response.status).toBe(409);
-    expect(response.body.error.code).toBe('OWNER_CANNOT_LEAVE');
+    expect(response.body).toEqual({
+      error: { code: 'OWNER_CANNOT_LEAVE', message: 'The owner cannot leave objective tournoi' },
+    });
     expect(await owners(tournoi)).toEqual([alice.id]);
     expect(await readers(tournoi)).toEqual([bilal.id, carole.id]);
   });
 
-  it("répond 404 OBJECTIVE_NOT_FOUND à qui n'y collabore pas, et de la même façon à qui l'a déjà quitté", async () => {
-    const david = t.signIn('david@apex.test');
-    await leave(bilal);
+  it("répond 404 OBJECTIVE_NOT_FOUND à qui ne participe pas à l'objectif, sans rien effacer", async () => {
+    const response = await leave(t.signIn('david@apex.test'));
 
-    const again = await leave(bilal);
-    const stranger = await leave(david);
-
-    expect(stranger.status).toBe(404);
-    expect(stranger.body).toEqual({ error: { code: 'OBJECTIVE_NOT_FOUND', message: expect.any(String) } });
-    expect(again.status).toBe(404);
-    expect(again.body).toEqual(stranger.body);
-    expect(await readers(tournoi)).toEqual([carole.id]);
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: { code: 'OBJECTIVE_NOT_FOUND', message: expect.any(String) } });
+    expect(await readers(tournoi)).toEqual([bilal.id, carole.id]);
   });
 
-  it("ne fait passer une panne de l'autorisation ni pour un départ, ni pour un objectif introuvable : 500", async () => {
-    vi.spyOn(t.authorization, 'check').mockRejectedValue(new Error('OpenFGA ne répond pas'));
+  // Ici la permission reste après le départ, faute de modèle pour la déduire : c'est ce que voit une seconde demande
+  // arrivée en même temps que la première, passée par la garde avant que la collaboration prenne fin.
+  it('répond 404 COLLABORATION_NOT_FOUND quand la collaboration a pris fin entre la garde et le geste', async () => {
+    await leave(bilal);
 
     const response = await leave(bilal);
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(404);
     expect(response.body).toEqual({
-      error: { code: 'UNKNOWN_ERROR', message: 'An unexpected error occurred' },
+      error: {
+        code: 'COLLABORATION_NOT_FOUND',
+        message: `No collaboration of ${bilal.id} on objective tournoi`,
+      },
     });
-    expect(await readers(tournoi)).toEqual([bilal.id, carole.id]);
+    expect(await readers(tournoi)).toEqual([carole.id]);
+    expect(await readers(voyage)).toEqual([bilal.id]);
   });
+
+  it.each(['check', 'deleteRelationship'] as const)(
+    "ne fait passer une panne de l'autorisation (%s) ni pour un départ, ni pour un refus : 500",
+    async (failing) => {
+      vi.spyOn(t.authorization, failing).mockRejectedValue(new Error('OpenFGA ne répond pas'));
+
+      const response = await leave(bilal);
+
+      expect(response.status).toBe(500);
+      expect(response.body).toEqual({
+        error: { code: 'UNKNOWN_ERROR', message: 'An unexpected error occurred' },
+      });
+      expect(await readers(tournoi)).toEqual([bilal.id, carole.id]);
+    },
+  );
 
   it('demande une connexion (401 UNAUTHENTICATED)', async () => {
     const response = await t.http().post('/v2/objectives/tournoi/leave');

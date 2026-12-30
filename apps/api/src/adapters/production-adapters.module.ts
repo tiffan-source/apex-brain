@@ -13,6 +13,7 @@ import { AuthProvider } from '@org/auth';
 import { Authorization, InMemoryAuthorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator, UuidIdGenerator } from '@org/chore';
+import { CollaborationRepository } from '@org/collaboration';
 import {
   FirebaseAkariRuleSource,
   FirebaseAkariUsageJournal,
@@ -23,7 +24,7 @@ import { createGeminiInteractionsClient, GeminiInteractiveAIProvider } from '@or
 import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
 import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
-import { OpenFgaAuthorization } from '@org/openfga';
+import { OpenFgaAuthorization, OpenFgaCollaborationRepository } from '@org/openfga';
 import {
   SupabaseAddMessageCommand,
   SupabaseAuthServices,
@@ -134,6 +135,12 @@ export class ProductionAdaptersModule {
                   apiToken: environment.FGA_API_TOKEN,
                 })
               : new InMemoryAuthorization(),
+        },
+        // Les collaborations sont des relations du système d'autorisation, sans table (docs/adr/0016).
+        {
+          provide: CollaborationRepository,
+          useFactory: (authorization: Authorization) => new OpenFgaCollaborationRepository(authorization),
+          inject: [Authorization],
         },
       ],
       exports: [...PORTS],

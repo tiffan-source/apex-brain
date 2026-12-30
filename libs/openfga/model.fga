@@ -15,3 +15,6 @@ type objective
 
     define can_view_participants: participant
     define can_invite: owner
+    # Tout participant peut le demander. C'est le métier qui refuse au propriétaire (`OWNER_CANNOT_LEAVE`), pour
+    # qu'il apprenne pourquoi au lieu de ne plus trouver son objectif.
+    define can_leave: participant

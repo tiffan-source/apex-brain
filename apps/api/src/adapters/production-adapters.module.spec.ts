@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { AkariRuleSource, AkariUsageJournal } from '@org/akari-access';
 import { Authorization } from '@org/authorization';
+import { Collaboration, CollaborationRepository } from '@org/collaboration';
 import { FirebaseAkariRuleSource, FirebaseAkariUsageJournal } from '@org/firebase';
 import { OpenFgaAuthorization } from '@org/openfga';
 import { InMemoryWorkflowStateStore, WorkflowStateStore } from '@org/workflow-runtime';
@@ -70,5 +71,20 @@ describe('Adaptateurs de production : qui décide des accès', () => {
         resource: { type: 'objective', id: 'o1' },
       }),
     ).resolves.toBe(false);
+  });
+});
+
+describe('Adaptateurs de production : où vivent les collaborations', () => {
+  it("dans les relations de l'autorisation, celle-là même qui décide des accès", async () => {
+    const adapters = await adaptersFor({ WORKFLOW_STATE_STORE: 'memory', AKARI_ACCESS_STORE: 'memory' });
+    const tournoi = { type: 'objective', id: 'tournoi' };
+    await adapters
+      .get(Authorization)
+      .writeRelationship({ userId: 'bilal', relation: 'reader', resource: tournoi });
+
+    await expect(adapters.get(CollaborationRepository).find('bilal', tournoi)).resolves.toEqual(
+      new Collaboration('bilal', tournoi, 'read'),
+    );
+    await expect(adapters.get(CollaborationRepository).find('carole', tournoi)).resolves.toBeNull();
   });
 });

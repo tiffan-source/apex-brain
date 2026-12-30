@@ -44,7 +44,7 @@ l'application NestJS `apps/api`.
 | Tag | Projets | Peut dépendre de | Ne peut pas importer |
 |---|---|---|---|
 | `type:kernel` | `chore` | rien | SDK d'infrastructure, NestJS |
-| `type:domain` | `objective`, `invitation`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
+| `type:domain` | `objective`, `invitation`, `collaboration`, `chat`, `ai` | `type:kernel` | un autre domaine, l'identité, l'infrastructure, NestJS |
 | `type:identity` | `user`, `auth`, `akari-access` | `type:identity`, `type:kernel` | le métier, l'infrastructure, NestJS |
 | `type:runtime` | `workflow-runtime`, `event-bus`, `authorization` | `type:runtime`, `type:kernel` | le métier, l'identité, l'infrastructure, NestJS |
 | `type:workflow` | `ai-assistant`, `objective-invitation` | `type:domain`, `user`, `type:runtime`, `type:kernel` | le reste de l'identité, l'infrastructure, NestJS |
@@ -73,6 +73,11 @@ domaine, rien hors du dossier `bff/` ne les lit.
   métier**, aux gestes des personnes qui utilisent Apex : un mécanisme du système qui contrôle ou
   compte ce qu'elles font (droits, quotas, journal d'usage) n'en a pas. Il expose un service et des
   ports, et rend ses refus comme des décisions, pas comme des erreurs (`libs/akari-access`).
+  **Un geste est un cas d'usage ou un workflow**, rien d'autre : un workflow quand il traverse
+  plusieurs domaines, attend quelqu'un ou doit ordonner des demandes
+  ([Écrire un workflow](#écrire-un-workflow-de-bout-en-bout)), un cas d'usage sinon. Une route confie
+  toujours le geste à l'un des deux : elle ne porte aucune règle, et n'appelle jamais elle-même le
+  service d'un acteur de workflow.
 - **Lectures BFF** : `libs/<domaine>/src/lib/bff/*.query.ts`, exportées par `src/bff.ts`
   (`@org/<domaine>/bff`). Des ports pour les clients web et mobile, sans cas d'usage ni logique
   métier, implémentés directement par l'infrastructure et exposés sous `/v2/bff` (tag `bff`). Les
@@ -94,8 +99,8 @@ domaine, rien hors du dossier `bff/` ne les lit.
     (`OBJECTIVE_NOT_FOUND`).
   - *Enregistrer une relation* : `Authorization.writeRelationship`, avant de créer la ressource. La
     création d'un objectif le fait (`ObjectivesV2Controller.create`) ; le métier n'en sait rien.
-  - *Effacer une relation* : `Authorization.deleteRelationship`. Quitter un objectif le fait
-    (`CollaborationService.leave`).
+  - *Effacer une relation* : `Authorization.deleteRelationship`. Le dépôt des collaborations le fait
+    quand quelqu'un quitte un objectif (`OpenFgaCollaborationRepository`).
   - *Un nouveau geste* : une permission `can_…` de plus dans le modèle. *Une nouvelle ressource* : un type
     de plus dans le modèle, et son code `<TYPE>_NOT_FOUND` dans `apps/api/src/http/api-error.ts`. Ni la
     garde, ni le port, ni l'adaptateur ne changent.
@@ -127,10 +132,14 @@ domaine, rien hors du dossier `bff/` ne les lit.
   attend la réponse de l'invité et finit quand il accepte ou refuse, ou quand le propriétaire annule. La table fait foi : chaque réponse y relit
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
-  Quitter met fin à cette collaboration sans workflow ni événement : `ObjectiveCollaborationController` appelle
-  `CollaborationService.leave`, qui lit ce que la personne est pour l'objectif (le propriétaire ne part pas) et
-  n'efface que sa relation. La réponse donne l'issue ; la route n'a pas de `@RequiresAccess`, la garde ne sachant
-  répondre que `404`.
+- **Collaboration** ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md), « Quitter ») :
+  `libs/collaboration` est le domaine du lien entre un collaborateur et une ressource partagée, générique lui aussi
+  (un type et un id). Il porte `Collaboration`, ses cas d'usage et leur port, `CollaborationRepository`, qui ne
+  reçoit pas de propriétaire : qui peut demander le geste se décide avant, par la garde. Les collaborations n'ont
+  pas de table : `OpenFgaCollaborationRepository` (`libs/openfga`) les lit et les efface dans les relations
+  d'OpenFGA, par `Authorization`. Quitter est le cas d'usage `LeaveSharedResourceUsecase`, sans workflow ni
+  événement : la route (`leaveObjective`) exige `can_leave`, que tout participant a, et le cas d'usage refuse au
+  propriétaire de partir (`OWNER_CANNOT_LEAVE`) avant d'effacer la collaboration de la personne, et elle seule.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,

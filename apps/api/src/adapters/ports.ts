@@ -4,6 +4,7 @@ import { AuthProvider } from '@org/auth';
 import { Authorization } from '@org/authorization';
 import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
+import { CollaborationRepository } from '@org/collaboration';
 import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
 import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
@@ -25,6 +26,7 @@ export const PORTS = [
   AddInvitationCommand,
   GetInvitationQuery,
   RemoveInvitationCommand,
+  CollaborationRepository,
   AuthProvider,
   Authorization,
   GetConversationsQuery,

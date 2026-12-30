@@ -1,11 +1,14 @@
 # openfga
 
-L'adaptateur OpenFGA du port `Authorization` (`libs/authorization`), et le modèle d'Apex
-([ADR 0015](../../docs/adr/0015-openfga-decide-de-l-acces.md)).
+L'adaptateur OpenFGA du port `Authorization` (`libs/authorization`), le modèle d'Apex
+([ADR 0015](../../docs/adr/0015-openfga-decide-de-l-acces.md)), et ce qu'OpenFGA garde pour le métier.
 
 - `model.fga` : les règles. Les relations (`owner`, `reader`) sont des faits qu'on écrit ; OpenFGA en déduit qui
   participe et les permissions (`can_…`).
 - `OpenFgaAuthorization` : traduit une question d'Apex pour le serveur, quelle que soit la ressource.
+- `OpenFgaCollaborationRepository` : le dépôt du domaine collaboration (`libs/collaboration`). Une collaboration est
+  une relation, sans table : il la lit et l'efface par `Authorization`, et sait quelle relation du modèle donne
+  chaque droit.
 
 ## L'essayer en local
 

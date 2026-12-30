@@ -40,6 +40,8 @@
       "@org/chat/testing": ["./libs/chat/src/testing.ts"],
       "@org/invitation": ["./libs/invitation/src/index.ts"],
       "@org/invitation/testing": ["./libs/invitation/src/testing.ts"],
+      "@org/collaboration": ["./libs/collaboration/src/index.ts"],
+      "@org/collaboration/testing": ["./libs/collaboration/src/testing.ts"],
       "@org/ai": ["./libs/ai/src/index.ts"],
       "@org/ai/testing": ["./libs/ai/src/testing.ts"],
       "@org/supabase": ["./libs/supabase/src/index.ts"],

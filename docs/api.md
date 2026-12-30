@@ -44,7 +44,7 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 | 400 | `VALIDATION_ERROR`, `BAD_REQUEST` (JSON illisible), `WEAK_PASSWORD`, `INVALID_EMAIL` |
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
 | 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé) |
-| 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `NOT_FOUND` (route) |
+| 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `COLLABORATION_NOT_FOUND` (la personne ne collabore plus à l'objectif qu'elle quitte), `NOT_FOUND` (route) |
 | 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION`, `OWNER_CANNOT_LEAVE` (le propriétaire ne quitte pas son objectif) |
 | 429 | `TOO_MANY_REQUESTS` |
 | 500 | `FAIL_TO_SAVE_OBJECTIVE`, `FAIL_TO_SAVE_TASK`, `UNKNOWN_ERROR` |
@@ -198,9 +198,11 @@ cache sans tout relire :
 - **`204` dit que c'est fait** : la réponse donne l'issue, sans `requestId` ni événement
   ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md)).
 - `409 OWNER_CANNOT_LEAVE` : le propriétaire ne quitte pas son objectif, où rien ne change.
-- `404 OBJECTIVE_NOT_FOUND` : la personne ne collabore pas à cet objectif. C'est aussi la réponse à qui l'a déjà
-  quitté (double appui, nouvel essai après une coupure) : le client peut la traiter comme un succès. Une étape la
-  reçoit toujours : seul l'objectif principal a des participants.
+- `404 OBJECTIVE_NOT_FOUND` : la personne ne participe pas à cet objectif. C'est aussi la réponse à qui l'a déjà
+  quitté (nouvel essai après une coupure) : le client peut la traiter comme un succès. Une étape la reçoit
+  toujours : seul l'objectif principal a des participants.
+- `404 COLLABORATION_NOT_FOUND` : la collaboration vient de prendre fin, par une autre demande arrivée en même temps
+  (double appui). Même sens pour le client : la personne n'y collabore plus.
 - `500` si OpenFGA ne répond pas : rien ne dit alors que la collaboration a pris fin, et on peut recommencer.
 
 ### Lectures BFF

@@ -7,6 +7,7 @@ import { AuthGuard } from './auth/auth.guard';
 import { AuthModule } from './auth/auth.module';
 import { RolesGuard } from './auth/roles.guard';
 import { AuthorizationGuard } from './authorization/authorization.guard';
+import { CollaborationModule } from './collaboration/collaboration.module';
 import { ConfigurationModule } from './config/configuration.module';
 import type { Environment } from './config/environment';
 import { APP_ENVIRONMENT } from './config/environment';
@@ -44,6 +45,7 @@ export class AppModule {
         AuthModule,
         ObjectivesModule,
         ObjectiveInvitationModule,
+        CollaborationModule,
         ConversationModule,
         AssistantModule,
       ],
