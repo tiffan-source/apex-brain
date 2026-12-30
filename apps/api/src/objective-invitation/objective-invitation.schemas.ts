@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 export const inviteToObjectiveSchema = z.object({
   email: z.string().trim().toLowerCase().max(254).pipe(z.email()).meta({ format: 'email' }),
-  /** La lecture, seule pour l'instant. */
-  right: z.enum(['read']),
+  /** Le droit proposé : il ne vaut rien tant que l'invité n'a pas accepté. */
+  right: z.enum(['read', 'write']),
 });
 export type InviteToObjectiveBody = z.infer<typeof inviteToObjectiveSchema>;
 

@@ -119,7 +119,7 @@ cache sans tout relire :
 
 | Méthode et route | `operationId` | Corps | Réponse |
 |---|---|---|---|
-| `POST /v2/objectives/{objectiveId}/invitations` | `inviteToObjective` | `{ email, right: "read" }` | `202 { requestId }` |
+| `POST /v2/objectives/{objectiveId}/invitations` | `inviteToObjective` | `{ email, right: "read" \| "write" }` | `202 { requestId }` |
 
 - **`202` dit que la demande est prise, pas que l'invitation est faite**
   ([ADR 0016](./adr/0016-invitation-generique-workflow-par-ressource.md)). La route ne refuse que : `400`
@@ -135,7 +135,10 @@ cache sans tout relire :
   `code` : `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED` (cette adresse a une invitation en attente sur cet
   objectif), `ALREADY_COLLABORATOR` (son titulaire collabore déjà à cet objectif : son droit ne change pas),
   `OBJECTIVE_NOT_FOUND` (supprimé entre-temps) ou `UNKNOWN_ERROR` (une panne).
-- L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès.
+- L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès,
+  quel que soit le droit proposé.
+- **Le droit proposé ne se change pas** : inviter de nouveau la même adresse avec un autre droit donne `ALREADY_INVITED`,
+  et l'invitation garde le sien. Il faut l'annuler, puis réinviter.
 
 ### Annuler une invitation
 
@@ -170,6 +173,8 @@ cache sans tout relire :
 - **Accepter** : l'invité devient collaborateur de l'objectif avec le droit proposé, et l'invitation disparaît.
   **Refuser** : l'invitation disparaît, sans rien lui donner ; le propriétaire peut inviter de nouveau. Tout compte
   peut répondre, `standard` compris.
+- **Une invitation en écriture ne s'accepte pas encore** : l'issue est `UNKNOWN_ERROR`, l'invité n'obtient aucun droit,
+  pas même la lecture, et l'invitation attend toujours. On peut la refuser ou l'annuler.
 - **`202` dit que la demande est prise**, comme pour inviter. La route ne refuse que `400` (l'id) et `401`. Une
   invitation inconnue ou adressée à quelqu'un d'autre reçoit aussi `202`.
 - L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :

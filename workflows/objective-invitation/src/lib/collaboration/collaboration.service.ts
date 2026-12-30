@@ -1,8 +1,11 @@
 import { Authorization } from '@org/authorization';
 import { AddCollaboratorInput, ICollaborationActor, ProposedRight } from '../workflow/actors.protocols';
 
-/** La relation du modèle (`libs/openfga/model.fga`) qui donne chaque droit. */
-const RELATION_OF_RIGHT: Record<ProposedRight, string> = { read: 'reader' };
+/**
+ * La relation du modèle (`libs/openfga/model.fga`) qui donne chaque droit. L'écriture n'en a pas encore : elle se
+ * propose, mais ne s'accepte pas.
+ */
+const RELATION_OF_RIGHT: Partial<Record<ProposedRight, string>> = { read: 'reader' };
 
 /**
  * L'acteur collaboration du workflow, branché sur `@org/authorization` : une collaboration est une relation du
@@ -20,10 +23,14 @@ export class CollaborationService implements ICollaborationActor {
     return held.includes(true);
   }
 
-  addCollaborator({ userId, objectiveId, right }: AddCollaboratorInput): Promise<void> {
-    return this.authorization.writeRelationship({
+  async addCollaborator({ userId, objectiveId, right }: AddCollaboratorInput): Promise<void> {
+    const relation = RELATION_OF_RIGHT[right];
+    // Ne rien donner plutôt qu'un autre droit que celui proposé : l'invitation attend, et s'acceptera plus tard.
+    if (relation === undefined) throw new Error(`No relation grants the right "${right}" yet`);
+
+    await this.authorization.writeRelationship({
       userId,
-      relation: RELATION_OF_RIGHT[right],
+      relation,
       resource: { type: 'objective', id: objectiveId },
     });
   }

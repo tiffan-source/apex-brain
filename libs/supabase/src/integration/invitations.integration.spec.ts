@@ -16,10 +16,10 @@ describe.skipIf(!integrationEnabled)('Supabase — invitations (intégration)', 
   const invitationsOn = async (resourceId: string) =>
     (await access().clientInstance.from('invitations').select('*').eq('resource_id', resourceId)).data;
 
-  it('enregistre une invitation', async () => {
+  it.each(['read', 'write'] as const)('enregistre une invitation (%s)', async (right) => {
     const [id, resourceId] = [testId('i'), testId('o')];
 
-    await add(new Invitation(id, ' Bilal@Apex.test ', { type: 'objective', id: resourceId }, 'read'));
+    await add(new Invitation(id, ' Bilal@Apex.test ', { type: 'objective', id: resourceId }, right));
 
     await expect(invitationsOn(resourceId)).resolves.toEqual([
       {
@@ -27,7 +27,7 @@ describe.skipIf(!integrationEnabled)('Supabase — invitations (intégration)', 
         recipient_email: 'bilal@apex.test',
         resource_type: 'objective',
         resource_id: resourceId,
-        access_right: 'read',
+        access_right: right,
         created_at: expect.any(String),
       },
     ]);
@@ -45,6 +45,31 @@ describe.skipIf(!integrationEnabled)('Supabase — invitations (intégration)', 
     await invite('document');
     await invite('objective', 'carole@apex.test');
     await expect(invitationsOn(resourceId)).resolves.toHaveLength(3);
+  });
+
+  it("n'enregistre pas un droit inconnu", async () => {
+    const { error } = await access()
+      .clientInstance.from('invitations')
+      .insert({
+        id: testId('i'),
+        recipient_email: 'bilal@apex.test',
+        resource_type: 'objective',
+        resource_id: testId('o'),
+        access_right: 'admin',
+      });
+
+    expect(error?.code).toBe('23514');
+  });
+
+  it("garde le droit d'une invitation quand on réinvite avec un autre", async () => {
+    const [id, resourceId] = [testId('i'), testId('o')];
+    const resource = { type: 'objective', id: resourceId };
+    await add(new Invitation(id, 'bilal@apex.test', resource, 'read'));
+
+    await expect(add(new Invitation(testId('i'), 'bilal@apex.test', resource, 'write'))).resolves.toEqual({
+      added: false,
+    });
+    await expect(invitationsOn(resourceId)).resolves.toMatchObject([{ id, access_right: 'read' }]);
   });
 
   it('ne prend pas un id déjà pris pour une adresse déjà invitée', async () => {

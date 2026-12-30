@@ -55,6 +55,12 @@ describe('v2 — inviter sur un objectif (e2e)', () => {
     ]);
   });
 
+  it('enregistre une invitation en écriture, avec le droit demandé', async () => {
+    expect((await invite(alice, { email: 'bilal@apex.test', right: 'write' })).status).toBe(202);
+
+    await vi.waitFor(() => expect(t.invitations.invitations).toMatchObject([{ right: 'write' }]));
+  });
+
   it("répond sans attendre l'invitation", async () => {
     vi.spyOn(t.objectives.isMainObjectiveQuery, 'execute').mockReturnValue(new Promise(() => undefined));
 
@@ -78,7 +84,7 @@ describe('v2 — inviter sur un objectif (e2e)', () => {
 
   it.each([
     ['une adresse mal formée', { email: 'bilal', right: 'read' }],
-    ["un droit qui n'existe pas encore", { email: 'bilal@apex.test', right: 'write' }],
+    ["un droit qui n'existe pas", { email: 'bilal@apex.test', right: 'admin' }],
     ['un droit absent', { email: 'bilal@apex.test' }],
   ])('refuse %s (400 VALIDATION_ERROR)', async (_, body) => {
     const response = await invite(alice, body);

@@ -26,7 +26,7 @@ export class ObjectiveInvitationController {
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     operationId: 'inviteToObjective',
-    summary: 'Inviter le titulaire d’une adresse e-mail sur un objectif, en lecture',
+    summary: 'Inviter le titulaire d’une adresse e-mail sur un objectif, en lecture ou en écriture',
     description: 'La demande est prise ; son issue est annoncée ensuite par un événement du serveur.',
   })
   @ApiResponse({ status: 202, schema: openApiSchema(invitationRequestResponseSchema) })
