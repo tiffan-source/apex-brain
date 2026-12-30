@@ -50,7 +50,7 @@ export type ObjectiveInvitationSucceededEvent = BusEvent<
 
 /**
  * Aucune invitation n'a été annoncée : `CANNOT_INVITE_YOURSELF`, `ALREADY_COLLABORATOR`, `ALREADY_INVITED`,
- * `OBJECTIVE_NOT_FOUND`, ou une panne.
+ * `OBJECTIVE_NOT_FOUND`, `FAIL_TO_SEND_INVITATION` (l'e-mail n'est pas parti, l'invitation est défaite), ou une panne.
  */
 export type ObjectiveInvitationFailedEvent = BusEvent<
   typeof OBJECTIVE_INVITATION_EVENTS.failed,

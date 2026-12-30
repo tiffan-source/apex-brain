@@ -176,16 +176,68 @@ describe('ObjectiveInvitationWorkflow', () => {
       expect(emailSender.sent).toEqual([]);
     });
 
-    it("annonce un échec quand l'e-mail ne part pas", async () => {
-      const { emailSender, invite } = setup();
+    it("défait l'invitation quand l'e-mail ne part pas, et inviter de nouveau n'en fait qu'une", async () => {
+      const { workflow, emailSender, invitations, invite } = setup();
+      vi.spyOn(emailSender, 'send').mockRejectedValueOnce(new Error('service injoignable'));
+
+      const { requestId, outcome } = await invite('chloe@apex.test');
+
+      expect(outcome).toEqual({
+        id: expect.any(String),
+        type: 'objective-invitation.failed',
+        payload: {
+          requestId,
+          userId: 'alice',
+          objectiveId: 'o1',
+          code: 'FAIL_TO_SEND_INVITATION',
+          message: expect.stringContaining('service injoignable'),
+        },
+      });
+      expect(invitations).toEqual([]);
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+
+      expect((await invite('chloe@apex.test')).outcome.type).toBe('objective-invitation.succeeded');
+      expect(invitations).toHaveLength(1);
+      expect(emailSender.sent).toHaveLength(1);
+    });
+
+    it("n'annonce pas que l'invitation est défaite quand elle n'a pas pu s'effacer : elle peut s'annuler", async () => {
+      const { workflow, emailSender, removeInvitation, invitations, invite, outcomeOf } = setup();
       vi.spyOn(emailSender, 'send').mockRejectedValue(new Error('service injoignable'));
+      vi.spyOn(removeInvitation, 'execute').mockRejectedValueOnce(new Error('base injoignable'));
 
       const { outcome } = await invite('chloe@apex.test');
 
-      expect(outcome).toMatchObject({
-        type: 'objective-invitation.failed',
-        payload: { code: 'UNKNOWN_ERROR', message: 'service injoignable' },
+      expect(outcome.payload).toMatchObject({ code: 'UNKNOWN_ERROR', message: 'base injoignable' });
+      expect(invitations).toHaveLength(1);
+      const cancellation = { userId: 'alice', objectiveId: 'o1', invitationId: invitations[0].id };
+      expect((await outcomeOf(workflow.cancel(cancellation))).outcome.type).toBe(
+        'objective-invitation.cancel.succeeded',
+      );
+      expect(invitations).toEqual([]);
+    });
+
+    it('répond INVITATION_NOT_FOUND à une réponse reçue pendant un envoi qui échoue', async () => {
+      const { workflow, emailSender, invitations, outcomeOf } = setup();
+      let failSending = (): void => undefined;
+      vi.spyOn(emailSender, 'send').mockReturnValue(
+        new Promise((_, reject) => (failSending = () => reject(new Error('service injoignable')))),
+      );
+      await workflow.invite({
+        userId: 'alice',
+        objectiveId: 'o1',
+        recipient: 'chloe@apex.test',
+        right: 'read',
       });
+      await vi.waitFor(() => expect(emailSender.send).toHaveBeenCalled());
+
+      const cancellation = outcomeOf(
+        workflow.cancel({ userId: 'alice', objectiveId: 'o1', invitationId: invitations[0].id }),
+      );
+      failSending();
+
+      expect((await cancellation).outcome.payload).toMatchObject({ code: 'INVITATION_NOT_FOUND' });
+      expect(invitations).toEqual([]);
     });
 
     it("garde une annulation reçue pendant l'envoi, et la traite ensuite", async () => {

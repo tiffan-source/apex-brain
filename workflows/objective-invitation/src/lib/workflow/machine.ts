@@ -2,6 +2,7 @@ import { assign, emit, enqueueActions, fromPromise, setup } from 'xstate';
 import { AlreadyCollaboratorError } from '../errors/already-collaborator.error';
 import { AlreadyInvitedError } from '../errors/already-invited.error';
 import { CannotInviteYourselfError } from '../errors/cannot-invite-yourself.error';
+import { FailToSendInvitationError } from '../errors/fail-to-send-invitation.error';
 import { InvitationNotFoundError } from '../errors/invitation-not-found.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import {
@@ -55,6 +56,8 @@ export type InvitationContext = InviteToObjectiveInput & {
   fromObjectiveId: string;
   /** L'adresse invitée a un compte confirmé : son titulaire verra l'invitation dans l'application, sans e-mail. */
   hasAccount: boolean;
+  /** Pourquoi l'e-mail n'est pas parti : l'échec s'annonce une fois l'invitation défaite. */
+  sendingFailure: string;
   /** Les réponses reçues pendant une autre étape : elles passent l'une après l'autre. */
   answers: AnswerRequest[];
   /** La collaboration est enregistrée, mais l'invitation n'a pas encore pu s'effacer : il est trop tard pour refuser ou annuler. */
@@ -77,7 +80,7 @@ const requestOf = ({ gesture, requestId, userId }: InvitationContext) => ({ gest
  *     inviter : vérifier l'objectif ─► vérifier le destinataire ─► vérifier qu'il ne collabore pas ─► enregistrer
  *                      └──────────────────────┴─────────────────────────────┴──────► rejetée ◄────────────┤
  *                                     (sans compte confirmé) écrire à l'adresse invitée ◄─────────────────┤
- *                                                                       │ ┌───────────────────────────────┘
+ *                                         (échec) effacer ─► rejetée ◄──┤ ┌───────────────────────────────┘
  *                                                                       ▼ ▼
  *        ┌───────────── refus ou panne ────────────────────► en attente d'une réponse
  *        │                                                              │
@@ -189,6 +192,7 @@ export const getMachine = (deps: MachineDependencies) =>
       userId: '',
       fromObjectiveId: '',
       hasAccount: false,
+      sendingFailure: '',
       invitationId: '',
       objectiveId: '',
       recipient: '',
@@ -287,7 +291,26 @@ export const getMachine = (deps: MachineDependencies) =>
               input: ({ context: { invitationId, recipient } }) => ({ invitationId, recipient }),
               onDone: { target: '#awaitingAnswer', actions: 'announceSuccess' },
               onError: {
-                // L'invitation, elle, est enregistrée : elle attend, et peut s'annuler.
+                target: 'undoing',
+                actions: assign(({ event }) => ({ sendingFailure: toFailure(event.error).message })),
+              },
+            },
+          },
+          /** L'e-mail n'est pas parti : personne ne saurait que l'invitation existe. */
+          undoing: {
+            invoke: {
+              src: 'removeInvitation',
+              input: ({ context }) => context,
+              onDone: {
+                target: '#rejected',
+                actions: {
+                  type: 'announceFailure',
+                  params: ({ context: { objectiveId, sendingFailure } }) =>
+                    toFailure(new FailToSendInvitationError(objectiveId, sendingFailure)),
+                },
+              },
+              onError: {
+                // Elle existe peut-être encore : ne pas annoncer qu'elle est défaite. Elle attend, et peut s'annuler.
                 target: '#awaitingAnswer',
                 actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
               },

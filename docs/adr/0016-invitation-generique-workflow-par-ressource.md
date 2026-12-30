@@ -131,6 +131,9 @@ l'inviter à rejoindre Apex. Le titulaire d'un compte confirmé ne reçoit rien 
   valeur fait échouer l'envoi. Chaque workflow garde ses templates dans le code, relus et testés (ici
   `invite-to-join.template.ts`, sans variable) : changer un texte demande un déploiement. Les garder dans Firestore ou
   chez Resend l'éviterait, sans changer le composeur ; c'est écarté tant qu'il n'y a qu'un e-mail.
+- **Un envoi qui échoue défait l'invitation**, puis s'annonce : `FAIL_TO_SEND_INVITATION` promet qu'aucune invitation ne
+  reste, et qu'on peut recommencer. Si l'effacer échoue aussi, l'issue est `UNKNOWN_ERROR` : l'invitation existe
+  peut-être encore, attend, et peut s'annuler.
 - **L'id de l'invitation sert de clé d'idempotence** : une étape rejouée après un arrêt du serveur n'envoie pas deux
   e-mails (Resend retient la clé 24 heures).
 
@@ -170,6 +173,10 @@ Supprimer un objectif efface ses invitations dans la même transaction, et aucun
   bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
 - **Un arrêt du serveur pendant l'envoi peut laisser une invitation sans e-mail** : l'étape ne reprend qu'à la
   réponse suivante. Annuler puis inviter de nouveau en envoie un.
+- **Un e-mail peut arriver pour une invitation défaite**, si Resend l'a pris mais que sa réponse s'est perdue. Il ne fait
+  qu'inviter à rejoindre Apex ; l'essai suivant fait une nouvelle invitation, et envoie un second e-mail.
+- **`FAIL_TO_SEND_INVITATION` révèle que l'adresse n'a pas de compte confirmé**, seulement quand l'envoi est en panne
+  (risque accepté, ADR 0012).
 - **À déployer avec l'e-mail** : la migration `20261230120000`, un domaine d'envoi vérifié chez Resend, et
   `RESEND_API_KEY` et `EMAIL_FROM`, sans lesquels l'API ne démarre pas (sauf `EMAIL_SENDER=memory`). La
   confirmation des adresses doit être activée sur le projet Supabase.

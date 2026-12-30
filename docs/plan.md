@@ -303,7 +303,9 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   12 et 13 avec un pas ajouté par Bilal, et vérifier qu'Alice peut encore le modifier. Fait (30 décembre
   2026) : **étape 15a, effacer les invitations avec leur objectif**, dans la base (deux triggers) ; une demande
   d'inviter encore en cours ne les recrée pas. Fait (30 décembre 2026) : **étape 18, écrire à une adresse
-  invitée sans compte confirmé**, par Resend ; seuls les comptes confirmés comptent désormais dans le workflow. Restent notamment :
+  invitée sans compte confirmé**, par Resend ; seuls les comptes confirmés comptent désormais dans le workflow. Fait
+  (1er janvier 2027) : **étape 19, défaire l'invitation dont l'e-mail ne part pas** (`FAIL_TO_SEND_INVITATION`).
+  Restent notamment :
   ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au propriétaire celles qu'il peut
   annuler, porter l'issue au client (ADR 0014), déployer OpenFGA, y
   reprendre les propriétaires des objectifs qui existent, effacer la relation d'un objectif supprimé, et
