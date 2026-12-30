@@ -40,4 +40,10 @@ export abstract class Authorization {
 
   /** Effacer une relation enregistrée. En effacer une qui n'existe pas ne change rien ; une panne lève une erreur. */
   abstract deleteRelationship(relationship: Relationship): Promise<void>;
+
+  /**
+   * Effacer toutes les relations enregistrées avec cette ressource, qui n'existe plus. Recommencer ne change rien ;
+   * une panne lève une erreur, et peut en laisser : recommencer termine.
+   */
+  abstract deleteRelationshipsOf(resource: Resource): Promise<void>;
 }

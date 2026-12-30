@@ -227,6 +227,73 @@ describe('v2 — commandes sur un objectif ou une étape (e2e)', () => {
       }
     });
 
+    describe("les relations d'OpenFGA", () => {
+      const relationsOn = async (id: string) =>
+        Object.fromEntries(
+          await Promise.all(
+            ['owner', 'reader'].map(async (relation) => [
+              relation,
+              await t.authorization.listUsers({ relation, resource: { type: 'objective', id } }),
+            ]),
+          ),
+        );
+      const shared = { owner: [expect.any(String)], reader: ['bilal'] };
+      const none = { owner: [], reader: [] };
+
+      beforeEach(async () => {
+        seedTree();
+        for (const id of ['o1', 'o2']) {
+          const resource = { type: 'objective', id };
+          await t.authorization.writeRelationship({ userId: alice.id, relation: 'owner', resource });
+          await t.authorization.writeRelationship({ userId: 'bilal', relation: 'reader', resource });
+        }
+      });
+
+      it("partent avec l'objectif, et avec lui seul", async () => {
+        expect((await as(alice).delete('/v2/objectives/s1')).status).toBe(204);
+        await expect(relationsOn('o1')).resolves.toEqual(shared);
+
+        expect((await as(alice).delete('/v2/objectives/o1')).status).toBe(204);
+        await expect(relationsOn('o1')).resolves.toEqual(none);
+        await expect(relationsOn('o2')).resolves.toEqual(shared);
+      });
+
+      it("restent quand quelqu'un d'autre tente de le supprimer, collaborateur compris", async () => {
+        const bilal = t.signIn('bilal@apex.test', ['premium']);
+        const resource = { type: 'objective', id: 'o1' };
+        await t.authorization.writeRelationship({ userId: bilal.id, relation: 'reader', resource });
+
+        for (const who of [bilal, mallory]) {
+          const response = await as(who).delete('/v2/objectives/o1');
+          expect(response.status).toBe(404);
+          expect(response.body.error.code).toBe('OBJECTIVE_NOT_FOUND');
+        }
+
+        expect(t.objectives.db.objectives.has('o1')).toBe(true);
+        await expect(relationsOn('o1')).resolves.toMatchObject({ reader: ['bilal', bilal.id] });
+      });
+
+      it('après une panne (500), supprimer de nouveau termine le nettoyage', async () => {
+        vi.spyOn(t.authorization, 'deleteRelationshipsOf').mockRejectedValueOnce(
+          new Error('OpenFGA injoignable'),
+        );
+        expect((await as(alice).delete('/v2/objectives/o1')).status).toBe(500);
+        expect(t.objectives.db.objectives.has('o1')).toBe(false);
+        await expect(relationsOn('o1')).resolves.toEqual(shared);
+
+        expect((await as(alice).delete('/v2/objectives/o1')).status).toBe(404);
+
+        await expect(relationsOn('o1')).resolves.toEqual(none);
+        await expect(relationsOn('o2')).resolves.toEqual(shared);
+      });
+
+      it("ne demandent rien à OpenFGA pour une étape : sa panne n'empêche pas de la supprimer", async () => {
+        const cleanup = vi.spyOn(t.authorization, 'deleteRelationshipsOf');
+        expect((await as(alice).delete('/v2/objectives/s1')).status).toBe(204);
+        expect(cleanup).not.toHaveBeenCalled();
+      });
+    });
+
     it('demande un jeton', async () => {
       seedTree();
 

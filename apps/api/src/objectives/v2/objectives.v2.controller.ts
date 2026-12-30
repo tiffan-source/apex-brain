@@ -10,6 +10,7 @@ import {
   ClarifyObjectiveUsecase,
   CreateObjectiveUsecase,
   DeleteObjectiveUsecase,
+  IsMainObjectiveQuery,
   RemoveObjectiveDeadlineUsecase,
   RenameObjectiveUsecase,
   SetObjectiveDeadlineUsecase,
@@ -55,6 +56,7 @@ export class ObjectivesV2Controller {
     @Inject(RemoveObjectiveDeadlineUsecase)
     private readonly removeObjectiveDeadline: RemoveObjectiveDeadlineUsecase,
     @Inject(DeleteObjectiveUsecase) private readonly deleteObjective: DeleteObjectiveUsecase,
+    @Inject(IsMainObjectiveQuery) private readonly isMainObjective: IsMainObjectiveQuery,
     @Inject(SendMessageToAIWorkflow) private readonly assistant: SendMessageToAIWorkflow,
     @Inject(Authorization) private readonly authorization: Authorization,
     @Inject(IdGenerator) private readonly ids: IdGenerator,
@@ -184,7 +186,12 @@ export class ObjectivesV2Controller {
 
   /**
    * Un objectif ou une étape, avec tout ce qui en dépend. La base emporte étapes, pas, conversation
-   * et messages ; l'état de l'assistant, qui vit hors de la base, part ensuite.
+   * messages et invitations ; l'état de l'assistant et les relations d'OpenFGA, qui vivent hors de la base,
+   * partent ensuite.
+   *
+   * Si OpenFGA ne répond pas, l'objectif est déjà supprimé : la réponse est 500, et supprimer de nouveau termine
+   * le nettoyage avant de répondre 404. N'importe qui peut le terminer sans risque : il ne vise qu'un objectif qui
+   * n'existe plus. Une étape n'a aucune relation : la supprimer ne demande rien à OpenFGA.
    */
   @Delete(':objectiveId')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -198,7 +205,16 @@ export class ObjectivesV2Controller {
     @CurrentUser() user: AuthenticatedUserOutput,
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
   ): Promise<void> {
-    unwrap(await this.deleteObjective.execute({ objectiveId, ownerId: user.id }));
-    await this.assistant.forget(objectiveId);
+    const existedAsMain = await this.isMainObjective.execute({ objectiveId });
+    const result = await this.deleteObjective.execute({ objectiveId, ownerId: user.id });
+    if (result.success) await this.assistant.forget(objectiveId);
+
+    const deletedNow = result.success && existedAsMain;
+    const alreadyGone = !result.success && result.error.code === 'OBJECTIVE_NOT_FOUND' && !existedAsMain;
+    if (deletedNow || alreadyGone) {
+      await this.authorization.deleteRelationshipsOf({ type: 'objective', id: objectiveId });
+    }
+
+    unwrap(result);
   }
 }

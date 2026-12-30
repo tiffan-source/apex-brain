@@ -28,6 +28,7 @@ accept() | decline() | cancel()
   si on accepte :
     vérifier l'objectif        INVITATION_NOT_FOUND
     ajouter le collaborateur   la relation `reader`, dans OpenFGA
+    revérifier l'objectif      INVITATION_NOT_FOUND, le droit repris
   effacer l'invitation ─► fin
         objective-invitation.accept.succeeded  | .accept.failed
         objective-invitation.decline.succeeded | .decline.failed

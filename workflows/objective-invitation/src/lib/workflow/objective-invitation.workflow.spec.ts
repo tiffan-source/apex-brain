@@ -384,6 +384,42 @@ describe('ObjectiveInvitationWorkflow', () => {
       await expect(readers()).resolves.toEqual([]);
     });
 
+    it("reprend le droit donné sur un objectif supprimé pendant qu'il s'enregistrait, et l'instance finit", async () => {
+      const { db, workflow, authorization, invited, outcomeOf, readers } = setup();
+      const invitationId = await invited();
+      const write = authorization.writeRelationship.bind(authorization);
+      vi.spyOn(authorization, 'writeRelationship').mockImplementation((relationship) => {
+        db.deleteObjective('o1');
+        return write(relationship);
+      });
+
+      const { outcome } = await outcomeOf(workflow.accept({ userId: 'bilal', invitationId }));
+
+      expect(authorization.writeRelationship).toHaveBeenCalled();
+      expect(outcome).toMatchObject({
+        type: 'objective-invitation.accept.failed',
+        payload: { code: 'INVITATION_NOT_FOUND' },
+      });
+      await expect(readers()).resolves.toEqual([]);
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+    });
+
+    it("garde le droit quand on ne peut pas savoir si l'objectif existe encore, et accepter de nouveau termine", async () => {
+      const { workflow, objectiveService, invited, outcomeOf, readers } = setup();
+      const answer = { userId: 'bilal', invitationId: await invited() };
+      vi.spyOn(objectiveService, 'isMainObjective')
+        .mockResolvedValueOnce(true)
+        .mockRejectedValueOnce(new Error('base injoignable'));
+
+      expect((await outcomeOf(workflow.accept(answer))).outcome.payload).toMatchObject({
+        code: 'UNKNOWN_ERROR',
+      });
+      expect((await outcomeOf(workflow.accept(answer))).outcome.type).toBe(
+        'objective-invitation.accept.succeeded',
+      );
+      await expect(readers()).resolves.toEqual(['bilal']);
+    });
+
     it("ne touche pas à l'état d'un autre workflow qui a cette clé", async () => {
       const { workflow, workflowStates, seedInvitation, outcomeOf } = setup();
       const assistant = { id: 'i1', value: 'autre', context: {} as InvitationContext };

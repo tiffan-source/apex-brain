@@ -1,5 +1,5 @@
 import { Authorization } from '@org/authorization';
-import { AddCollaboratorInput, ICollaborationActor, ProposedRight } from '../workflow/actors.protocols';
+import { CollaboratorInput, ICollaborationActor, ProposedRight } from '../workflow/actors.protocols';
 
 /** La relation du modèle (`libs/openfga/model.fga`) qui donne chaque droit. */
 const RELATION_OF_RIGHT: Record<ProposedRight, string> = { read: 'reader' };
@@ -20,11 +20,18 @@ export class CollaborationService implements ICollaborationActor {
     return held.includes(true);
   }
 
-  addCollaborator({ userId, objectiveId, right }: AddCollaboratorInput): Promise<void> {
-    return this.authorization.writeRelationship({
-      userId,
-      relation: RELATION_OF_RIGHT[right],
-      resource: { type: 'objective', id: objectiveId },
-    });
+  addCollaborator(input: CollaboratorInput): Promise<void> {
+    return this.authorization.writeRelationship(relationshipOf(input));
+  }
+
+  withdrawCollaborator(input: CollaboratorInput): Promise<void> {
+    return this.authorization.deleteRelationship(relationshipOf(input));
   }
 }
+
+/** La relation qui donne ce droit à la personne. */
+const relationshipOf = ({ userId, objectiveId, right }: CollaboratorInput) => ({
+  userId,
+  relation: RELATION_OF_RIGHT[right],
+  resource: { type: 'objective', id: objectiveId },
+});

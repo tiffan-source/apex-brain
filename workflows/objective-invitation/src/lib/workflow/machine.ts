@@ -5,7 +5,7 @@ import { CannotInviteYourselfError } from '../errors/cannot-invite-yourself.erro
 import { InvitationNotFoundError } from '../errors/invitation-not-found.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import {
-  AddCollaboratorInput,
+  CollaboratorInput,
   ICollaborationActor,
   IInvitationActor,
   InviteToObjectiveInput,
@@ -75,7 +75,7 @@ const requestOf = ({ gesture, requestId, userId }: InvitationContext) => ({ gest
  *        ┌───────────── refus ou panne ────────────────────► en attente d'une réponse
  *        │                                                              │
  *     répondre : trouver l'invitation ─► vérifier le destinataire  ◄────┘
- *                  accepter ─► vérifier l'objectif ─► ajouter le collaborateur ─► effacer ─► acceptée
+ *                  accepter ─► vérifier l'objectif ─► ajouter le collaborateur ─► revérifier l'objectif ─► effacer ─► acceptée
  *                  refuser  ──────────────────────────────────────────────────► effacer ─► refusée
  *     annuler  : trouver l'invitation, sur cet objectif ─────────────────────────► effacer ─► annulée
  *
@@ -96,8 +96,7 @@ export const getMachine = (deps: MachineDependencies) =>
     },
     actors: {
       checkObjective: fromPromise<void, { objectiveId: string }>(async ({ input: { objectiveId } }) => {
-        // OpenFGA a déjà dit que la personne peut inviter ; mais supprimer un objectif n'y efface pas encore
-        // sa relation. Un objectif supprimé ne se partage plus.
+        // OpenFGA a déjà dit que la personne peut inviter ; mais l'objectif a pu être supprimé depuis.
         if (!(await deps.objectiveService.isMainObjective(objectiveId))) {
           throw new ObjectiveNotFoundError(objectiveId);
         }
@@ -141,8 +140,11 @@ export const getMachine = (deps: MachineDependencies) =>
           }
         },
       ),
-      addCollaborator: fromPromise<void, AddCollaboratorInput>(({ input }) =>
+      addCollaborator: fromPromise<void, CollaboratorInput>(({ input }) =>
         deps.collaborationService.addCollaborator(input),
+      ),
+      withdrawCollaborator: fromPromise<void, CollaboratorInput>(({ input }) =>
+        deps.collaborationService.withdrawCollaborator(input),
       ),
       removeInvitation: fromPromise<void, { invitationId: string }>(({ input: { invitationId } }) =>
         deps.invitationService.removeInvitation(invitationId),
@@ -333,7 +335,46 @@ export const getMachine = (deps: MachineDependencies) =>
             invoke: {
               src: 'addCollaborator',
               input: ({ context: { userId, objectiveId, right } }) => ({ userId, objectiveId, right }),
-              onDone: { target: 'removingInvitation', actions: assign({ collaborating: true }) },
+              onDone: { target: 'confirmingObjective', actions: assign({ collaborating: true }) },
+              onError: {
+                target: '#awaitingAnswer',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
+            },
+          },
+          /**
+           * Supprimer un objectif efface ses relations. Celle-ci a pu s'écrire juste après : l'objectif se vérifie donc
+           * encore une fois, l'écriture faite.
+           */
+          confirmingObjective: {
+            invoke: {
+              src: 'checkSharedObjective',
+              input: ({ context }) => context,
+              onDone: 'removingInvitation',
+              onError: [
+                {
+                  guard: ({ event }) => event.error instanceof InvitationNotFoundError,
+                  target: 'withdrawingCollaborator',
+                },
+                {
+                  target: '#awaitingAnswer',
+                  actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+                },
+              ],
+            },
+          },
+          withdrawingCollaborator: {
+            invoke: {
+              src: 'withdrawCollaborator',
+              input: ({ context: { userId, objectiveId, right } }) => ({ userId, objectiveId, right }),
+              // L'invitation est partie avec l'objectif : plus personne n'a de réponse à y donner.
+              onDone: {
+                target: '#closed',
+                actions: {
+                  type: 'announceFailure',
+                  params: ({ context }) => toFailure(new InvitationNotFoundError(context.invitationId)),
+                },
+              },
               onError: {
                 target: '#awaitingAnswer',
                 actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },

@@ -65,7 +65,7 @@ export abstract class IInvitationActor {
 
 // #region collaboration actor protocols
 
-export type AddCollaboratorInput = {
+export type CollaboratorInput = {
   userId: string;
   objectiveId: string;
   right: ProposedRight;
@@ -76,7 +76,10 @@ export abstract class ICollaborationActor {
   abstract isCollaborator(userId: string, objectiveId: string): Promise<boolean>;
 
   /** Donner ce droit à la personne sur l'objectif. Le lui donner de nouveau ne change rien. */
-  abstract addCollaborator(input: AddCollaboratorInput): Promise<void>;
+  abstract addCollaborator(input: CollaboratorInput): Promise<void>;
+
+  /** Reprendre ce droit, donné sur un objectif supprimé entre-temps. Le reprendre de nouveau ne change rien. */
+  abstract withdrawCollaborator(input: CollaboratorInput): Promise<void>;
 }
 
 // #endregion

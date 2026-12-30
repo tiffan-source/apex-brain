@@ -1,4 +1,10 @@
-import { Authorization, CheckRequest, ListUsersRequest, Relationship } from '../protocols/authorization';
+import {
+  Authorization,
+  CheckRequest,
+  ListUsersRequest,
+  Relationship,
+  Resource,
+} from '../protocols/authorization';
 
 /**
  * L'autorisation en mémoire : elle ne connaît aucune règle, seulement ce qu'on lui a accordé. Pour les tests, et
@@ -25,6 +31,10 @@ export class InMemoryAuthorization extends Authorization {
         grant.resource.type !== type ||
         grant.resource.id !== id,
     );
+  }
+
+  async deleteRelationshipsOf({ type, id }: Resource): Promise<void> {
+    this.granted = this.granted.filter(({ resource }) => resource.type !== type || resource.id !== id);
   }
 
   async check({ userId, ...asked }: CheckRequest): Promise<boolean> {

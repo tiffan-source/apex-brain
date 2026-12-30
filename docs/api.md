@@ -109,9 +109,10 @@ cache sans tout relire :
   ses étapes, leurs pas et, pour un objectif principal, sa conversation, ses messages et son
   assistant (arrêté même en plein tour). Supprimer une étape ne touche ni à son objectif, ni à sa
   conversation. Les invitations en attente sur l'objectif disparaissent avec lui : y répondre échoue par
-  `INVITATION_NOT_FOUND`. La suppression est définitive : il n'y a pas de corbeille.
+  `INVITATION_NOT_FOUND`. Plus personne n'y a accès, collaborateurs compris. La suppression est définitive : il n'y a pas de corbeille.
 - Supprimer un élément déjà supprimé (double appui, nouvel essai après une coupure) répond `404` :
-  le client peut le traiter comme un succès.
+  le client peut le traiter comme un succès. C'est aussi ce qu'il faut faire après un `500` : si l'autorisation
+  (OpenFGA) ne répondait pas, l'objectif est déjà supprimé, et recommencer termine d'effacer les accès.
 - `importance` et `urgency` vont de 1 à 5 (à partir de 3 : important, urgent).
 - `whatIsTodayFocus` reste un cas d'usage : il porte la règle de priorité du jour.
 - `done` d'une `ObjectiveEntity` est celui de la base (voir plus bas).
