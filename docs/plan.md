@@ -300,12 +300,12 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   collaborateur**, dans un workflow propre à la collaboration ([ADR
   0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)). Fait (30 décembre 2026) : **étape 13, quitter
   un objectif**, dans ce même workflow, où changer un droit viendra s'ajouter. **Après l'étape 28**, rejouer
-  12 et 13 avec un pas ajouté par Bilal, et vérifier qu'Alice peut encore le modifier. Fait (30
-  décembre 2026) : **étape 18, écrire à une adresse invitée sans compte confirmé**, par Resend ; seuls les comptes
-  confirmés comptent désormais dans le workflow. Restent notamment :
+  12 et 13 avec un pas ajouté par Bilal, et vérifier qu'Alice peut encore le modifier. Fait (30 décembre
+  2026) : **étape 15a, effacer les invitations avec leur objectif**, dans la base (deux triggers) ; une demande
+  d'inviter encore en cours ne les recrée pas. Fait (30 décembre 2026) : **étape 18, écrire à une adresse
+  invitée sans compte confirmé**, par Resend ; seuls les comptes confirmés comptent désormais dans le workflow. Restent notamment :
   ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au propriétaire celles qu'il peut
-  annuler, porter l'issue au client (ADR 0014), effacer les invitations d'un objectif
-  supprimé, déployer OpenFGA, y
+  annuler, porter l'issue au client (ADR 0014), déployer OpenFGA, y
   reprendre les propriétaires des objectifs qui existent, effacer la relation d'un objectif supprimé, et
   faire passer les autres routes par la garde.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est

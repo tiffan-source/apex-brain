@@ -68,7 +68,9 @@ export async function createTestApp(
   options: { modules?: Type[]; authorization?: Authorization } = {},
 ) {
   const objectives = createInMemoryObjectiveInfrastructure();
-  const invitations = new InMemoryAddInvitationCommand();
+  const invitations = new InMemoryAddInvitationCommand(
+    ({ type, id }) => type !== 'objective' || objectives.db.objectives.has(id),
+  );
   const chat = createInMemoryChatInfrastructure();
   const auth = new InMemoryAuthProvider();
   const authorization = new InMemoryAuthorization();
@@ -83,8 +85,11 @@ export async function createTestApp(
   objectives.db.onObjectiveCreated((row) => {
     if (!row.parentId) chat.db.createConversation(row.id, row.ownerId);
   });
-  // Comme la cascade de la base : la conversation disparaît avec son objectif.
-  objectives.db.onObjectiveDeleted((row) => chat.db.deleteConversation(row.id));
+  // Comme la base : la conversation et les invitations disparaissent avec leur objectif.
+  objectives.db.onObjectiveDeleted(({ id }) => {
+    chat.db.deleteConversation(id);
+    invitations.deleteAllOn({ type: 'objective', id });
+  });
 
   const adapters: DynamicModule = {
     module: InMemoryAdaptersModule,

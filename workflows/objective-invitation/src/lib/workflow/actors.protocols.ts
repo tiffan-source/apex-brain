@@ -37,10 +37,11 @@ export type InviteToObjectiveInput = {
   right: ProposedRight;
 };
 
-export type InviteToObjectiveResult = {
-  /** Cette adresse avait déjà une invitation sur cet objectif : aucune autre n'a été faite. */
-  alreadyInvited: boolean;
-};
+/**
+ * Aucune invitation n'a été faite si cette adresse en avait déjà une sur cet objectif, ou si l'objectif vient
+ * d'être supprimé.
+ */
+export type InviteToObjectiveResult = 'invited' | 'alreadyInvited' | 'objectiveNotFound';
 
 /** Une invitation sur un objectif, qui attend sa réponse. */
 export type PendingInvitation = {

@@ -126,8 +126,10 @@ export const getMachine = (deps: MachineDependencies) =>
         },
       ),
       invite: fromPromise<void, InviteToObjectiveInput>(async ({ input }) => {
-        const { alreadyInvited } = await deps.invitationService.invite(input);
-        if (alreadyInvited) throw new AlreadyInvitedError(input.objectiveId);
+        const result = await deps.invitationService.invite(input);
+        if (result === 'alreadyInvited') throw new AlreadyInvitedError(input.objectiveId);
+        // Supprimé depuis `checkObjective` : l'écriture l'a vu, et n'a rien laissé.
+        if (result === 'objectiveNotFound') throw new ObjectiveNotFoundError(input.objectiveId);
       }),
       inviteToJoin: fromPromise<void, InviteToJoinInput>(({ input }) =>
         deps.emailService.inviteToJoin(input),
@@ -144,7 +146,7 @@ export const getMachine = (deps: MachineDependencies) =>
       ),
       checkSharedObjective: fromPromise<void, InvitationContext>(
         async ({ input: { objectiveId, invitationId } }) => {
-          // Supprimer un objectif n'efface pas encore ses invitations.
+          // Supprimer un objectif efface ses invitations ; celle-ci a pu être lue juste avant.
           if (!(await deps.objectiveService.isMainObjective(objectiveId))) {
             throw new InvitationNotFoundError(invitationId);
           }
@@ -264,7 +266,9 @@ export const getMachine = (deps: MachineDependencies) =>
               ],
               onError: [
                 {
-                  guard: ({ event }) => event.error instanceof AlreadyInvitedError,
+                  guard: ({ event }) =>
+                    event.error instanceof AlreadyInvitedError ||
+                    event.error instanceof ObjectiveNotFoundError,
                   target: '#rejected',
                   actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
                 },
