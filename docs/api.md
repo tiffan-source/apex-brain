@@ -43,7 +43,7 @@ Le **code** est le contrat : le client choisit sa phrase d'après lui. Le **mess
 |---|---|
 | 400 | `VALIDATION_ERROR`, `BAD_REQUEST` (JSON illisible), `WEAK_PASSWORD`, `INVALID_EMAIL` |
 | 401 | `UNAUTHENTICATED` (jeton absent ou invalide), `INVALID_CREDENTIALS`, `INVALID_SESSION` |
-| 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé) |
+| 403 | `EMAIL_NOT_CONFIRMED`, `FORBIDDEN` (aucun rôle de la personne n'ouvre la route), `WRITE_RIGHT_REQUIRED` (un collaborateur en lecture tente d'écrire), `AKARI_QUOTA_EXCEEDED` (quota d'Akari épuisé) |
 | 404 | `OBJECTIVE_NOT_FOUND`, `TASK_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `NOT_FOUND` (route) |
 | 409 | `USER_ALREADY_EXIST`, `WORKFLOW_BUSY`, `NO_PENDING_PERMISSION` |
 | 429 | `TOO_MANY_REQUESTS` |
@@ -94,6 +94,11 @@ cache sans tout relire :
 | `GET /v2/tasks/today-focus` | `whatIsTodayFocus` | — | `200 [{ id, title, objectiveId, important, urgent, dueDate?, done }]` |
 
 - Les commandes sur un objectif valent aussi pour une étape.
+- `completeTask` est ouverte au propriétaire de l'arbre et à ses collaborateurs en écriture, à n'importe quel niveau de
+  l'arbre ; le pas reste au propriétaire. Un collaborateur en lecture reçoit `403 WRITE_RIGHT_REQUIRED`, une personne
+  extérieure `404 TASK_NOT_FOUND`, comme pour un pas qui n'existe pas. C'est OpenFGA qui décide : `500` s'il ne répond pas,
+  et `404` même pour la propriétaire d'un objectif dont il ne connaît pas la relation (créé avant qu'il soit configuré).
+  Les autres commandes de ce tableau restent réservées au propriétaire.
 - `clarifyObjective` : un champ absent reste inchangé, `""` le vide ; `{}` répond
   `400 VALIDATION_ERROR`.
 - `createObjective` fait de la personne la propriétaire de l'objectif : sa relation est enregistrée dans

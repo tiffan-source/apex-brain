@@ -308,6 +308,11 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   à une adresse sans compte, porter l'issue au client (ADR 0014), déployer OpenFGA, y
   reprendre les propriétaires des objectifs qui existent, effacer la relation d'un objectif supprimé, et
   faire passer les autres routes par la garde.
+- **Étape 21, cocher un pas d'un objectif partagé** ([#20](https://github.com/tiffan-source/apex-brain/issues/20)) :
+  fait (30 décembre 2026). Le modèle gagne la relation `writer` et la permission `can_write` ; `completeTask` est la
+  première commande de l'arbre à passer par la garde (`@RequiresWriteInTree`), les autres suivront une à une (étapes
+  24 à 35). **Avant la mise en production** : le nouveau modèle écrit dans OpenFGA (`FGA_MODEL_ID`), et les
+  propriétaires des objectifs existants repris (étape 03), sinon ils ne peuvent plus cocher leurs pas.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est
   faite ou non faite, rien d'autre. Seul Akari le dérive encore (au moins un pas, tous faits :
   instructions, `getObjectiveTree`) ; depuis le retrait de la v1, l'API rend la colonne en base.

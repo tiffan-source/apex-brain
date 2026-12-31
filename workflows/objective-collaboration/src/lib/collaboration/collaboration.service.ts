@@ -5,7 +5,7 @@ import { Collaboration, ICollaborationActor } from '../workflow/actors.protocols
 const OWNER_RELATION = 'owner';
 
 /** Les relations du modèle qui donnent un droit de collaborateur sur un objectif. */
-const COLLABORATOR_RELATIONS = ['reader'];
+const COLLABORATOR_RELATIONS = ['reader', 'writer'];
 
 /**
  * L'acteur collaboration du workflow, branché sur `@org/authorization` : une collaboration est une relation du

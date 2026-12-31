@@ -23,7 +23,13 @@ import {
   InMemoryGetInvitationQuery,
   InMemoryRemoveInvitationCommand,
 } from '@org/invitation/testing';
-import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
+import {
+  EditTaskCommand,
+  GetMainObjectiveIdQuery,
+  IsMainObjectiveQuery,
+  ObjectiveRepository,
+  TaskRepository,
+} from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
 import type { Role } from '@org/user';
@@ -95,6 +101,8 @@ export async function createTestApp(
       { provide: IdGenerator, useValue: new SequentialIdGenerator('id') },
       { provide: ObjectiveRepository, useValue: objectives.objectiveRepository },
       { provide: TaskRepository, useValue: objectives.taskRepository },
+      { provide: EditTaskCommand, useValue: objectives.editTaskCommand },
+      { provide: GetMainObjectiveIdQuery, useValue: objectives.getMainObjectiveIdQuery },
       { provide: IsMainObjectiveQuery, useValue: objectives.isMainObjectiveQuery },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
       {

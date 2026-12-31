@@ -4,10 +4,15 @@ import {
   GetObjectiveTreeOutput,
   GetObjectiveTreeQuery,
 } from '../bff/get-objective-tree.query';
+import { EditTaskCommand, EditTaskCommandInput } from '../commands/edit-task.command';
 import { FailToSaveObjectiveError } from '../errors/fail-to-save-objective.error';
 import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import { Objective } from '../models/objective';
 import { Task } from '../models/task';
+import {
+  GetMainObjectiveIdQuery,
+  GetMainObjectiveIdQueryInput,
+} from '../queries/get-main-objective-id.query';
 import { IsMainObjectiveQuery, IsMainObjectiveQueryInput } from '../queries/is-main-objective.query';
 import { ObjectiveChanges, ObjectiveRepository } from '../protocols/objective.repository';
 import { TaskChanges, TaskRepository } from '../protocols/task.repository';
@@ -313,6 +318,44 @@ export class InMemoryIsMainObjectiveQuery extends IsMainObjectiveQuery {
   }
 }
 
+export class InMemoryGetMainObjectiveIdQuery extends GetMainObjectiveIdQuery {
+  constructor(private readonly db: InMemoryObjectiveDatabase) {
+    super();
+  }
+
+  async execute({ type, id }: GetMainObjectiveIdQueryInput): Promise<string | null> {
+    const objectiveId = type === 'task' ? this.db.tasks.get(id)?.objectiveId : id;
+
+    let row = this.db.objectives.get(objectiveId ?? '');
+    while (row?.parentId) row = this.db.objectives.get(row.parentId);
+    return row?.id ?? null;
+  }
+}
+
+/** Comme l'adaptateur Supabase : aucun filtre sur le propriétaire, qui ne change pas. */
+export class InMemoryEditTaskCommand extends EditTaskCommand {
+  constructor(private readonly db: InMemoryObjectiveDatabase) {
+    super();
+  }
+
+  async execute({ taskId, changes }: EditTaskCommandInput): Promise<Task | null> {
+    if (this.db.failWrites) throw new Error(`Failed to update task ${taskId}`);
+
+    const row = this.db.tasks.get(taskId);
+    if (!row) return null;
+
+    const saved: TaskRow = {
+      ...row,
+      title: changes.title ?? row.title,
+      importance: changes.importance ?? row.importance,
+      urgency: changes.urgency ?? row.urgency,
+      done: changes.done ?? row.done,
+    };
+    this.db.upsertTask(saved);
+    return this.db.toTask(saved);
+  }
+}
+
 /** Tout le nécessaire pour un test : la base et les adaptateurs qui la partagent. */
 export function createInMemoryObjectiveInfrastructure() {
   const db = new InMemoryObjectiveDatabase();
@@ -320,6 +363,8 @@ export function createInMemoryObjectiveInfrastructure() {
     db,
     objectiveRepository: new InMemoryObjectiveRepository(db),
     taskRepository: new InMemoryTaskRepository(db),
+    editTaskCommand: new InMemoryEditTaskCommand(db),
+    getMainObjectiveIdQuery: new InMemoryGetMainObjectiveIdQuery(db),
     isMainObjectiveQuery: new InMemoryIsMainObjectiveQuery(db),
     getObjectiveTreeQuery: new InMemoryGetObjectiveTreeQuery(db),
   };

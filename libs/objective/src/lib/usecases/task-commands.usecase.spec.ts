@@ -21,12 +21,12 @@ describe('Commandes sur un pas', () => {
       urgency: 2,
     });
     seedTask(infra.db, { id: 't2', ownerId: 'alice', objectiveId: 's1', done: true });
-    const { taskRepository, objectiveRepository } = infra;
+    const { taskRepository, objectiveRepository, editTaskCommand } = infra;
     return {
       ...infra,
       rename: new RenameTaskUsecase(taskRepository),
       reprioritize: new ReprioritizeTaskUsecase(taskRepository),
-      complete: new CompleteTaskUsecase(taskRepository),
+      complete: new CompleteTaskUsecase(editTaskCommand),
       reopen: new ReopenTaskUsecase(taskRepository),
       move: new MoveTaskUsecase(objectiveRepository, taskRepository),
     };
@@ -56,12 +56,12 @@ describe('Commandes sur un pas', () => {
   it('fait un pas, puis le remet à faire ; sans effet, la commande réussit quand même', async () => {
     const { db, complete, reopen } = setup();
 
-    expect(await complete.execute({ taskId: 't1', ownerId: 'alice' })).toMatchObject({
+    expect(await complete.execute({ taskId: 't1' })).toMatchObject({
       success: true,
       data: { id: 't1', done: true },
     });
     expect(db.tasks.get('t1')?.done).toBe(true);
-    expect(await complete.execute({ taskId: 't1', ownerId: 'alice' })).toMatchObject({
+    expect(await complete.execute({ taskId: 't1' })).toMatchObject({
       success: true,
       data: { done: true },
     });
@@ -78,12 +78,11 @@ describe('Commandes sur un pas', () => {
   });
 
   it("ne trouve pas le pas d'une autre personne", async () => {
-    const { db, rename, reprioritize, complete, reopen } = setup();
+    const { db, rename, reprioritize, reopen } = setup();
 
     for (const result of [
       await rename.execute({ taskId: 't1', title: 'Volé', ownerId: 'mallory' }),
       await reprioritize.execute({ taskId: 't1', importance: 1, urgency: 1, ownerId: 'mallory' }),
-      await complete.execute({ taskId: 't1', ownerId: 'mallory' }),
       await reopen.execute({ taskId: 't2', ownerId: 'mallory' }),
     ]) {
       expect(result).toMatchObject({ success: false, error: { code: 'TASK_NOT_FOUND' } });
@@ -96,7 +95,7 @@ describe('Commandes sur un pas', () => {
     const { db, complete } = setup();
     db.failWrites = true;
 
-    const result = await complete.execute({ taskId: 't1', ownerId: 'alice' });
+    const result = await complete.execute({ taskId: 't1' });
 
     expect(result).toMatchObject({ success: false, error: { code: 'FAIL_TO_SAVE_TASK' } });
   });
@@ -122,7 +121,7 @@ describe('Commandes sur un pas', () => {
     await reprioritize.execute({ taskId: 't4', importance: 1, urgency: 2, ownerId: 'alice' });
     expect(db.tasks.get('t4')).toEqual({ ...before, title: 'Nager 1 km', importance: 1, urgency: 2 });
 
-    await complete.execute({ taskId: 't4', ownerId: 'alice' });
+    await complete.execute({ taskId: 't4' });
     expect(db.tasks.get('t4')).toEqual({
       ...before,
       title: 'Nager 1 km',
@@ -142,7 +141,7 @@ describe('Commandes sur un pas', () => {
     for (const result of [
       await rename.execute({ taskId: 't1', title: 'Revenu', ownerId: 'alice' }),
       await reprioritize.execute({ taskId: 't1', importance: 1, urgency: 1, ownerId: 'alice' }),
-      await complete.execute({ taskId: 't1', ownerId: 'alice' }),
+      await complete.execute({ taskId: 't1' }),
       await reopen.execute({ taskId: 't1', ownerId: 'alice' }),
     ]) {
       expect(result).toMatchObject({ success: false, error: { code: 'TASK_NOT_FOUND' } });
