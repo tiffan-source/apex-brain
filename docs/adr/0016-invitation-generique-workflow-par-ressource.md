@@ -124,6 +124,18 @@ Supprimer un objectif efface ses invitations dans la même transaction, et aucun
 - **Répondre ensuite échoue** par `INVITATION_NOT_FOUND`, refus compris : l'invitation n'est plus dans la table. Aucun
   événement n'annonce son effacement.
 
+### Proposer l'écriture (30 décembre 2026)
+
+Une invitation propose la lecture (`read`) ou l'écriture (`write`). Rien d'autre ne change dans l'invitation : un
+droit proposé ne vaut rien tant qu'elle attend.
+
+- **Le droit proposé ne se change pas.** L'unicité porte sur le destinataire et la ressource, pas sur le droit :
+  réinviter avec un autre droit est refusé (`ALREADY_INVITED`), et l'invitation garde le sien. On annule, puis on
+  réinvite.
+- **L'écriture se propose avant de pouvoir s'accepter.** Le modèle OpenFGA n'a pas encore de relation qui la donne.
+  D'ici là, accepter échoue (`UNKNOWN_ERROR`) avant toute écriture dans OpenFGA : donner la lecture à la place serait
+  un droit que personne n'a proposé, et ferait disparaître l'invitation. Elle reste, et s'acceptera ensuite.
+
 ## Conséquences
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
@@ -144,5 +156,5 @@ Supprimer un objectif efface ses invitations dans la même transaction, et aucun
 - **Une acceptation simultanée peut échapper à la vérification** : si l'invité accepte entre celle-ci et
   l'enregistrement, un collaborateur garde une invitation en attente, faute de transaction commune aux deux
   bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
-- **À déployer** : les trois migrations ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
+- **À déployer** : les quatre migrations, avant l'API ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.

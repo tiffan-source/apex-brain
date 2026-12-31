@@ -25,8 +25,8 @@ export abstract class IUserActor {
 
 // #region invitation actor protocols
 
-/** Le droit proposé. La lecture, seule pour l'instant. */
-export type ProposedRight = 'read';
+/** Le droit proposé : la lecture, ou l'écriture. */
+export type ProposedRight = 'read' | 'write';
 
 export type InviteToObjectiveInput = {
   /** Posé avant l'écriture. */

@@ -277,6 +277,40 @@ describe.skipIf(!openFgaTestUrl)('Inviter sur un objectif, contre OpenFGA (inté
     }
   });
 
+  it("Alice propose l'écriture à Bilal : tant qu'il n'a pas le droit, OpenFGA ne sait rien de lui, même s'il tente d'accepter", async () => {
+    const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
+    const refused = recordEvents<ObjectiveInvitationAcceptFailedEvent>(
+      t.app,
+      'objective-invitation.accept.failed',
+    );
+    const alice = t.signIn('alice@apex.test', ['premium']);
+    const bilal = t.signIn('bilal@apex.test');
+    const as = ({ authorization }: { authorization: string }) => ({ Authorization: authorization });
+    const tournoi = (await t.http().post('/v2/objectives').set(as(alice)).send({ title: 'Tournoi' })).body.id;
+    const expectNoAccess = async () => {
+      const { tuples } = await openFga.relations.read({ object: `objective:${tournoi}` });
+      expect(tuples.map(({ key }) => key.user)).toEqual([`user:${alice.id}`]);
+      await t.http().get(`/v2/bff/objectives/${tournoi}/participants`).set(as(bilal)).expect(404);
+      const rename = t.http().patch(`/v2/objectives/${tournoi}/rename`).set(as(bilal));
+      await rename.send({ title: 'À moi' }).expect(404);
+    };
+
+    await t
+      .http()
+      .post(`/v2/objectives/${tournoi}/invitations`)
+      .set(as(alice))
+      .send({ email: 'bilal@apex.test', right: 'write' })
+      .expect(202);
+    await vi.waitFor(() => expect(invited).toHaveLength(1));
+    await expectNoAccess();
+
+    const { invitationId } = invited[0].payload;
+    await t.http().post(`/v2/invitations/${invitationId}/accept`).set(as(bilal)).expect(202);
+    await vi.waitFor(() => expect(refused).toHaveLength(1));
+    await expectNoAccess();
+    expect(t.invitations.invitations).toMatchObject([{ id: invitationId, right: 'write' }]);
+  });
+
   it("Alice ne peut pas réinviter Bilal sur le tournoi, où il collabore déjà, mais elle l'invite sur le voyage", async () => {
     const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
     const failed = recordEvents<ObjectiveInvitationFailedEvent>(t.app, 'objective-invitation.failed');

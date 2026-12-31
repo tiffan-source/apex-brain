@@ -14,6 +14,7 @@ import { CollaborationService } from '../collaboration/collaboration.service';
 import { InvitationService } from '../invitation/invitation.service';
 import { ObjectiveService } from '../objective/objective.service';
 import { UserService } from '../user/user.service';
+import type { ProposedRight } from './actors.protocols';
 import type { InvitationContext } from './machine';
 import { ObjectiveInvitationWorkflow } from './objective-invitation.workflow';
 
@@ -71,8 +72,8 @@ describe('ObjectiveInvitationWorkflow', () => {
       });
       return { requestId, outcome };
     };
-    const invite = (recipient = 'bilal@apex.test', objectiveId = 'o1') =>
-      outcomeOf(workflow.invite({ userId: 'alice', objectiveId, recipient, right: 'read' }));
+    const invite = (recipient = 'bilal@apex.test', objectiveId = 'o1', right: ProposedRight = 'read') =>
+      outcomeOf(workflow.invite({ userId: 'alice', objectiveId, recipient, right }));
     /** Alice a invité Bilal : l'id de l'invitation. */
     const invited = async () => {
       await invite();
@@ -462,6 +463,48 @@ describe('ObjectiveInvitationWorkflow', () => {
       });
       expect((await outcomeOf(workflow.cancel(cancellation))).outcome.type).toBe(
         'objective-invitation.cancel.succeeded',
+      );
+      expect(invitations).toEqual([]);
+    });
+  });
+
+  describe("proposer l'écriture", () => {
+    it("ne donne rien tant que l'invitation attend, et le droit proposé ne change qu'en annulant", async () => {
+      const { workflow, authorization, invitations, invite, outcomeOf } = setup();
+      const write = vi.spyOn(authorization, 'writeRelationship');
+
+      expect((await invite('bilal@apex.test', 'o1', 'write')).outcome.type).toBe(
+        'objective-invitation.succeeded',
+      );
+      expect(invitations).toMatchObject([{ recipient: 'bilal@apex.test', right: 'write' }]);
+
+      expect((await invite('bilal@apex.test', 'o1', 'read')).outcome.payload).toMatchObject({
+        code: 'ALREADY_INVITED',
+      });
+      expect(invitations).toMatchObject([{ right: 'write' }]);
+
+      const [{ id: invitationId }] = invitations;
+      await outcomeOf(workflow.cancel({ userId: 'alice', objectiveId: 'o1', invitationId }));
+      await invite('bilal@apex.test', 'o1', 'read');
+      expect(invitations).toMatchObject([{ right: 'read' }]);
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it("ne s'accepte pas encore : l'invité n'obtient aucun droit, pas même la lecture, et l'invitation attend", async () => {
+      const { workflow, authorization, invitations, invite, outcomeOf } = setup();
+      const write = vi.spyOn(authorization, 'writeRelationship');
+      await invite('bilal@apex.test', 'o1', 'write');
+      const answer = { userId: 'bilal', invitationId: invitations[0].id };
+
+      expect((await outcomeOf(workflow.accept(answer))).outcome).toMatchObject({
+        type: 'objective-invitation.accept.failed',
+        payload: { code: 'UNKNOWN_ERROR' },
+      });
+      expect(write).not.toHaveBeenCalled();
+      expect(invitations).toMatchObject([{ right: 'write' }]);
+
+      expect((await outcomeOf(workflow.decline(answer))).outcome.type).toBe(
+        'objective-invitation.decline.succeeded',
       );
       expect(invitations).toEqual([]);
     });

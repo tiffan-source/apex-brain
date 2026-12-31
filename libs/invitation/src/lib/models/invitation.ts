@@ -4,8 +4,8 @@ export interface InvitedResource {
   id: string;
 }
 
-/** Le droit proposé. La lecture, seule pour l'instant. */
-export type InvitationRight = 'read';
+/** Le droit proposé : la lecture, ou l'écriture. */
+export type InvitationRight = 'read' | 'write';
 
 /** Une même adresse s'écrit avec ou sans majuscules, avec ou sans espaces autour. */
 const normalizeEmail = (email: string): string => email.trim().toLowerCase();
