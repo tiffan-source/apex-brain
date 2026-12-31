@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Inject, Param, Patch } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, HttpStatus, Inject, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUserOutput } from '@org/auth';
 import { ObjectiveCollaborationWorkflow } from '@org/objective-collaboration';
@@ -15,7 +15,7 @@ import {
 
 @ApiTags('objectives')
 @ApiBearerAuth()
-@Controller({ path: 'objectives/:objectiveId/collaborators', version: '2' })
+@Controller({ path: 'objectives/:objectiveId', version: '2' })
 export class ObjectiveCollaborationController {
   constructor(
     @Inject(ObjectiveCollaborationWorkflow) private readonly workflow: ObjectiveCollaborationWorkflow,
@@ -26,7 +26,7 @@ export class ObjectiveCollaborationController {
    * mais dans l'événement `objective-collaboration.remove.failed`. Pas de `@Roles` : qui n'est plus premium peut
    * toujours réduire un accès (docs/adr/0012).
    */
-  @Delete(':collaboratorId')
+  @Delete('collaborators/:collaboratorId')
   @RequiresAccess({ resource: 'objective', relation: 'can_remove_collaborator', idParam: 'objectiveId' })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
@@ -46,7 +46,7 @@ export class ObjectiveCollaborationController {
   }
 
   /** Comme `remove` : `202`, l'issue dans un événement, et aucun rôle exigé. */
-  @Patch(':collaboratorId/change-right')
+  @Patch('collaborators/:collaboratorId/change-right')
   @RequiresAccess({
     resource: 'objective',
     relation: 'can_change_collaborator_right',
@@ -68,5 +68,28 @@ export class ObjectiveCollaborationController {
     @Body({ schema: changeCollaboratorRightSchema }) { right }: ChangeCollaboratorRightBody,
   ) {
     return unwrap(await this.workflow.changeRight({ userId: user.id, objectiveId, collaboratorId, right }));
+  }
+
+  /**
+   * Prendre la demande de la personne connectée, pour elle seule. Le propriétaire peut la faire, et apprend par
+   * l'événement `objective-collaboration.leave.failed` pourquoi il ne part pas : un `404` lui ferait croire que son
+   * objectif a disparu.
+   */
+  @Post('leave')
+  @RequiresAccess({ resource: 'objective', relation: 'can_request_leave', idParam: 'objectiveId' })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    operationId: 'leaveObjective',
+    summary: 'Quitter un objectif partagé, et perdre tout accès à celui-ci',
+    description: 'La demande est prise ; son issue est annoncée ensuite par un événement du serveur.',
+  })
+  @ApiResponse({ status: 202, schema: openApiSchema(collaborationRequestResponseSchema) })
+  @ApiResponse({ status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() })
+  @ApiResponse({ status: 404, description: 'OBJECTIVE_NOT_FOUND', schema: openApiErrorSchema() })
+  async leave(
+    @CurrentUser() user: AuthenticatedUserOutput,
+    @Param('objectiveId', { schema: idSchema }) objectiveId: string,
+  ) {
+    return unwrap(await this.workflow.leave({ userId: user.id, objectiveId }));
   }
 }

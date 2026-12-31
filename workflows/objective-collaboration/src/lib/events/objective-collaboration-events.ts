@@ -12,6 +12,8 @@ export const OBJECTIVE_COLLABORATION_WORKFLOW = 'objective-collaboration';
 export const OBJECTIVE_COLLABORATION_EVENTS = {
   removeSucceeded: `${OBJECTIVE_COLLABORATION_WORKFLOW}.remove.succeeded`,
   removeFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.remove.failed`,
+  leaveSucceeded: `${OBJECTIVE_COLLABORATION_WORKFLOW}.leave.succeeded`,
+  leaveFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.leave.failed`,
   changeRightSucceeded: `${OBJECTIVE_COLLABORATION_WORKFLOW}.change-right.succeeded`,
   changeRightFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.change-right.failed`,
 } as const;
@@ -24,6 +26,14 @@ type RemovalRequest = {
   objectiveId: string;
   /** La personne à retirer. */
   collaboratorId: string;
+};
+
+/** La demande de départ dont un événement donne l'issue. */
+type LeaveRequest = {
+  requestId: string;
+  /** La personne qui quitte. */
+  userId: string;
+  objectiveId: string;
 };
 
 /** La demande de changement de droit dont un événement donne l'issue. */
@@ -56,6 +66,21 @@ export type ObjectiveCollaborationRemoveFailedEvent = BusEvent<
   RemovalRequest & FailureReason
 >;
 
+/** La personne a quitté l'objectif : elle y est une étrangère. */
+export type ObjectiveCollaborationLeaveSucceededEvent = BusEvent<
+  typeof OBJECTIVE_COLLABORATION_EVENTS.leaveSucceeded,
+  LeaveRequest
+>;
+
+/**
+ * La personne n'a pas quitté l'objectif : `OWNER_CANNOT_LEAVE` (il est à elle), `COLLABORATOR_NOT_FOUND` (elle n'y
+ * collabore plus), ou une panne, après laquelle elle peut quitter de nouveau.
+ */
+export type ObjectiveCollaborationLeaveFailedEvent = BusEvent<
+  typeof OBJECTIVE_COLLABORATION_EVENTS.leaveFailed,
+  LeaveRequest & FailureReason
+>;
+
 /** Le collaborateur a ce droit, qu'il vienne de le recevoir ou qu'il l'ait déjà eu. */
 export type ObjectiveCollaborationChangeRightSucceededEvent = BusEvent<
   typeof OBJECTIVE_COLLABORATION_EVENTS.changeRightSucceeded,
@@ -71,5 +96,7 @@ export type ObjectiveCollaborationChangeRightFailedEvent = BusEvent<
 export type ObjectiveCollaborationEvent =
   | ObjectiveCollaborationRemoveSucceededEvent
   | ObjectiveCollaborationRemoveFailedEvent
+  | ObjectiveCollaborationLeaveSucceededEvent
+  | ObjectiveCollaborationLeaveFailedEvent
   | ObjectiveCollaborationChangeRightSucceededEvent
   | ObjectiveCollaborationChangeRightFailedEvent;

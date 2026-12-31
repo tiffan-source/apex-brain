@@ -1,7 +1,10 @@
 import { Authorization } from '@org/authorization';
 import { Collaboration, CollaboratorRight, ICollaborationActor } from '../workflow/actors.protocols';
 
-/** La relation du modèle (`libs/openfga/model.fga`) qui donne chaque droit. */
+/** La relation du modèle (`libs/openfga/model.fga`) qui dit à qui est un objectif. */
+const OWNER_RELATION = 'owner';
+
+/** La relation du modèle qui donne chaque droit. */
 const RELATION_OF_RIGHT: Record<CollaboratorRight, string> = { read: 'reader', write: 'writer' };
 
 /** Toutes celles qui donnent un droit de collaborateur sur un objectif. */
@@ -13,6 +16,14 @@ const COLLABORATOR_RELATIONS = Object.values(RELATION_OF_RIGHT);
  */
 export class CollaborationService implements ICollaborationActor {
   constructor(private readonly authorization: Authorization) {}
+
+  isOwner({ userId, objectiveId }: { userId: string; objectiveId: string }): Promise<boolean> {
+    return this.authorization.check({
+      userId,
+      relation: OWNER_RELATION,
+      resource: { type: 'objective', id: objectiveId },
+    });
+  }
 
   async isCollaborator(collaboration: Collaboration): Promise<boolean> {
     const held = await Promise.all(

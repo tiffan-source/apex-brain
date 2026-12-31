@@ -3,6 +3,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { UNKNOWN_ERROR } from '@org/chore';
 import type {
   ObjectiveCollaborationChangeRightFailedEvent,
+  ObjectiveCollaborationLeaveFailedEvent,
   ObjectiveCollaborationRemoveFailedEvent,
 } from '@org/objective-collaboration';
 import { OBJECTIVE_COLLABORATION_EVENTS } from '@org/objective-collaboration';
@@ -12,7 +13,6 @@ import { OBJECTIVE_COLLABORATION_EVENTS } from '@org/objective-collaboration';
 export class ObjectiveCollaborationEventHandlers {
   private readonly logger = new Logger('ObjectiveCollaboration');
 
-  /** Aucune réponse HTTP ne dit qu'un retrait a échoué : on le journalise, une panne plus fort qu'un refus. */
   @OnEvent(OBJECTIVE_COLLABORATION_EVENTS.removeFailed)
   logRemoveFailure({ payload }: ObjectiveCollaborationRemoveFailedEvent): void {
     this.logFailure('Removal', payload);
@@ -23,10 +23,19 @@ export class ObjectiveCollaborationEventHandlers {
     this.logFailure('Right change', payload);
   }
 
-  private logFailure(gesture: string, payload: ObjectiveCollaborationRemoveFailedEvent['payload']): void {
-    const line = `${gesture} ${payload.requestId} on objective ${payload.objectiveId}: ${payload.code}: ${payload.message}`;
+  @OnEvent(OBJECTIVE_COLLABORATION_EVENTS.leaveFailed)
+  logLeaveFailure({ payload }: ObjectiveCollaborationLeaveFailedEvent): void {
+    this.logFailure('Leave', payload);
+  }
 
-    if (payload.code === UNKNOWN_ERROR) this.logger.error(line);
+  /** Aucune réponse HTTP ne dit qu'une demande a échoué : on le journalise, une panne plus fort qu'un refus. */
+  private logFailure(
+    request: string,
+    { requestId, objectiveId, code, message }: ObjectiveCollaborationLeaveFailedEvent['payload'],
+  ): void {
+    const line = `${request} ${requestId} on objective ${objectiveId}: ${code}: ${message}`;
+
+    if (code === UNKNOWN_ERROR) this.logger.error(line);
     else this.logger.warn(line);
   }
 }

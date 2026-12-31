@@ -1,4 +1,5 @@
 import { InMemoryAuthorization } from '@org/authorization';
+import type { Result } from '@org/chore';
 import { SequentialIdGenerator } from '@org/chore/testing';
 import type { BusEvent } from '@org/event-bus';
 import { InMemoryWorkflowStateStore } from '@org/workflow-runtime';
@@ -27,9 +28,9 @@ describe('ObjectiveCollaborationWorkflow', () => {
       eventPublisher: { publish: async (event) => void events.push(event) },
     });
 
-    /** Une demande d'Alice sur le tournoi, et l'événement, le seul, qui en donne l'issue. */
-    const outcomeOf = async (request: ReturnType<typeof workflow.remove>) => {
-      const result = await request;
+    /** La demande, et l'événement, le seul, qui en donne l'issue. */
+    const outcomeOf = async (taken: Promise<Result<{ requestId: string }>>) => {
+      const result = await taken;
       if (!result.success) throw new Error(result.error.message);
       const { requestId } = result.data;
       const outcome = await vi.waitFor(() => {
@@ -41,14 +42,18 @@ describe('ObjectiveCollaborationWorkflow', () => {
       });
       return { requestId, outcome };
     };
+    /** Alice retire cette personne du tournoi. */
     const remove = (collaboratorId: string) =>
       outcomeOf(workflow.remove({ userId: 'alice', objectiveId: 'tournoi', collaboratorId }));
+    /** Cette personne quitte le tournoi. */
+    const leave = (userId: string) => outcomeOf(workflow.leave({ userId, objectiveId: 'tournoi' }));
+    /** Alice change le droit de cette personne sur le tournoi. */
     const changeRight = (collaboratorId: string, right: CollaboratorRight) =>
       outcomeOf(workflow.changeRight({ userId: 'alice', objectiveId: 'tournoi', collaboratorId, right }));
     const readers = (resource = TOURNOI) => authorization.listUsers({ relation: 'reader', resource });
     const writers = (resource = TOURNOI) => authorization.listUsers({ relation: 'writer', resource });
 
-    return { authorization, events, workflow, remove, changeRight, readers, writers };
+    return { authorization, events, workflow, remove, leave, changeRight, readers, writers };
   };
 
   describe('retirer', () => {
@@ -142,6 +147,103 @@ describe('ObjectiveCollaborationWorkflow', () => {
         payload: { requestId: david.requestId, collaboratorId: 'david' },
       });
       await expect(readers()).resolves.toEqual(['carole']);
+    });
+  });
+
+  describe('quitter', () => {
+    it("met fin à sa propre collaboration, à aucune autre, et l'annonce", async () => {
+      const { workflow, leave, readers } = setup();
+
+      const { requestId, outcome } = await leave('bilal');
+
+      expect(outcome).toEqual({
+        id: expect.any(String),
+        type: 'objective-collaboration.leave.succeeded',
+        payload: { requestId, userId: 'bilal', objectiveId: 'tournoi' },
+      });
+      await expect(readers()).resolves.toEqual(['carole']);
+      await expect(readers(VOYAGE)).resolves.toEqual(['bilal']);
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+    });
+
+    it.each([
+      ['sans autre droit', false],
+      ['même avec un droit de lecture en plus', true],
+    ])(
+      'refuse au propriétaire de partir (OWNER_CANNOT_LEAVE), %s, et rien ne change',
+      async (_, alsoReads) => {
+        const { authorization, workflow, leave } = setup();
+        if (alsoReads) authorization.grant({ userId: 'alice', relation: 'reader', resource: TOURNOI });
+        const relations = () =>
+          Promise.all(
+            ['owner', 'reader'].map((relation) => authorization.listUsers({ relation, resource: TOURNOI })),
+          );
+        const before = await relations();
+
+        const { requestId, outcome } = await leave('alice');
+
+        expect(outcome).toEqual({
+          id: expect.any(String),
+          type: 'objective-collaboration.leave.failed',
+          payload: {
+            requestId,
+            userId: 'alice',
+            objectiveId: 'tournoi',
+            code: 'OWNER_CANNOT_LEAVE',
+            message: expect.any(String),
+          },
+        });
+        await expect(relations()).resolves.toEqual(before);
+        await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+      },
+    );
+
+    it("annonce COLLABORATOR_NOT_FOUND à qui a déjà quitté, et rien d'autre ne change", async () => {
+      const { leave, readers } = setup();
+      await leave('bilal');
+
+      const { outcome } = await leave('bilal');
+
+      expect(outcome).toMatchObject({
+        type: 'objective-collaboration.leave.failed',
+        payload: { userId: 'bilal', code: 'COLLABORATOR_NOT_FOUND' },
+      });
+      await expect(readers()).resolves.toEqual(['carole']);
+    });
+
+    it.each(['check', 'deleteRelationships'] as const)(
+      "annonce UNKNOWN_ERROR si l'autorisation ne répond pas (%s) : la collaboration reste, et on peut recommencer",
+      async (step) => {
+        const { authorization, leave, readers } = setup();
+        vi.spyOn(authorization, step).mockRejectedValueOnce(new Error('OpenFGA injoignable'));
+
+        const { outcome } = await leave('bilal');
+
+        expect(outcome).toMatchObject({
+          type: 'objective-collaboration.leave.failed',
+          payload: { code: 'UNKNOWN_ERROR', message: 'OpenFGA injoignable' },
+        });
+        await expect(readers()).resolves.toEqual(['bilal', 'carole']);
+
+        expect((await leave('bilal')).outcome.type).toBe('objective-collaboration.leave.succeeded');
+        await expect(readers()).resolves.toEqual(['carole']);
+      },
+    );
+
+    it("annonce chaque geste sous son nom quand Bilal quitte pendant qu'Alice retire Carole", async () => {
+      const { remove, leave, readers } = setup();
+
+      const [removal, departure] = await Promise.all([remove('carole'), leave('bilal')]);
+
+      expect(removal.outcome).toMatchObject({
+        type: 'objective-collaboration.remove.succeeded',
+        payload: { requestId: removal.requestId, collaboratorId: 'carole' },
+      });
+      expect(departure.outcome).toMatchObject({
+        type: 'objective-collaboration.leave.succeeded',
+        payload: { requestId: departure.requestId, userId: 'bilal' },
+      });
+      await expect(readers()).resolves.toEqual([]);
     });
   });
 

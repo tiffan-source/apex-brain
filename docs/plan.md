@@ -295,14 +295,16 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   invitation, et la refuser**, dans le même workflow que l'invitation. En acceptant, l'invité devient
   collaborateur en lecture (relation `reader` d'OpenFGA) et l'invitation disparaît ; il consulte les
   participants, mais pas encore l'arbre. Fait (29 décembre 2026) : **refuser d'inviter un collaborateur**
-  (`ALREADY_COLLABORATOR`) ; ce scénario, rejoué après un retrait, reste à rejouer après un départ, quand ce geste
-  existera : une nouvelle invitation doit alors réussir. Fait (29 décembre 2026) : **étape 10, annuler une
-  invitation**. Fait (30 décembre 2026) : **étape 12, retirer un collaborateur**, dans un workflow propre à la
-  collaboration ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)), où quitter
-  viendra s'ajouter. Fait (30 décembre 2026) : **étapes 22 et 23, changer le droit d'un collaborateur**, de l'écriture
-  à la lecture et inversement (relation `writer` d'OpenFGA) ; à rejouer en cochant un pas quand l'étape 21 existera.
-  Restent notamment : quitter un objectif, ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au
-  propriétaire celles qu'il peut annuler, l'e-mail
+  (`ALREADY_COLLABORATOR`) ; après un retrait ou un départ, une nouvelle invitation réussit. Fait (29 décembre
+  2026) : **étape 10, annuler une invitation**. Fait (30 décembre 2026) : **étape 12, retirer un
+  collaborateur**, dans un workflow propre à la collaboration ([ADR
+  0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)). Fait (30 décembre 2026) : **étape 13, quitter
+  un objectif**, dans ce même workflow. Fait (30 décembre 2026) : **étapes 22 et 23,
+  changer le droit d'un collaborateur**, de l'écriture à la lecture et inversement (relation `writer`
+  d'OpenFGA) ; à rejouer en cochant un pas quand l'étape 21 existera. **Après l'étape 28**, rejouer
+  12 et 13 avec un pas ajouté par Bilal, et vérifier qu'Alice peut encore le modifier. Restent notamment :
+  ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au propriétaire celles qu'il peut
+  annuler, l'e-mail
   à une adresse sans compte, porter l'issue au client (ADR 0014), effacer les invitations d'un objectif
   supprimé, déployer OpenFGA, y
   reprendre les propriétaires des objectifs qui existent, effacer la relation d'un objectif supprimé, et
