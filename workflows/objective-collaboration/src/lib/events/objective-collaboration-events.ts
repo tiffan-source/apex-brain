@@ -11,6 +11,8 @@ export const OBJECTIVE_COLLABORATION_WORKFLOW = 'objective-collaboration';
 export const OBJECTIVE_COLLABORATION_EVENTS = {
   removeSucceeded: `${OBJECTIVE_COLLABORATION_WORKFLOW}.remove.succeeded`,
   removeFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.remove.failed`,
+  leaveSucceeded: `${OBJECTIVE_COLLABORATION_WORKFLOW}.leave.succeeded`,
+  leaveFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.leave.failed`,
 } as const;
 
 /** La demande de retrait dont un événement donne l'issue. */
@@ -21,6 +23,14 @@ type RemovalRequest = {
   objectiveId: string;
   /** La personne à retirer. */
   collaboratorId: string;
+};
+
+/** La demande de départ dont un événement donne l'issue. */
+type LeaveRequest = {
+  requestId: string;
+  /** La personne qui quitte. */
+  userId: string;
+  objectiveId: string;
 };
 
 type FailureReason = {
@@ -42,5 +52,23 @@ export type ObjectiveCollaborationRemoveFailedEvent = BusEvent<
   RemovalRequest & FailureReason
 >;
 
+/** La personne a quitté l'objectif : elle y est une étrangère. */
+export type ObjectiveCollaborationLeaveSucceededEvent = BusEvent<
+  typeof OBJECTIVE_COLLABORATION_EVENTS.leaveSucceeded,
+  LeaveRequest
+>;
+
+/**
+ * La personne n'a pas quitté l'objectif : `OWNER_CANNOT_LEAVE` (il est à elle), `COLLABORATOR_NOT_FOUND` (elle n'y
+ * collabore plus), ou une panne, après laquelle elle peut quitter de nouveau.
+ */
+export type ObjectiveCollaborationLeaveFailedEvent = BusEvent<
+  typeof OBJECTIVE_COLLABORATION_EVENTS.leaveFailed,
+  LeaveRequest & FailureReason
+>;
+
 export type ObjectiveCollaborationEvent =
-  ObjectiveCollaborationRemoveSucceededEvent | ObjectiveCollaborationRemoveFailedEvent;
+  | ObjectiveCollaborationRemoveSucceededEvent
+  | ObjectiveCollaborationRemoveFailedEvent
+  | ObjectiveCollaborationLeaveSucceededEvent
+  | ObjectiveCollaborationLeaveFailedEvent;

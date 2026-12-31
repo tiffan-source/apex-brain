@@ -56,7 +56,7 @@ libs/authorization/       L'autorisation : qui a quelle relation avec quelle res
 libs/supabase|gemini|firebase|openfga/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant
 workflows/objective-invitation/  Inviter une personne sur un objectif, accepter, refuser
-workflows/objective-collaboration/  Retirer un collaborateur d'un objectif
+workflows/objective-collaboration/  Retirer un collaborateur d'un objectif, quitter un objectif partagé
 supabase/                 Schéma de la base (migrations)
 docs/                     Plan, architecture, décisions, contrat de l'API
 ```
