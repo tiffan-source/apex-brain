@@ -1,6 +1,6 @@
 # ADR 0017 — Une collaboration a son propre workflow
 
-- Statut : proposé
+- Statut : accepté
 - Date : 2026-12-30
 
 ## Contexte
@@ -31,15 +31,33 @@ d'invitation, directement depuis le contrôleur. Ce service servait alors à deu
   chacun connaît donc les relations qui font un collaborateur. Un test contre OpenFGA donne à une personne toutes
   celles du modèle et échoue si le retrait en oublie une, par exemple quand l'écriture arrivera.
 
+### Quitter
+
+`POST /v2/objectives/{objectiveId}/leave` répond `202 { requestId }` : le collaborateur met fin lui-même à sa
+collaboration, dans le même workflow. L'issue est `objective-collaboration.leave.succeeded` ou `.failed`.
+
+- **Une étape de plus que retirer** : la machine refuse d'abord au propriétaire (`OWNER_CANNOT_LEAVE`), même s'il a
+  aussi un droit de collaborateur. Les deux gestes partagent ensuite les mêmes étapes, donc la même fin.
+- **La permission est `can_request_leave`**, que tout participant a, propriétaire compris : elle dit qui peut le
+  demander, et le workflow porte la règle, comme `can_invite` lui laisse le refus de s'inviter soi-même. Une personne
+  étrangère reçoit `404 OBJECTIVE_NOT_FOUND`. Le même `404` ferait croire au propriétaire que son objectif a disparu.
+- **On ne quitte que pour soi** : la personne vient du jeton, jamais de la requête.
+- **`COLLABORATOR_NOT_FOUND`** n'arrive qu'à une demande prise pendant qu'une autre met fin à la même collaboration
+  (un double appui, un retrait au même moment).
+- **Écarté : un cas d'usage** dans une lib `libs/collaboration`, qui répondrait `204`
+  ([PR #45](https://github.com/tiffan-source/apex-brain/pull/45)). Il est plus simple, et le client connaît l'issue
+  tout de suite. Mais les deux façons de finir une collaboration auraient eu deux formes, et l'id des personnes serait
+  entré dans un domaine.
+
 ## Conséquences
 
-- **L'effet est immédiat** : l'accès se demande à OpenFGA à chaque requête. La requête suivante de la personne retirée
-  reçoit la réponse d'une personne étrangère. Activer le cache d'OpenFGA, éteint par défaut, retarderait cet effet.
-- **Rien ne reste du retrait** : le propriétaire peut réinviter la personne aussitôt.
+- **L'effet est immédiat** : l'accès se demande à OpenFGA à chaque requête. La requête suivante de la personne retirée, ou
+  partie, reçoit la réponse d'une personne étrangère. Activer le cache d'OpenFGA, éteint par défaut, retarderait cet effet.
+- **Rien ne reste de la collaboration** : le propriétaire peut réinviter la personne aussitôt.
 - **Une invitation oubliée peut redonner l'accès.** Si une acceptation a donné le droit sans réussir à effacer
-  l'invitation (ADR 0016), la personne retirée peut l'accepter de nouveau, tant que le propriétaire ne l'a pas annulée.
-- **Une demande interrompue par un arrêt du serveur est perdue**, sans événement : le propriétaire recommence.
+  l'invitation (ADR 0016), la personne retirée ou partie peut l'accepter de nouveau, tant que le propriétaire ne l'a pas annulée.
+- **Une demande interrompue par un arrêt du serveur est perdue**, sans événement : la personne recommence.
 - **L'issue ne sort pas encore du serveur** ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md)). Un échec est
   journalisé.
 - **À déployer** : écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API (`FGA_MODEL_ID`). Avec
-  l'ancienne, retirer répond `500`.
+  l'ancienne, retirer et quitter répondent `500`.

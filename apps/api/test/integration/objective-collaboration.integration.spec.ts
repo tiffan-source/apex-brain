@@ -1,4 +1,6 @@
 import type {
+  ObjectiveCollaborationLeaveFailedEvent,
+  ObjectiveCollaborationLeaveSucceededEvent,
   ObjectiveCollaborationRemoveFailedEvent,
   ObjectiveCollaborationRemoveSucceededEvent,
 } from '@org/objective-collaboration';
@@ -28,19 +30,15 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
     await openFga?.delete();
   });
 
-  it('Alice retire Bilal du tournoi : il y devient un étranger, Carole garde son droit, et lui garde le sien ailleurs', async () => {
+  /**
+   * Alice partage le tournoi avec Bilal et Carole, et le voyage avec Bilal ; David n'a accès à rien. Avec eux, ce que
+   * chacun peut tenter.
+   */
+  const share = async () => {
     const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
     const accepted = recordEvents<ObjectiveInvitationAcceptSucceededEvent>(
       t.app,
       'objective-invitation.accept.succeeded',
-    );
-    const removed = recordEvents<ObjectiveCollaborationRemoveSucceededEvent>(
-      t.app,
-      'objective-collaboration.remove.succeeded',
-    );
-    const failed = recordEvents<ObjectiveCollaborationRemoveFailedEvent>(
-      t.app,
-      'objective-collaboration.remove.failed',
     );
     const alice = t.signIn('alice@apex.test', ['premium']);
     const bilal = t.signIn('bilal@apex.test', ['premium']);
@@ -51,6 +49,9 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
 
     const create = async (title: string) =>
       (await t.http().post('/v2/objectives').set(as(alice)).send({ title })).body.id as string;
+    const tournoi = await create('Organiser un tournoi');
+    const voyage = await create('Préparer un voyage');
+
     const participants = (who: Person, id = tournoi) =>
       t.http().get(`/v2/bff/objectives/${id}/participants`).set(as(who));
     const invite = (who: Person, email: string, id = tournoi) =>
@@ -59,8 +60,9 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
       t.http().patch(`/v2/objectives/${tournoi}/rename`).set(as(who)).send({ title: 'À moi' });
     const remove = (who: Person, collaboratorId: string) =>
       t.http().delete(`/v2/objectives/${tournoi}/collaborators/${collaboratorId}`).set(as(who));
+    const leave = (who: Person) => t.http().post(`/v2/objectives/${tournoi}/leave`).set(as(who));
     /** Alice invite cette personne, qui accepte. */
-    const share = async (who: Person, email: string, id = tournoi) => {
+    const welcome = async (who: Person, email: string, id = tournoi) => {
       const already = invited.length;
       expect((await invite(alice, email, id)).status).toBe(202);
       await vi.waitFor(() => expect(invited).toHaveLength(already + 1));
@@ -71,12 +73,67 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
       );
     };
 
-    const tournoi = await create('Organiser un tournoi');
-    const voyage = await create('Préparer un voyage');
-    await share(bilal, 'bilal@apex.test');
-    await share(carole, 'carole@apex.test');
-    await share(bilal, 'bilal@apex.test', voyage);
+    /**
+     * Bilal n'est plus rien pour le tournoi : quoi qu'il y tente, il reçoit exactement la réponse de David, qui n'y a
+     * jamais eu accès. Carole et Alice gardent leur place, et lui la sienne dans le voyage.
+     */
+    const expectOnlyBilalGone = async () => {
+      for (const attempt of [
+        (who: Person) => participants(who),
+        (who: Person) => invite(who, 'emma@apex.test'),
+        (who: Person) => rename(who),
+        (who: Person) => remove(who, carole.id),
+        (who: Person) => leave(who),
+      ]) {
+        const [formerCollaborator, stranger] = [await attempt(bilal), await attempt(david)];
+        expect(formerCollaborator.status).toBe(404);
+        expect(formerCollaborator.body).toEqual(stranger.body);
+      }
+
+      for (const who of [alice, carole]) {
+        const seen = await participants(who);
+        expect(seen.status).toBe(200);
+        expect(seen.body.participants).toHaveLength(2);
+        expect(seen.body.participants).toEqual(
+          expect.arrayContaining([
+            { id: alice.id, isOwner: true },
+            { id: carole.id, isOwner: false },
+          ]),
+        );
+      }
+      expect((await participants(bilal, voyage)).status).toBe(200);
+    };
+
+    await welcome(bilal, 'bilal@apex.test');
+    await welcome(carole, 'carole@apex.test');
+    await welcome(bilal, 'bilal@apex.test', voyage);
     expect((await participants(bilal)).status).toBe(200);
+
+    return {
+      alice,
+      bilal,
+      carole,
+      david,
+      tournoi,
+      participants,
+      remove,
+      leave,
+      welcome,
+      expectOnlyBilalGone,
+    };
+  };
+
+  it('Alice retire Bilal du tournoi : il y devient un étranger, Carole garde son droit, et lui garde le sien ailleurs', async () => {
+    const { alice, bilal, carole, david, tournoi, participants, remove, welcome, expectOnlyBilalGone } =
+      await share();
+    const removed = recordEvents<ObjectiveCollaborationRemoveSucceededEvent>(
+      t.app,
+      'objective-collaboration.remove.succeeded',
+    );
+    const failed = recordEvents<ObjectiveCollaborationRemoveFailedEvent>(
+      t.app,
+      'objective-collaboration.remove.failed',
+    );
 
     // Retirer quelqu'un est réservé à Alice : pour les autres, collaborateurs compris, l'objectif est introuvable.
     for (const who of [carole, david]) {
@@ -97,31 +154,7 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
       collaboratorId: bilal.id,
     });
 
-    // Quoi qu'il tente sur le tournoi, Bilal reçoit exactement la réponse de David, qui n'y a jamais eu accès.
-    for (const attempt of [
-      (who: Person) => participants(who),
-      (who: Person) => invite(who, 'emma@apex.test'),
-      (who: Person) => rename(who),
-      (who: Person) => remove(who, carole.id),
-    ]) {
-      const [formerCollaborator, stranger] = [await attempt(bilal), await attempt(david)];
-      expect(formerCollaborator.status).toBe(404);
-      expect(formerCollaborator.body).toEqual(stranger.body);
-    }
-
-    // Carole et Alice gardent leur place, et Bilal la sienne dans le voyage.
-    for (const who of [alice, carole]) {
-      const seen = await participants(who);
-      expect(seen.status).toBe(200);
-      expect(seen.body.participants).toHaveLength(2);
-      expect(seen.body.participants).toEqual(
-        expect.arrayContaining([
-          { id: alice.id, isOwner: true },
-          { id: carole.id, isOwner: false },
-        ]),
-      );
-    }
-    expect((await participants(bilal, voyage)).status).toBe(200);
+    await expectOnlyBilalGone();
 
     // Qui ne collabore pas ne se retire pas : Bilal une seconde fois, David, Alice elle-même, un id illisible.
     for (const [index, absent] of [bilal.id, david.id, alice.id, 'a%23b'].entries()) {
@@ -136,34 +169,83 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
     expect((await participants(alice)).body.participants).toHaveLength(2);
 
     // Rien ne reste du retrait : Alice réinvite Bilal, qui accepte et retrouve son accès.
-    await share(bilal, 'bilal@apex.test');
+    await welcome(bilal, 'bilal@apex.test');
     expect((await participants(bilal)).status).toBe(200);
   });
 
-  it('retirer efface tout droit de collaborateur que le modèle connaît, pas seulement la lecture', async () => {
-    const authorization = new OpenFgaAuthorization(openFga.config);
-    const resource = { type: 'objective', id: 'tournoi' };
-    const removed = recordEvents<ObjectiveCollaborationRemoveSucceededEvent>(
+  it('Bilal quitte le tournoi : il y devient un étranger ; Alice, qui le possède, ne peut pas en partir', async () => {
+    const { alice, bilal, david, tournoi, participants, leave, welcome, expectOnlyBilalGone } = await share();
+    const left = recordEvents<ObjectiveCollaborationLeaveSucceededEvent>(
       t.app,
-      'objective-collaboration.remove.succeeded',
+      'objective-collaboration.leave.succeeded',
     );
-    const alice = t.signIn('alice@apex.test');
-    await authorization.writeRelationship({ userId: alice.id, relation: 'owner', resource });
+    const failed = recordEvents<ObjectiveCollaborationLeaveFailedEvent>(
+      t.app,
+      'objective-collaboration.leave.failed',
+    );
 
-    // Les relations qu'on enregistre pour une personne, propriété mise à part : un droit ajouté au modèle y sera.
-    const rights = await openFga.recordedRelations('objective');
-    expect(rights).toEqual(expect.arrayContaining(['owner', 'reader', 'writer']));
-    for (const relation of rights.filter((right) => right !== 'owner')) {
-      await authorization.writeRelationship({ userId: 'bilal', relation, resource });
-    }
+    // David n'a rien à quitter : pour lui, l'objectif est introuvable.
+    const stranger = await leave(david);
+    expect(stranger.status).toBe(404);
+    expect(stranger.body.error.code).toBe('OBJECTIVE_NOT_FOUND');
 
-    await t
-      .http()
-      .delete('/v2/objectives/tournoi/collaborators/bilal')
-      .set('Authorization', alice.authorization)
-      .expect(202);
+    // Alice apprend pourquoi elle ne part pas, et rien ne change.
+    const refused = await leave(alice);
+    expect(refused.status).toBe(202);
+    await vi.waitFor(() => expect(failed).toHaveLength(1));
+    expect(failed[0].payload).toEqual({
+      requestId: refused.body.requestId,
+      userId: alice.id,
+      objectiveId: tournoi,
+      code: 'OWNER_CANNOT_LEAVE',
+      message: expect.any(String),
+    });
+    expect((await participants(alice)).body.participants).toHaveLength(3);
 
-    await vi.waitFor(() => expect(removed).toHaveLength(1));
-    await expect(authorization.listUsers({ relation: 'participant', resource })).resolves.toEqual([alice.id]);
+    // Bilal quitte : la demande est prise, puis son résultat est annoncé.
+    const response = await leave(bilal);
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(left).toHaveLength(1));
+    expect(left[0].payload).toEqual({
+      requestId: response.body.requestId,
+      userId: bilal.id,
+      objectiveId: tournoi,
+    });
+    await expectOnlyBilalGone();
+
+    // Rien ne reste du départ : Alice réinvite Bilal, qui accepte et retrouve son accès.
+    await welcome(bilal, 'bilal@apex.test');
+    expect((await participants(bilal)).status).toBe(200);
   });
+
+  it.each(['retirer', 'quitter'])(
+    '%s efface tout droit de collaborateur que le modèle connaît, pas seulement la lecture',
+    async (gesture) => {
+      const authorization = new OpenFgaAuthorization(openFga.config);
+      const resource = { type: 'objective', id: 'tournoi' };
+      const alice = t.signIn('alice@apex.test');
+      const bilal = t.signIn('bilal@apex.test');
+      await authorization.writeRelationship({ userId: alice.id, relation: 'owner', resource });
+
+      // Les relations qu'on enregistre pour une personne, propriété mise à part : un droit ajouté au modèle y sera.
+      const rights = await openFga.recordedRelations('objective');
+      expect(rights).toEqual(expect.arrayContaining(['owner', 'reader', 'writer']));
+      for (const relation of rights.filter((right) => right !== 'owner')) {
+        await authorization.writeRelationship({ userId: bilal.id, relation, resource });
+      }
+
+      const request =
+        gesture === 'retirer'
+          ? t
+              .http()
+              .delete(`/v2/objectives/tournoi/collaborators/${bilal.id}`)
+              .set('Authorization', alice.authorization)
+          : t.http().post('/v2/objectives/tournoi/leave').set('Authorization', bilal.authorization);
+      expect((await request).status).toBe(202);
+
+      await vi.waitFor(async () =>
+        expect(await authorization.listUsers({ relation: 'participant', resource })).toEqual([alice.id]),
+      );
+    },
+  );
 });
