@@ -184,8 +184,8 @@ cache sans tout relire :
   a été supprimé) ou `UNKNOWN_ERROR` (une panne : on peut répondre de nouveau).
 - Deux réponses à la fois, ou une réponse et une annulation, se traitent l'une après l'autre : la première l'emporte, l'autre reçoit
   `INVITATION_NOT_FOUND`.
-- **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif. Les autres
-  routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
+- **Ce qu'un collaborateur peut faire pour l'instant** : consulter les participants de l'objectif, et le quitter. Les
+  autres routes, dont la lecture de l'arbre, lui répondent encore comme à un étranger.
 
 ### Retirer un collaborateur
 
@@ -208,6 +208,27 @@ cache sans tout relire :
 
   `code` : `COLLABORATOR_NOT_FOUND` (cette personne ne collabore pas, ou plus, à cet objectif ; le propriétaire non plus)
   ou `UNKNOWN_ERROR` (une panne : on peut retirer de nouveau).
+
+### Quitter un objectif
+
+| Méthode et route | `operationId` | Corps | Réponse |
+|---|---|---|---|
+| `POST /v2/objectives/{objectiveId}/leave` | `leaveObjective` | — | `202 { requestId }` |
+
+- Le collaborateur met fin à sa propre collaboration, avec les mêmes effets que s'il était retiré : il devient un
+  étranger sur cet objectif, et sur lui seul. Tout compte peut quitter, `standard` compris.
+- **`202` dit que la demande est prise.** La route ne refuse que `400` (l'id), `401`, `404 OBJECTIVE_NOT_FOUND` (une
+  personne étrangère à l'objectif, ou qui l'a déjà quitté : le client peut le traiter comme un succès), et `500` si
+  OpenFGA ne répond pas. Le propriétaire reçoit donc `202` lui aussi.
+- L'issue est un événement **du serveur**, qu'aucun flux ne porte encore aux clients :
+
+  | Événement | Charge |
+  |---|---|
+  | `objective-collaboration.leave.succeeded` | `{ requestId, userId, objectiveId }` |
+  | `objective-collaboration.leave.failed` | `{ requestId, userId, objectiveId, code, message }` |
+
+  `code` : `OWNER_CANNOT_LEAVE` (l'objectif est à cette personne, où rien ne change), `COLLABORATOR_NOT_FOUND` (sa
+  collaboration vient de finir par une autre demande) ou `UNKNOWN_ERROR` (une panne : on peut quitter de nouveau).
 
 ### Lectures BFF
 
