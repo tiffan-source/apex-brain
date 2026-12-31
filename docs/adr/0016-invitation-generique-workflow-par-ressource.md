@@ -70,7 +70,6 @@ passé le relais par la base, sans rien pour ordonner deux gestes simultanés. C
   de même d'une panne pendant l'enregistrement de l'invitation, qui ne dit pas si elle s'est écrite.
 - **Accepter** : trouver l'invitation ; vérifier que son adresse est celle du compte ; vérifier que l'objectif existe
   toujours ; enregistrer la collaboration ; effacer l'invitation. **Refuser** : les deux premières étapes, puis effacer.
-  On peut refuser une invitation sur un objectif supprimé.
 - **Le destinataire se vérifie dans le workflow**, pas par `@RequiresAccess` : OpenFGA ne connaît pas les
   invitations, qui visent une adresse et non un compte. C'est donc cette étape qui protège
   `GetInvitationQuery` et `RemoveInvitationCommand`, qui ne prennent aucun id de personne.
@@ -111,6 +110,20 @@ suite des autres : trouver l'invitation, vérifier qu'elle porte sur cet objecti
   acceptation qui a donné le droit sans pouvoir effacer l'invitation l'emporte aussi : annuler efface l'invitation
   restée, mais échoue.
 
+### Supprimer l'objectif (30 décembre 2026)
+
+Supprimer un objectif efface ses invitations dans la même transaction, et aucune ne peut y revenir ensuite.
+
+- **C'est la base qui le garantit**, comme l'unicité, et non une étape après la suppression : une panne entre les deux
+  laisserait des invitations que plus rien n'effacerait, une deuxième suppression répondant `404`. La ressource étant
+  générique, deux triggers tiennent lieu de clé étrangère pour le type `objective` : l'un efface les invitations avec
+  l'objectif, l'autre refuse d'en écrire une sur un objectif qui n'existe pas.
+- **Une demande d'inviter en cours ne recrée rien.** L'écriture prend sur l'objectif le verrou d'une clé étrangère :
+  elle passe avant la suppression, qui l'emporte, ou après, et elle est refusée. La commande le dit
+  (`resourceNotFound`), le workflow en fait `OBJECTIVE_NOT_FOUND`.
+- **Répondre ensuite échoue** par `INVITATION_NOT_FOUND`, refus compris : l'invitation n'est plus dans la table. Aucun
+  événement n'annonce son effacement.
+
 ### Proposer l'écriture (30 décembre 2026)
 
 Une invitation propose la lecture (`read`) ou l'écriture (`write`). Rien d'autre ne change dans l'invitation : un
@@ -127,8 +140,10 @@ droit proposé ne vaut rien tant qu'elle attend.
 
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
   ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md)). Un échec est journalisé.
-- **Pas de clé étrangère vers l'objectif**, puisque la ressource est générique : le supprimer laisse ses
-  invitations. Il faudra les effacer, comme sa relation dans OpenFGA.
+- **Pas de clé étrangère vers l'objectif**, puisque la ressource est générique : un autre type de ressource à partager
+  demandera ses propres triggers. La relation d'un objectif supprimé, elle, reste encore dans OpenFGA.
+- **Une acceptation en cours pendant la suppression** peut encore écrire sa relation dans OpenFGA. Elle n'ouvre rien
+  d'autre que les participants d'un objectif qui n'existe plus ; l'effacer viendra avec celle du propriétaire.
 - **L'état d'une invitation, final compris, reste dans le stockage des workflows** (Firestore), avec l'adresse
   invitée. C'est une trace technique ; « aucun historique » vaut pour les invitations.
 - **Une réponse interrompue par un arrêt du serveur reprend à la réponse suivante**, avant elle : une acceptation
@@ -141,5 +156,5 @@ droit proposé ne vaut rien tant qu'elle attend.
 - **Une acceptation simultanée peut échapper à la vérification** : si l'invité accepte entre celle-ci et
   l'enregistrement, un collaborateur garde une invitation en attente, faute de transaction commune aux deux
   bases. L'accepter ne change rien ; la refuser l'efface sans lui retirer son droit.
-- **À déployer** : les trois migrations, avant l'API (sans la troisième, proposer l'écriture échoue) ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
+- **À déployer** : les quatre migrations, avant l'API ; puis écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API
   (`FGA_MODEL_ID`). Avec l'ancienne, inviter répond `500`.
