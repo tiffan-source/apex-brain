@@ -16,3 +16,5 @@ type objective
     define can_view_participants: participant
     define can_invite: owner
     define can_remove_collaborator: owner
+    # Le propriétaire peut le demander : c'est le workflow qui lui dit pourquoi il ne part pas (OWNER_CANNOT_LEAVE).
+    define can_request_leave: participant

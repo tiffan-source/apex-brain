@@ -11,6 +11,9 @@ export type Collaboration = {
 };
 
 export abstract class ICollaborationActor {
+  /** L'objectif est-il à cette personne ? */
+  abstract isOwner(person: { userId: string; objectiveId: string }): Promise<boolean>;
+
   /** La personne a-t-elle un droit de collaborateur sur l'objectif, quel qu'il soit ? */
   abstract isCollaborator(collaboration: Collaboration): Promise<boolean>;
 
