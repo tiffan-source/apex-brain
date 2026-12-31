@@ -55,7 +55,40 @@ describe('v2 — commandes sur un pas (e2e)', () => {
     expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  /** L'autorisation en mémoire ne déduit rien : on accorde la permission, que le modèle d'OpenFGA donne en vrai. */
+  const grant = (who: { id: string }, relation: string) =>
+    t.authorization.grant({ userId: who.id, relation, resource: { type: 'objective', id: 'o1' } });
+
+  it("coche le pas d'un autre pour qui peut écrire dans l'arbre, sans changer son propriétaire (completeTask)", async () => {
+    grant(mallory, 'can_write');
+
+    const response = await patch(mallory, '/v2/tasks/t1/complete');
+
+    expect(response.status).toBe(200);
+    expect(taskCommandResponseSchema.parse(response.body)).toMatchObject({ id: 't1', done: true });
+    expect(t.objectives.db.tasks.get('t1')).toMatchObject({ done: true, ownerId: alice.id });
+  });
+
+  it('refuse de cocher à qui voit l’arbre sans pouvoir y écrire (WRITE_RIGHT_REQUIRED)', async () => {
+    grant(mallory, 'can_view');
+
+    const response = await patch(mallory, '/v2/tasks/t1/complete');
+
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: { code: 'WRITE_RIGHT_REQUIRED', message: expect.any(String) } });
+    expect(t.objectives.db.tasks.get('t1')?.done).toBe(false);
+  });
+
+  it("ne coche rien, même au nom d'Alice, quand l'autorisation est en panne", async () => {
+    grant(alice, 'can_write');
+    vi.spyOn(t.authorization, 'check').mockRejectedValueOnce(new Error('OpenFGA ne répond pas'));
+
+    expect((await patch(alice, '/v2/tasks/t1/complete')).status).toBe(500);
+    expect(t.objectives.db.tasks.get('t1')?.done).toBe(false);
+  });
+
   it('fait un pas puis le remet à faire ; rejouer la commande réussit (completeTask, reopenTask)', async () => {
+    grant(alice, 'can_write');
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const completed = await patch(alice, '/v2/tasks/t1/complete');
       expect(completed.status).toBe(200);

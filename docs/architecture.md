@@ -55,8 +55,8 @@ Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du 
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
 (les droits Akari de chaque rôle) aussi. L'accès à une ressource se vérifie lui aussi à l'entrée de
-l'API, auprès d'OpenFGA ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) : une seule route le
-demande pour l'instant, les autres filtrent encore sur l'id du propriétaire.
+l'API, auprès d'OpenFGA ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) : les
+routes de la collaboration et `completeTask` le demandent, les autres filtrent encore sur l'id du propriétaire.
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -92,6 +92,11 @@ domaine, rien hors du dossier `bff/` ne les lit.
     idParam: 'objectiveId' })`. `AuthorizationGuard` (`apps/api/src/authorization/`) pose la question pour
     la personne du jeton et l'id de l'URL. Un refus répond `404`, sous le code de la ressource
     (`OBJECTIVE_NOT_FOUND`).
+  - *Ouvrir une commande aux collaborateurs en écriture* : `@RequiresWriteInTree('task', 'taskId')`
+    (`apps/api/src/objectives/tree-access.ts`), ou `('objective', 'objectiveId')` pour un objectif ou une étape. La garde
+    retrouve l'objectif principal de l'élément (`GetMainObjectiveIdQuery`), y demande `can_write`, et répond
+    `403 WRITE_RIGHT_REQUIRED` à qui a seulement `can_view`, `404` sous le code de l'élément aux autres. Le cas d'usage
+    perd alors son `ownerId` et écrit par un port sans propriétaire (`EditTaskCommand`), qui ne protège rien à lui seul.
   - *Enregistrer une relation* : `Authorization.writeRelationship`, avant de créer la ressource. La
     création d'un objectif le fait (`ObjectivesV2Controller.create`) ; le métier n'en sait rien.
   - *Un nouveau geste* : une permission `can_…` de plus dans le modèle. *Une nouvelle ressource* : un type

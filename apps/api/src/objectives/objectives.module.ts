@@ -9,6 +9,7 @@ import {
   CreateObjectiveUsecase,
   DeleteObjectiveUsecase,
   DeleteTaskUsecase,
+  EditTaskCommand,
   MoveTaskUsecase,
   ObjectiveRepository,
   RemoveObjectiveDeadlineUsecase,
@@ -75,7 +76,7 @@ const onPort = <T, P>(
     },
     onPort(RenameTaskUsecase, TaskRepository, (repository) => new RenameTaskUsecase(repository)),
     onPort(ReprioritizeTaskUsecase, TaskRepository, (repository) => new ReprioritizeTaskUsecase(repository)),
-    onPort(CompleteTaskUsecase, TaskRepository, (repository) => new CompleteTaskUsecase(repository)),
+    onPort(CompleteTaskUsecase, EditTaskCommand, (editTask) => new CompleteTaskUsecase(editTask)),
     onPort(ReopenTaskUsecase, TaskRepository, (repository) => new ReopenTaskUsecase(repository)),
     onPort(
       CreateObjectiveUsecase,

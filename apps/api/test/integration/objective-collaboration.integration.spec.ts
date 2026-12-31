@@ -251,7 +251,7 @@ describe.skipIf(!openFgaTestUrl)('Collaborer à un objectif, contre OpenFGA (int
     },
   );
 
-  // Cocher un pas prouvera l'effet du droit d'écriture dès que cette commande passera par la garde (étape 21).
+  // L'effet du droit d'écriture sur une commande se teste en cochant un pas : `complete-task…`.
   it("Alice fait passer Bilal de la lecture à l'écriture, le ramène à la lecture, puis le retire", async () => {
     const authorization = new OpenFgaAuthorization(openFga.config);
     const changed = recordEvents<ObjectiveCollaborationChangeRightSucceededEvent>(

@@ -30,6 +30,7 @@ export const ERROR_STATUS: Readonly<Record<string, HttpStatus>> = {
   EMAIL_NOT_CONFIRMED: HttpStatus.FORBIDDEN,
   FORBIDDEN: HttpStatus.FORBIDDEN,
   AKARI_QUOTA_EXCEEDED: HttpStatus.FORBIDDEN,
+  WRITE_RIGHT_REQUIRED: HttpStatus.FORBIDDEN,
   NOT_FOUND: HttpStatus.NOT_FOUND,
   OBJECTIVE_NOT_FOUND: HttpStatus.NOT_FOUND,
   TASK_NOT_FOUND: HttpStatus.NOT_FOUND,
@@ -87,6 +88,17 @@ export function resourceNotFound({ type, id }: Resource): DomainFailureException
   return new DomainFailureException({
     code: `${type.toUpperCase()}_NOT_FOUND`,
     message: `No ${type} found with ID ${id}`,
+  });
+}
+
+/**
+ * La personne voit cette ressource, mais son droit ne suffit pas pour ce geste : à elle seule on le dit, puisqu'elle
+ * sait déjà que la ressource existe. `code` nomme le droit qui manque (`WRITE_RIGHT_REQUIRED`).
+ */
+export function insufficientRight(code: string, { type, id }: Resource): DomainFailureException {
+  return new DomainFailureException({
+    code,
+    message: `Your right on ${type} ${id} does not allow this action`,
   });
 }
 

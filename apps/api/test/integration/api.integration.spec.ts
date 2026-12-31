@@ -2,6 +2,8 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { InteractiveAIProvider } from '@org/ai';
 import { ScriptedAIProvider } from '@org/ai/testing';
+import type { InMemoryAuthorization } from '@org/authorization';
+import { Authorization } from '@org/authorization';
 import request from 'supertest';
 import { ProductionAdaptersModule } from '../../src/adapters/production-adapters.module';
 import { AppModule } from '../../src/app.module';
@@ -116,6 +118,13 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
       .set(as(alice))
       .send({ title: 'Étirements', importance: 3, urgency: 3 });
     expect([first.status, second.status]).toEqual([201, 201]);
+
+    // Cocher se demande à l'autorisation, ici en mémoire : elle ne déduit rien, on accorde la permission.
+    (app.get(Authorization) as InMemoryAuthorization).grant({
+      userId: alice.id,
+      relation: 'can_write',
+      resource: { type: 'objective', id: objectiveId },
+    });
 
     // Faire, renommer, revoir la priorité, déplacer
     expect((await http().patch(`/v2/tasks/${first.body.id}/complete`).set(as(alice))).status).toBe(200);

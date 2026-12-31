@@ -35,8 +35,8 @@ Every query receives the `ownerId` of the person asking and only returns what be
 
 Exception: a query that only runs behind an OpenFGA check takes no `ownerId` (`IsMainObjectiveQuery`,
 `docs/adr/0016-invitation-generique-workflow-par-ressource.md`). The permission is already decided, and
-the query must not be called without it.
-
+the query must not be called without it. `GetMainObjectiveIdQuery` takes none either: the authorization
+guard uses it to find which objective to ask about, and its result is never returned to anyone.
 
 ### Distinction between query and usecase
 
