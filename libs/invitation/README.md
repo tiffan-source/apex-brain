@@ -9,7 +9,8 @@ workflow (`workflows/objective-invitation` pour les objectifs).
 
 - `Invitation` : elle existe, donc elle attend une réponse. Ni statut, ni historique.
 - `AddInvitationCommand` : l'enregistrer. L'unicité (destinataire et ressource) se joue dans l'écriture :
-  deux demandes simultanées ne font qu'une invitation, et `added` dit laquelle.
+  deux demandes simultanées ne font qu'une invitation, et `added` dit laquelle. Une ressource supprimée est refusée
+  de même (`resourceNotFound`), et emporte ses invitations.
 - `GetInvitationQuery` : la retrouver par son id. Vérifier à qui elle est adressée revient à l'appelant.
 - `RemoveInvitationCommand` : l'effacer, quand elle n'attend plus de réponse.
 

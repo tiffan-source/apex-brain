@@ -26,7 +26,7 @@ export class InvitationService implements IInvitationActor {
   ) {}
 
   async invite(input: InviteToObjectiveInput): Promise<InviteToObjectiveResult> {
-    const { added } = await this.addInvitation.execute(
+    const output = await this.addInvitation.execute(
       new Invitation(
         input.invitationId,
         input.recipient,
@@ -35,7 +35,8 @@ export class InvitationService implements IInvitationActor {
       ),
     );
 
-    return { alreadyInvited: !added };
+    if (output.added) return 'invited';
+    return output.reason === 'resourceNotFound' ? 'objectiveNotFound' : 'alreadyInvited';
   }
 
   async findInvitation(invitationId: string): Promise<PendingInvitation | null> {
