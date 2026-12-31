@@ -22,7 +22,11 @@ const LATER = Date.now() + 24 * 60 * 60 * 1000;
 describe('ObjectiveInvitationWorkflow', () => {
   const setup = () => {
     const { db, isMainObjectiveQuery } = createInMemoryObjectiveInfrastructure();
-    const addInvitation = new InMemoryAddInvitationCommand();
+    const addInvitation = new InMemoryAddInvitationCommand(
+      ({ type, id }) => type !== 'objective' || db.objectives.has(id),
+    );
+    // Comme la base : un objectif supprimé emporte ses invitations.
+    db.onObjectiveDeleted(({ id }) => addInvitation.deleteAllOn({ type: 'objective', id }));
     const { invitations } = addInvitation;
     const removeInvitation = new InMemoryRemoveInvitationCommand(invitations);
     const accounts = [
@@ -210,6 +214,24 @@ describe('ObjectiveInvitationWorkflow', () => {
       expect(outcome.payload).toMatchObject({ code: 'UNKNOWN_ERROR', message: 'base injoignable' });
     });
 
+    it("n'invite pas sur un objectif supprimé juste avant l'enregistrement, et l'instance finit", async () => {
+      const { db, workflow, addInvitation, invitations, invite } = setup();
+      const add = addInvitation.execute.bind(addInvitation);
+      vi.spyOn(addInvitation, 'execute').mockImplementation((invitation) => {
+        db.deleteObjective('o1');
+        return add(invitation);
+      });
+
+      const { outcome } = await invite();
+
+      expect(outcome).toMatchObject({
+        type: 'objective-invitation.failed',
+        payload: { objectiveId: 'o1', code: 'OBJECTIVE_NOT_FOUND' },
+      });
+      expect(invitations).toEqual([]);
+      await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+    });
+
     it("laisse répondre à une invitation écrite dont l'écriture a semblé échouer", async () => {
       const { workflow, addInvitation, invitations, invite, outcomeOf } = setup();
       vi.spyOn(addInvitation, 'execute').mockImplementationOnce(async (invitation) => {
@@ -328,20 +350,38 @@ describe('ObjectiveInvitationWorkflow', () => {
       expect(invitations).toHaveLength(1);
     });
 
-    it('sur un objectif supprimé, on ne peut plus accepter, mais on peut refuser', async () => {
-      const { workflow, invitations, seedInvitation, outcomeOf } = setup();
-      await seedInvitation('i1', 'bilal@apex.test', { type: 'objective', id: 'supprime' });
-      const answer = { userId: 'bilal', invitationId: 'i1' };
+    it.each(['accept', 'decline'] as const)(
+      "%s : l'invitation est partie avec son objectif, et l'instance finit",
+      async (gesture) => {
+        const { db, workflow, invitations, invited, outcomeOf, readers } = setup();
+        const invitationId = await invited();
+        db.deleteObjective('o1');
 
-      expect((await outcomeOf(workflow.accept(answer))).outcome.payload).toMatchObject({
-        code: 'INVITATION_NOT_FOUND',
+        const { outcome } = await outcomeOf(workflow[gesture]({ userId: 'bilal', invitationId }));
+
+        expect(outcome).toMatchObject({
+          type: `objective-invitation.${gesture}.failed`,
+          payload: { code: 'INVITATION_NOT_FOUND' },
+        });
+        expect(invitations).toEqual([]);
+        await expect(readers()).resolves.toEqual([]);
+        await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
+      },
+    );
+
+    it("n'accepte pas sur un objectif supprimé pendant la réponse", async () => {
+      const { db, workflow, objectiveService, invited, outcomeOf, readers } = setup();
+      const invitationId = await invited();
+      const isMainObjective = objectiveService.isMainObjective.bind(objectiveService);
+      vi.spyOn(objectiveService, 'isMainObjective').mockImplementation((objectiveId) => {
+        db.deleteObjective(objectiveId);
+        return isMainObjective(objectiveId);
       });
-      expect(invitations).toHaveLength(1);
 
-      expect((await outcomeOf(workflow.decline(answer))).outcome.type).toBe(
-        'objective-invitation.decline.succeeded',
-      );
-      expect(invitations).toEqual([]);
+      const { outcome } = await outcomeOf(workflow.accept({ userId: 'bilal', invitationId }));
+
+      expect(outcome.payload).toMatchObject({ code: 'INVITATION_NOT_FOUND' });
+      await expect(readers()).resolves.toEqual([]);
     });
 
     it("ne touche pas à l'état d'un autre workflow qui a cette clé", async () => {
