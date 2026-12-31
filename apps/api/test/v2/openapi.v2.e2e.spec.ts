@@ -22,6 +22,7 @@ describe('v2 — document OpenAPI (e2e)', () => {
       ['/v2/objectives/{objectiveId}', 'delete', 'deleteObjective'],
       ['/v2/objectives/{objectiveId}/invitations', 'post', 'inviteToObjective'],
       ['/v2/objectives/{objectiveId}/collaborators/{collaboratorId}', 'delete', 'removeCollaborator'],
+      ['/v2/objectives/{objectiveId}/leave', 'post', 'leaveObjective'],
       ['/v2/invitations/{invitationId}/accept', 'post', 'acceptInvitation'],
       ['/v2/invitations/{invitationId}/decline', 'post', 'declineInvitation'],
       ['/v2/tasks/{taskId}/rename', 'patch', 'renameTask'],
