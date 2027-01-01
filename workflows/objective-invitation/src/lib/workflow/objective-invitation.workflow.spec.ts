@@ -1,5 +1,6 @@
 import { InMemoryAuthorization } from '@org/authorization';
 import { SequentialIdGenerator } from '@org/chore/testing';
+import { InMemoryEmailSender } from '@org/email';
 import type { BusEvent } from '@org/event-bus';
 import { Invitation } from '@org/invitation';
 import {
@@ -11,6 +12,7 @@ import { createInMemoryObjectiveInfrastructure, seedObjective } from '@org/objec
 import { InMemoryGetUserByEmailQuery } from '@org/user/testing';
 import { InMemoryWorkflowStateStore } from '@org/workflow-runtime';
 import { CollaborationService } from '../collaboration/collaboration.service';
+import { EmailService } from '../email/email.service';
 import { InvitationService } from '../invitation/invitation.service';
 import { ObjectiveService } from '../objective/objective.service';
 import { UserService } from '../user/user.service';
@@ -29,11 +31,12 @@ describe('ObjectiveInvitationWorkflow', () => {
     db.onObjectiveDeleted(({ id }) => addInvitation.deleteAllOn({ type: 'objective', id }));
     const { invitations } = addInvitation;
     const removeInvitation = new InMemoryRemoveInvitationCommand(invitations);
-    const accounts = [
+    const accounts: { id: string; email: string; confirmed?: boolean }[] = [
       { id: 'alice', email: 'alice@apex.test' },
       { id: 'bilal', email: 'Bilal@apex.test' },
     ];
     const authorization = new InMemoryAuthorization();
+    const emailSender = new InMemoryEmailSender();
     const workflowStates = new InMemoryWorkflowStateStore<InvitationContext>();
     const objectiveService = new ObjectiveService(isMainObjectiveQuery);
     const idGenerator = new SequentialIdGenerator('id');
@@ -49,6 +52,7 @@ describe('ObjectiveInvitationWorkflow', () => {
           removeInvitation,
         ),
         collaborationService: new CollaborationService(authorization),
+        emailService: new EmailService(emailSender),
         idGenerator,
         workflowStates,
         eventPublisher: { publish: async (event) => void events.push(event) },
@@ -90,7 +94,9 @@ describe('ObjectiveInvitationWorkflow', () => {
       addInvitation,
       removeInvitation,
       invitations,
+      accounts,
       authorization,
+      emailSender,
       workflowStates,
       events,
       workflow,
@@ -119,13 +125,88 @@ describe('ObjectiveInvitationWorkflow', () => {
       });
     });
 
-    it("invite aussi une adresse qui n'a pas de compte", async () => {
-      const { invitations, invite } = setup();
+    it("n'écrit pas au titulaire d'un compte confirmé : il verra l'invitation dans l'application", async () => {
+      const { emailSender, invite } = setup();
 
-      const { outcome } = await invite('sans-compte@apex.test');
+      expect((await invite(' BILAL@Apex.test ')).outcome.type).toBe('objective-invitation.succeeded');
 
-      expect(outcome.type).toBe('objective-invitation.succeeded');
-      expect(invitations).toMatchObject([{ recipient: 'sans-compte@apex.test' }]);
+      expect(emailSender.sent).toEqual([]);
+    });
+
+    it.each(['sans compte', 'dont le compte n’est pas confirmé'])(
+      "invite aussi une adresse %s, et lui écrit une fois pour l'inviter à rejoindre Apex",
+      async (account) => {
+        const { accounts, emailSender, invitations, invite } = setup();
+        if (account !== 'sans compte') {
+          accounts.push({ id: 'chloe', email: 'chloe@apex.test', confirmed: false });
+        }
+
+        const { requestId, outcome } = await invite('chloe@apex.test');
+
+        // Le même événement que pour une adresse qui a un compte : rien ne dit à Alice qu'un e-mail est parti.
+        expect(outcome).toEqual({
+          id: expect.any(String),
+          type: 'objective-invitation.succeeded',
+          payload: { requestId, userId: 'alice', objectiveId: 'o1', invitationId: invitations[0].id },
+        });
+        expect(invitations).toMatchObject([{ recipient: 'chloe@apex.test' }]);
+        expect(emailSender.sent).toEqual([
+          {
+            to: 'chloe@apex.test',
+            subject: expect.stringContaining('Apex'),
+            text: expect.stringContaining('https://todo-30edf.web.app/'),
+            html: expect.stringContaining('href="https://todo-30edf.web.app/"'),
+            idempotencyKey: `objective-invitation/${invitations[0].id}`,
+          },
+        ]);
+
+        // La réinviter est refusé, sans second e-mail.
+        expect((await invite('chloe@apex.test')).outcome.payload).toMatchObject({ code: 'ALREADY_INVITED' });
+        expect(emailSender.sent).toHaveLength(1);
+      },
+    );
+
+    it("n'écrit à personne quand l'invitation est refusée ou n'a pas pu s'enregistrer", async () => {
+      const { addInvitation, emailSender, invite } = setup();
+
+      await invite('chloe@apex.test', 'supprime');
+      vi.spyOn(addInvitation, 'execute').mockRejectedValue(new Error('base injoignable'));
+      await invite('chloe@apex.test');
+
+      expect(emailSender.sent).toEqual([]);
+    });
+
+    it("annonce un échec quand l'e-mail ne part pas", async () => {
+      const { emailSender, invite } = setup();
+      vi.spyOn(emailSender, 'send').mockRejectedValue(new Error('service injoignable'));
+
+      const { outcome } = await invite('chloe@apex.test');
+
+      expect(outcome).toMatchObject({
+        type: 'objective-invitation.failed',
+        payload: { code: 'UNKNOWN_ERROR', message: 'service injoignable' },
+      });
+    });
+
+    it("garde une annulation reçue pendant l'envoi, et la traite ensuite", async () => {
+      const { workflow, emailSender, invitations, outcomeOf } = setup();
+      let finishSending = (): void => undefined;
+      vi.spyOn(emailSender, 'send').mockReturnValue(new Promise((resolve) => (finishSending = resolve)));
+      await workflow.invite({
+        userId: 'alice',
+        objectiveId: 'o1',
+        recipient: 'chloe@apex.test',
+        right: 'read',
+      });
+      await vi.waitFor(() => expect(emailSender.send).toHaveBeenCalled());
+
+      const cancellation = outcomeOf(
+        workflow.cancel({ userId: 'alice', objectiveId: 'o1', invitationId: invitations[0].id }),
+      );
+      finishSending();
+
+      expect((await cancellation).outcome.type).toBe('objective-invitation.cancel.succeeded');
+      expect(invitations).toEqual([]);
     });
 
     it("rend l'id de la demande sans attendre son issue", async () => {
@@ -280,6 +361,25 @@ describe('ObjectiveInvitationWorkflow', () => {
       await expect(readers()).resolves.toEqual([]);
       await vi.waitFor(() => expect(workflow.activeInstanceCount).toBe(0));
       expect((await invite()).outcome.type).toBe('objective-invitation.succeeded');
+    });
+
+    it("un compte ne répond à l'invitation faite à son adresse qu'une fois celle-ci confirmée", async () => {
+      const { workflow, accounts, invitations, invite, outcomeOf, readers } = setup();
+      await invite('chloe@apex.test');
+      const chloe = { id: 'chloe', email: 'chloe@apex.test', confirmed: false };
+      accounts.push(chloe);
+      const answer = { userId: 'chloe', invitationId: invitations[0].id };
+
+      for (const early of [workflow.accept(answer), workflow.decline(answer)]) {
+        expect((await outcomeOf(early)).outcome.payload).toMatchObject({ code: 'INVITATION_NOT_FOUND' });
+      }
+      await expect(readers()).resolves.toEqual([]);
+
+      chloe.confirmed = true;
+      expect((await outcomeOf(workflow.accept(answer))).outcome.type).toBe(
+        'objective-invitation.accept.succeeded',
+      );
+      await expect(readers()).resolves.toEqual(['chloe']);
     });
 
     it("rend l'id de la réponse sans attendre son issue", async () => {

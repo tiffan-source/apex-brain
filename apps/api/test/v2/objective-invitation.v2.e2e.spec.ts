@@ -55,6 +55,25 @@ describe('v2 — inviter sur un objectif (e2e)', () => {
     ]);
   });
 
+  it('écrit à une adresse sans compte confirmé, pas aux autres, et répond pareil dans les deux cas', async () => {
+    const succeeded = recordEvents<ObjectiveInvitationSucceededEvent>(
+      t.app,
+      'objective-invitation.succeeded',
+    );
+    t.signIn('bilal@apex.test');
+
+    const known = await invite(alice);
+    const unknown = await invite(alice, { email: 'chloe@apex.test', right: 'read' });
+
+    for (const response of [known, unknown]) {
+      expect(response.status).toBe(202);
+      expect(response.body).toEqual({ requestId: expect.any(String) });
+    }
+    await vi.waitFor(() => expect(succeeded).toHaveLength(2));
+    expect(Object.keys(succeeded[0].payload)).toEqual(Object.keys(succeeded[1].payload));
+    expect(t.emails.sent.map(({ to }) => to)).toEqual(['chloe@apex.test']);
+  });
+
   it("répond sans attendre l'invitation", async () => {
     vi.spyOn(t.objectives.isMainObjectiveQuery, 'execute').mockReturnValue(new Promise(() => undefined));
 

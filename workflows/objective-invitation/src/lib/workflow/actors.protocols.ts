@@ -1,8 +1,8 @@
 /**
  * Ce que les machines demandent au reste de l'application. Les workflows déclarent ici leurs besoins, avec leurs
  * propres types : ni eux ni leurs machines ne connaissent un dépôt ou un cas d'usage. Les services qui implémentent ces
- * protocoles (`objective/`, `user/`, `invitation/`, `collaboration/`) passent par les queries et les commandes
- * des domaines, et par l'autorisation.
+ * protocoles (`objective/`, `user/`, `invitation/`, `collaboration/`, `email/`) passent par les queries et les
+ * commandes des domaines, par l'autorisation et par l'envoi d'e-mails.
  */
 
 // #region objective actor protocols
@@ -17,7 +17,7 @@ export abstract class IObjectiveActor {
 // #region user actor protocols
 
 export abstract class IUserActor {
-  /** L'id de la personne qui a un compte à cette adresse ; `null` si aucune. */
+  /** L'id de la personne qui a un compte confirmé à cette adresse ; `null` si aucune. */
   abstract findUserIdByEmail(email: string): Promise<string | null>;
 }
 
@@ -77,6 +77,22 @@ export abstract class ICollaborationActor {
 
   /** Donner ce droit à la personne sur l'objectif. Le lui donner de nouveau ne change rien. */
   abstract addCollaborator(input: AddCollaboratorInput): Promise<void>;
+}
+
+// #endregion
+
+// #region email actor protocols
+
+export type InviteToJoinInput = {
+  /** Le même message, renvoyé pour la même invitation, n'arrive qu'une fois. */
+  invitationId: string;
+  /** L'adresse invitée. */
+  recipient: string;
+};
+
+export abstract class IEmailActor {
+  /** Écrire au titulaire de l'adresse, qui n'a pas de compte, pour l'inviter à rejoindre Apex. */
+  abstract inviteToJoin(input: InviteToJoinInput): Promise<void>;
 }
 
 // #endregion

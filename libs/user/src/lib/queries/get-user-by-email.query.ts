@@ -3,10 +3,13 @@ export type GetUserByEmailQueryInput = {
   email: string;
 };
 
-/** L'id seulement : qui demande n'apprend ni les rôles de la personne, ni si son adresse est confirmée. */
+/** L'id seulement : qui demande n'apprend pas les rôles de la personne. */
 export type GetUserByEmailQueryOutput = { id: string };
 
-/** La personne qui a un compte à cette adresse ; `null` si aucune. */
+/**
+ * La personne dont c'est l'adresse confirmée ; `null` si aucune. Un compte qui n'a pas confirmé la sienne ne compte
+ * pas : rien ne dit qu'elle est à lui.
+ */
 export abstract class GetUserByEmailQuery {
   abstract execute(input: GetUserByEmailQueryInput): Promise<GetUserByEmailQueryOutput | null>;
 }

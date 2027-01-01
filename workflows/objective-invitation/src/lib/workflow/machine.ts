@@ -7,7 +7,9 @@ import { ObjectiveNotFoundError } from '../errors/objective-not-found.error';
 import {
   AddCollaboratorInput,
   ICollaborationActor,
+  IEmailActor,
   IInvitationActor,
+  InviteToJoinInput,
   InviteToObjectiveInput,
   IObjectiveActor,
   IUserActor,
@@ -24,6 +26,8 @@ export type MachineDependencies = {
   invitationService: IInvitationActor;
   /** L'invité collabore-t-il déjà ? En faire un collaborateur. */
   collaborationService: ICollaborationActor;
+  /** Écrire à une adresse sans compte. */
+  emailService: IEmailActor;
 };
 
 /** Qui demande, et sous quel id l'issue sera annoncée. */
@@ -49,6 +53,8 @@ export type InvitationContext = InviteToObjectiveInput & {
   userId: string;
   /** L'objectif depuis lequel on annule ; ne vaut que pour ce geste. */
   fromObjectiveId: string;
+  /** L'adresse invitée a un compte confirmé : son titulaire verra l'invitation dans l'application, sans e-mail. */
+  hasAccount: boolean;
   /** Les réponses reçues pendant une autre étape : elles passent l'une après l'autre. */
   answers: AnswerRequest[];
   /** La collaboration est enregistrée, mais l'invitation n'a pas encore pu s'effacer : il est trop tard pour refuser ou annuler. */
@@ -70,8 +76,9 @@ const requestOf = ({ gesture, requestId, userId }: InvitationContext) => ({ gest
  *
  *     inviter : vérifier l'objectif ─► vérifier le destinataire ─► vérifier qu'il ne collabore pas ─► enregistrer
  *                      └──────────────────────┴─────────────────────────────┴──────► rejetée ◄────────────┤
- *                                                                       ┌────────────────────────────────┘
- *                                                                       ▼
+ *                                     (sans compte confirmé) écrire à l'adresse invitée ◄─────────────────┤
+ *                                                                       │ ┌───────────────────────────────┘
+ *                                                                       ▼ ▼
  *        ┌───────────── refus ou panne ────────────────────► en attente d'une réponse
  *        │                                                              │
  *     répondre : trouver l'invitation ─► vérifier le destinataire  ◄────┘
@@ -108,13 +115,14 @@ export const getMachine = (deps: MachineDependencies) =>
           throw new CannotInviteYourselfError();
         }
       }),
-      checkNotCollaborator: fromPromise<void, InvitationContext>(
+      checkNotCollaborator: fromPromise<{ hasAccount: boolean }, InvitationContext>(
         async ({ input: { recipient, objectiveId } }) => {
           // Sans compte, on ne collabore à rien.
           const userId = await deps.userService.findUserIdByEmail(recipient);
           if (userId !== null && (await deps.collaborationService.isCollaborator(userId, objectiveId))) {
             throw new AlreadyCollaboratorError(objectiveId);
           }
+          return { hasAccount: userId !== null };
         },
       ),
       invite: fromPromise<void, InviteToObjectiveInput>(async ({ input }) => {
@@ -123,6 +131,9 @@ export const getMachine = (deps: MachineDependencies) =>
         // Supprimé depuis `checkObjective` : l'écriture l'a vu, et n'a rien laissé.
         if (result === 'objectiveNotFound') throw new ObjectiveNotFoundError(input.objectiveId);
       }),
+      inviteToJoin: fromPromise<void, InviteToJoinInput>(({ input }) =>
+        deps.emailService.inviteToJoin(input),
+      ),
       findInvitation: fromPromise<PendingInvitation | null, { invitationId: string }>(
         ({ input: { invitationId } }) => deps.invitationService.findInvitation(invitationId),
       ),
@@ -177,6 +188,7 @@ export const getMachine = (deps: MachineDependencies) =>
       requestId: '',
       userId: '',
       fromObjectiveId: '',
+      hasAccount: false,
       invitationId: '',
       objectiveId: '',
       recipient: '',
@@ -228,7 +240,7 @@ export const getMachine = (deps: MachineDependencies) =>
             invoke: {
               src: 'checkNotCollaborator',
               input: ({ context }) => context,
-              onDone: 'recording',
+              onDone: { target: 'recording', actions: assign(({ event }) => event.output) },
               onError: {
                 target: '#rejected',
                 actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
@@ -244,7 +256,14 @@ export const getMachine = (deps: MachineDependencies) =>
                 recipient,
                 right,
               }),
-              onDone: { target: '#awaitingAnswer', actions: 'announceSuccess' },
+              onDone: [
+                {
+                  guard: ({ context }) => context.hasAccount,
+                  target: '#awaitingAnswer',
+                  actions: 'announceSuccess',
+                },
+                { target: 'emailing' },
+              ],
               onError: [
                 {
                   guard: ({ event }) =>
@@ -260,6 +279,18 @@ export const getMachine = (deps: MachineDependencies) =>
                   actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
                 },
               ],
+            },
+          },
+          emailing: {
+            invoke: {
+              src: 'inviteToJoin',
+              input: ({ context: { invitationId, recipient } }) => ({ invitationId, recipient }),
+              onDone: { target: '#awaitingAnswer', actions: 'announceSuccess' },
+              onError: {
+                // L'invitation, elle, est enregistrée : elle attend, et peut s'annuler.
+                target: '#awaitingAnswer',
+                actions: { type: 'announceFailure', params: ({ event }) => toFailure(event.error) },
+              },
             },
           },
         },

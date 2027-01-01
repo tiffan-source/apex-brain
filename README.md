@@ -25,7 +25,7 @@ npx nx serve api                     # http://localhost:3000, documentation sur 
 En local, `WORKFLOW_STATE_STORE=memory` et `AKARI_ACCESS_STORE=memory` évitent d'avoir besoin de
 Firestore : l'état des conversations en cours et le journal d'usage d'Akari sont alors perdus au
 redémarrage, et les règles d'Akari sont celles de départ (3 messages pour `standard`, illimité pour
-`premium` et `admin`).
+`premium` et `admin`). `EMAIL_SENDER=memory` garde les e-mails en mémoire : aucun ne part.
 
 ## Commandes
 
@@ -42,7 +42,7 @@ Tout passe par Nx (`npx nx …`), comme dans Apex.
 | Intégration contre un OpenFGA local | `FGA_TEST_URL=http://localhost:8080 npx nx vite:test api` ([le lancer](libs/openfga/README.md)) |
 
 Projets : `api`, `chore`, `objective`, `user`, `auth`, `authorization`, `invitation`, `chat`, `ai`, `supabase`,
-`gemini`, `firebase`, `openfga`, `ai-assistant`, `objective-invitation`, `objective-collaboration`.
+`gemini`, `firebase`, `openfga`, `email`, `resend`, `ai-assistant`, `objective-invitation`, `objective-collaboration`.
 
 ## Structure
 
@@ -53,7 +53,8 @@ libs/objective|invitation|chat/  Domaines : cas d'usage, ports, modèles, querie
 libs/user|auth/           Identité : la personne, ses rôles, la connexion
 libs/ai/                  Capacité générique de génération IA
 libs/authorization/       L'autorisation : qui a quelle relation avec quelle ressource
-libs/supabase|gemini|firebase|openfga/  Adaptateurs d'infrastructure
+libs/email/               L'envoi d'e-mails
+libs/supabase|gemini|firebase|openfga|resend/  Adaptateurs d'infrastructure
 workflows/ai-assistant/   Orchestrateur XState de l'assistant
 workflows/objective-invitation/  Inviter une personne sur un objectif, accepter, refuser
 workflows/objective-collaboration/  Retirer un collaborateur d'un objectif, quitter un objectif partagé

@@ -136,6 +136,8 @@ cache sans tout relire :
   `code` : `CANNOT_INVITE_YOURSELF`, `ALREADY_INVITED` (cette adresse a une invitation en attente sur cet
   objectif), `ALREADY_COLLABORATOR` (son titulaire collabore déjà à cet objectif : son droit ne change pas),
   `OBJECTIVE_NOT_FOUND` (supprimé entre-temps) ou `UNKNOWN_ERROR` (une panne).
+- Si aucun compte confirmé ne porte l'adresse, son titulaire reçoit un e-mail qui l'invite à rejoindre Apex. La réponse
+  et l'événement ne disent pas s'il est parti. Un compte ne peut répondre qu'une fois son adresse confirmée.
 - L'adresse se compare sans les majuscules ni les espaces autour. L'invité n'a encore aucun accès.
 
 ### Annuler une invitation

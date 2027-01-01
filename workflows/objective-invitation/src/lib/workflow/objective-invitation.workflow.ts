@@ -78,6 +78,7 @@ export class ObjectiveInvitationWorkflow extends ApplicationWorkflow<
       userService,
       invitationService,
       collaborationService,
+      emailService,
       workflowStates,
       runtimeOptions,
     } = this.deps;
@@ -85,7 +86,13 @@ export class ObjectiveInvitationWorkflow extends ApplicationWorkflow<
     return new WorkflowRuntime(
       {
         name: OBJECTIVE_INVITATION_WORKFLOW,
-        machine: getMachine({ objectiveService, userService, invitationService, collaborationService }),
+        machine: getMachine({
+          objectiveService,
+          userService,
+          invitationService,
+          collaborationService,
+          emailService,
+        }),
         onAnnouncement: (announcement) => this.publishOutcome(announcement),
       },
       workflowStates,

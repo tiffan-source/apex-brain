@@ -46,6 +46,8 @@
       "@org/gemini": ["./libs/gemini/src/index.ts"],
       "@org/firebase": ["./libs/firebase/src/index.ts"],
       "@org/openfga": ["./libs/openfga/src/index.ts"],
+      "@org/email": ["./libs/email/src/index.ts"],
+      "@org/resend": ["./libs/resend/src/index.ts"],
       "@org/ai-assistant": ["./workflows/ai-assistant/src/index.ts"],
       "@org/objective-collaboration": ["./workflows/objective-collaboration/src/index.ts"],
       "@org/objective-invitation": ["./workflows/objective-invitation/src/index.ts"],
