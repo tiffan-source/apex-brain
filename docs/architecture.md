@@ -130,6 +130,7 @@ domaine, rien hors du dossier `bff/` ne les lit.
   attend la réponse de l'invité et finit quand il accepte ou refuse, ou quand le propriétaire annule. La table fait foi : chaque réponse y relit
   l'invitation, et une instance sans état stocké se rebâtit. Le workflow vérifie que l'invitation est adressée à la
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
+  Supprimer l'objectif efface ses invitations dans la base (deux triggers, à défaut de clé étrangère).
 - **Collaboration** ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)) : une fois l'invitation acceptée,
   `workflows/objective-collaboration` prend la suite, avec une instance par demande. `ObjectiveCollaborationWorkflow` y
   met fin, quand le propriétaire retire le collaborateur ou quand celui-ci quitte : refuser au propriétaire de quitter,
