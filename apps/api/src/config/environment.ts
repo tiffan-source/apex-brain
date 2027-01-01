@@ -51,6 +51,15 @@ export const environmentSchema = z
     FGA_MODEL_ID: z.ulid().optional(),
     FGA_API_TOKEN: z.string().optional(),
 
+    /**
+     * L'envoi des e-mails (docs/adr/0016-invitation-generique-workflow-par-ressource.md) : par Resend, ou gardés
+     * en mémoire sans qu'aucun ne parte. Avec Resend, il faut sa clé et l'expéditeur (à une adresse d'un
+     * domaine vérifié).
+     */
+    EMAIL_SENDER: z.enum(['resend', 'memory']).default('resend'),
+    RESEND_API_KEY: z.string().optional(),
+    EMAIL_FROM: z.string().optional(),
+
     ASSISTANT_IDLE_TIMEOUT_MINUTES: z.coerce.number().positive().default(30),
 
     THROTTLE_DEFAULT_LIMIT: z.coerce.number().int().positive().default(300),
@@ -69,6 +78,14 @@ export const environmentSchema = z
         path: ['FIREBASE_PROJECT_ID'],
         message: `requis quand ${inFirestore.map((store) => `${store}=firestore`).join(' ou ')}`,
       });
+    }
+
+    if (environment.EMAIL_SENDER === 'resend') {
+      for (const missing of (['RESEND_API_KEY', 'EMAIL_FROM'] as const).filter(
+        (variable) => !environment[variable],
+      )) {
+        context.addIssue({ code: 'custom', path: [missing], message: 'requis quand EMAIL_SENDER=resend' });
+      }
     }
 
     const openFga = ['FGA_API_URL', 'FGA_STORE_ID', 'FGA_MODEL_ID'] as const;

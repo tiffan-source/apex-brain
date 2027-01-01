@@ -28,6 +28,7 @@ describe.skipIf(!enabled)('API contre Supabase (intégration)', () => {
       GEMINI_API_KEY: 'non-utilisée',
       WORKFLOW_STATE_STORE: 'memory',
       AKARI_ACCESS_STORE: 'memory',
+      EMAIL_SENDER: 'memory',
       THROTTLE_AUTH_LIMIT: '1000',
       THROTTLE_DEFAULT_LIMIT: '10000',
     });

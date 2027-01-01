@@ -74,6 +74,44 @@ describe.skipIf(!openFgaTestUrl)('Inviter sur un objectif, contre OpenFGA (inté
     expect((await invite(alice, 'carole@apex.test', stage.id)).status).toBe(404);
   });
 
+  it("Chloé, invitée avant son inscription, reçoit un e-mail ; seule une adresse confirmée lui permet d'accepter", async () => {
+    const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
+    const accepted = recordEvents<ObjectiveInvitationAcceptSucceededEvent>(
+      t.app,
+      'objective-invitation.accept.succeeded',
+    );
+    const refused = recordEvents<ObjectiveInvitationAcceptFailedEvent>(
+      t.app,
+      'objective-invitation.accept.failed',
+    );
+    const alice = t.signIn('alice@apex.test', ['premium']);
+    const post = (path: string, who: { authorization: string }, body: object = {}) =>
+      t.http().post(path).set('Authorization', who.authorization).send(body);
+    const { id } = (await post('/v2/objectives', alice, { title: 'Courir un marathon' })).body;
+    await post(`/v2/objectives/${id}/invitations`, alice, { email: 'chloe@apex.test', right: 'read' });
+    await vi.waitFor(() => expect(invited).toHaveLength(1));
+    expect(t.emails.sent).toMatchObject([{ to: 'chloe@apex.test' }]);
+
+    // Elle s'inscrit : le compte seul ne donne aucun droit, et ne peut pas encore répondre.
+    const chloe = t.signIn('chloe@apex.test');
+    const account = t.auth.accounts.get('chloe@apex.test');
+    if (!account) throw new Error('Chloé devrait avoir un compte');
+    account.confirmed = false;
+    const participants = () =>
+      t.http().get(`/v2/bff/objectives/${id}/participants`).set('Authorization', chloe.authorization);
+    const accept = () => post(`/v2/invitations/${invited[0].payload.invitationId}/accept`, chloe);
+    expect((await participants()).status).toBe(404);
+    await accept();
+    await vi.waitFor(() => expect(refused).toHaveLength(1));
+
+    // Une fois l'adresse confirmée, elle accepte.
+    account.confirmed = true;
+    expect((await participants()).status).toBe(404);
+    await accept();
+    await vi.waitFor(() => expect(accepted).toHaveLength(1));
+    expect((await participants()).status).toBe(200);
+  });
+
   it("Bilal accepte l'invitation d'Alice : il voit les participants, dont lui, mais n'invite pas", async () => {
     const invited = recordEvents<ObjectiveInvitationSucceededEvent>(t.app, 'objective-invitation.succeeded');
     const accepted = recordEvents<ObjectiveInvitationAcceptSucceededEvent>(

@@ -2,12 +2,14 @@ import type { OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { Inject, Module } from '@nestjs/common';
 import { Authorization } from '@org/authorization';
 import { IdGenerator } from '@org/chore';
+import { EmailSender } from '@org/email';
 import { EventPublisher } from '@org/event-bus';
 import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
 import { IsMainObjectiveQuery } from '@org/objective';
 import type { ObjectiveInvitationWorkflowDependencies } from '@org/objective-invitation';
 import {
   CollaborationService,
+  EmailService,
   InvitationService,
   ObjectiveInvitationWorkflow,
   ObjectiveService,
@@ -53,12 +55,18 @@ const EVICTION_INTERVAL_MS = 5 * 60_000;
       inject: [Authorization],
     },
     {
+      provide: EmailService,
+      useFactory: (emailSender: EmailSender) => new EmailService(emailSender),
+      inject: [EmailSender],
+    },
+    {
       provide: ObjectiveInvitationWorkflow,
       useFactory: (
         objectiveService: ObjectiveService,
         userService: UserService,
         invitationService: InvitationService,
         collaborationService: CollaborationService,
+        emailService: EmailService,
         idGenerator: IdGenerator,
         workflowStates: ObjectiveInvitationWorkflowDependencies['workflowStates'],
         eventPublisher: EventPublisher,
@@ -68,6 +76,7 @@ const EVICTION_INTERVAL_MS = 5 * 60_000;
           userService,
           invitationService,
           collaborationService,
+          emailService,
           idGenerator,
           workflowStates,
           eventPublisher,
@@ -78,6 +87,7 @@ const EVICTION_INTERVAL_MS = 5 * 60_000;
         UserService,
         InvitationService,
         CollaborationService,
+        EmailService,
         IdGenerator,
         WorkflowStateStore,
         EventPublisher,

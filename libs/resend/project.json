@@ -1,0 +1,10 @@
+{
+  "name": "resend",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/resend/src",
+  "projectType": "library",
+  "tags": ["type:infra"],
+  "targets": {
+    "typecheck": {}
+  }
+}

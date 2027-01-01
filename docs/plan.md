@@ -81,9 +81,9 @@ parler à Supabase. La déconnexion figurait déjà dans les cas d'usage manquan
 un objectif ou une étape, comme les commandes de modification valent pour l'un ou l'autre. Il n'y
 a pas de règle métier : la propriété borne la suppression, et les `ON DELETE CASCADE` de la base
 emportent étapes, pas, conversation et messages. L'état de l'assistant vit dans Firestore, hors de
-cette cascade : la route met fin au workflow (`SendMessageToAIWorkflow.forget`) une fois l'objectif
-supprimé. C'est pour cela que `ObjectivesModule` importe `AssistantModule`, et que
-`ObjectiveInternalService`, dont seul l'assistant se sert, est construit dans ce dernier.
+cette cascade : une tâche de fond met fin au workflow (`SendMessageToAIWorkflow.forget`) une fois
+l'objectif supprimé ([ADR 0018](./adr/0018-nettoyage-en-arriere-plan-des-objectifs-supprimes.md)).
+`ObjectiveInternalService`, dont seul l'assistant se sert, est construit dans `AssistantModule`.
 
 Ce tableau est celui de la **v1**, retirée le 8 novembre 2026
 ([ADR 0007](./adr/0007-retrait-de-la-v1.md)) : il reste comme trace du portage. La **v2**
@@ -302,11 +302,12 @@ Supabase d'Apex ; [`docs/technical/queries.md`](./technical/queries.md) est mis 
   un objectif**, dans ce même workflow, où changer un droit viendra s'ajouter. **Après l'étape 28**, rejouer
   12 et 13 avec un pas ajouté par Bilal, et vérifier qu'Alice peut encore le modifier. Fait (30 décembre
   2026) : **étape 15a, effacer les invitations avec leur objectif**, dans la base (deux triggers) ; une demande
-  d'inviter encore en cours ne les recrée pas. Fait (31 décembre 2026) : **étape 15b, effacer les relations
-  avec leur objectif**, dans OpenFGA. Restent notamment :
+  d'inviter encore en cours ne les recrée pas. Fait (30 décembre 2026) : **étape 18, écrire à une adresse
+  invitée sans compte confirmé**, par Resend ; seuls les comptes confirmés comptent désormais dans le workflow.
+  Fait (1er janvier 2027) : **étape 15b, effacer les relations avec leur objectif**, dans OpenFGA, par une tâche de
+  fond ([ADR 0018](./adr/0018-nettoyage-en-arriere-plan-des-objectifs-supprimes.md)). Restent notamment :
   ouvrir l'arbre aux collaborateurs, montrer à l'invité ses invitations et au propriétaire celles qu'il peut
-  annuler, l'e-mail
-  à une adresse sans compte, porter l'issue au client (ADR 0014), déployer OpenFGA, y
+  annuler, porter l'issue au client (ADR 0014), déployer OpenFGA, y
   reprendre les propriétaires des objectifs qui existent, et
   faire passer les autres routes par la garde.
 - **Étapes et pas sans ordre** : ils sont indépendants, aucun n'en attend un autre. Une étape est

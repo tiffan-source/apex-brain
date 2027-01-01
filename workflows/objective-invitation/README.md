@@ -14,6 +14,8 @@ invite()
   vérifier la collaboration    ALREADY_COLLABORATOR      │
   enregistrer                  ALREADY_INVITED,          ┘
                                OBJECTIVE_NOT_FOUND (supprimé entre-temps)
+  si l'adresse n'a pas de compte confirmé :
+    lui écrire                 l'inviter à rejoindre Apex
     │   objective-invitation.succeeded | .failed
     ▼
 en attente d'une réponse ◄──────────────────────────── refus ou panne
@@ -41,7 +43,7 @@ accept() | decline() | cancel()
 - Ses acteurs (`workflow/actors.protocols.ts`) et les services qui les implémentent : `ObjectiveService` sur
   `IsMainObjectiveQuery`, `UserService` sur `GetUserByEmailQuery`, `InvitationService` sur
   `AddInvitationCommand`, `GetInvitationQuery` et `RemoveInvitationCommand`, `CollaborationService` sur
-  `Authorization`. Aucun cas d'usage, aucun dépôt.
+  `Authorization`, `EmailService` (qui remplit le template du message) sur `EmailSender`. Aucun cas d'usage, aucun dépôt.
 - Ses erreurs sont dans `errors/`.
 - Le droit d'inviter ou d'annuler ne se vérifie pas ici : OpenFGA le décide à l'entrée de l'API (`can_invite`). Que l'invitation
   soit adressée à qui y répond se vérifie au contraire ici : OpenFGA ne connaît pas les invitations.

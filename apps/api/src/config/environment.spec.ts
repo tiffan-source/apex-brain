@@ -6,6 +6,8 @@ const minimal = {
   SUPABASE_SECRET_KEY: 'secret',
   GEMINI_API_KEY: 'gemini',
   FIREBASE_PROJECT_ID: 'apex',
+  RESEND_API_KEY: 're_test',
+  EMAIL_FROM: 'Apex <apex@apex.test>',
 };
 
 describe('loadEnvironment', () => {
@@ -19,6 +21,7 @@ describe('loadEnvironment', () => {
       GEMINI_MODEL: 'gemini-3.8-flash',
       WORKFLOW_STATE_STORE: 'firestore',
       AKARI_ACCESS_STORE: 'firestore',
+      EMAIL_SENDER: 'resend',
       ASSISTANT_IDLE_TIMEOUT_MINUTES: 30,
     });
   });
@@ -85,5 +88,14 @@ describe('loadEnvironment', () => {
     expect(() => loadEnvironment({ ...minimal, FGA_API_URL: 'http://localhost:8080' })).toThrow(
       /FGA_STORE_ID[^]*FGA_MODEL_ID/,
     );
+  });
+
+  it('exige de quoi envoyer les e-mails, sauf quand ils restent en mémoire', () => {
+    const { RESEND_API_KEY: _key, EMAIL_FROM: _from, ...withoutEmail } = minimal;
+
+    expect(() => loadEnvironment(withoutEmail)).toThrow(/RESEND_API_KEY[^]*EMAIL_FROM/);
+    expect(loadEnvironment({ ...withoutEmail, EMAIL_SENDER: 'memory' })).toMatchObject({
+      EMAIL_SENDER: 'memory',
+    });
   });
 });
