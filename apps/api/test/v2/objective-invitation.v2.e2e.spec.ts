@@ -74,6 +74,21 @@ describe('v2 — inviter sur un objectif (e2e)', () => {
     expect(t.emails.sent.map(({ to }) => to)).toEqual(['chloe@apex.test']);
   });
 
+  it("annonce FAIL_TO_SEND_INVITATION quand l'e-mail ne part pas, sans laisser d'invitation", async () => {
+    const failed = recordEvents<ObjectiveInvitationFailedEvent>(t.app, 'objective-invitation.failed');
+    vi.spyOn(t.emails, 'send').mockRejectedValueOnce(new Error('service injoignable'));
+
+    const response = await invite(alice, { email: 'chloe@apex.test', right: 'read' });
+
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(failed).toHaveLength(1));
+    expect(failed[0].payload).toMatchObject({
+      requestId: response.body.requestId,
+      code: 'FAIL_TO_SEND_INVITATION',
+    });
+    expect(t.invitations.invitations).toEqual([]);
+  });
+
   it("répond sans attendre l'invitation", async () => {
     vi.spyOn(t.objectives.isMainObjectiveQuery, 'execute').mockReturnValue(new Promise(() => undefined));
 

@@ -16,6 +16,7 @@ invite()
                                OBJECTIVE_NOT_FOUND (supprimé entre-temps)
   si l'adresse n'a pas de compte confirmé :
     lui écrire                 l'inviter à rejoindre Apex
+      si l'e-mail ne part pas  FAIL_TO_SEND_INVITATION, après avoir effacé l'invitation ─► fin
     │   objective-invitation.succeeded | .failed
     ▼
 en attente d'une réponse ◄──────────────────────────── refus ou panne
