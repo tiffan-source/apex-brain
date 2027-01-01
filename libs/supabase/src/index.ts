@@ -9,6 +9,7 @@ export * from './lib/objectives/repositories/task.repository';
 export * from './lib/objectives/repositories/objective.repository';
 export * from './lib/objectives/queries/is-main-objective.query';
 export * from './lib/objectives/bff/get-objective-tree.query';
+export * from './lib/objectives/cleanup/deleted-objectives';
 
 // invitations
 

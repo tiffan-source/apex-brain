@@ -57,6 +57,7 @@ describe.skipIf(!openFgaTestUrl)('Supprimer un objectif partagé, contre OpenFGA
     expect(await relationsOn(tournoi)).toHaveLength(2);
 
     expect(await remove(alice, tournoi)).toBe(204);
+    await t.cleanUp();
     expect(await relationsOn(tournoi)).toEqual([]);
 
     // Recommencer ne touche à rien d'autre.

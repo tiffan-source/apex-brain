@@ -213,8 +213,8 @@ export class SendMessageToAIWorkflow extends ApplicationWorkflow<
    * persisté disparaît (il vit hors de la base, où la cascade ne l'atteint pas).
    *
    * À appeler une fois l'objectif supprimé : cette suppression a vérifié le propriétaire, et la
-   * conversation n'est plus là pour le faire ici. Une panne du stockage est journalisée sans
-   * remonter : l'objectif est déjà supprimé, et sans conversation cet état ne sera plus jamais lu.
+   * conversation n'est plus là pour le faire ici. Une panne du stockage remonte : l'acteur est arrêté,
+   * mais l'état reste, et l'oublier de nouveau l'efface.
    */
   forget(objectiveId: string): Promise<void> {
     return this.runtime.forget(objectiveId);

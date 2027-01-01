@@ -74,11 +74,10 @@ de l'objectif que l'on crée, puis inviter ([ADR 0016](./0016-invitation-generiq
   `500`.
 - **Les objectifs créés avant qu'OpenFGA soit configuré n'y ont pas de propriétaire** : la consultation de
   leurs participants est refusée, tant que leurs relations n'ont pas été reprises depuis Supabase.
-- **Supprimer un objectif efface ensuite toutes ses relations** (31 décembre 2026), propriétaire et collaborateurs,
-  par `deleteRelationshipsOf`, qui ne les nomme pas : un droit ajouté au modèle part aussi. Les deux bases n'ont pas de
-  transaction commune. Si OpenFGA ne répond pas, l'objectif est supprimé et la réponse est `500` ; supprimer de
-  nouveau termine le nettoyage, puis répond `404`. Ce nettoyage ne vise qu'un objectif qui n'existe plus : celui
-  de quelqu'un d'autre garde ses relations. Que seul le propriétaire supprime tient encore au filtre `ownerId`.
+- **Supprimer un objectif efface ensuite toutes ses relations** (1er janvier 2027), propriétaire et collaborateurs,
+  par `deleteRelationshipsOf`, qui ne les nomme pas : un droit ajouté au modèle part aussi. Une tâche de
+  fond le fait, et recommence après une panne
+  ([ADR 0018](./0018-nettoyage-en-arriere-plan-des-objectifs-supprimes.md)). Que seul le propriétaire supprime tient encore au filtre `ownerId`.
 - **La propriété est notée deux fois**, `user_id` dans Supabase et `owner` dans OpenFGA. Les autres
   routes filtrent toujours sur `ownerId` ; elles passeront à la garde une étape après l'autre, puis
   `ownerId` quittera le métier.

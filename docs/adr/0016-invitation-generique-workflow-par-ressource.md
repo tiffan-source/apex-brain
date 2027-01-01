@@ -156,8 +156,8 @@ Supprimer un objectif efface ses invitations dans la même transaction, et aucun
   demandera ses propres triggers.
 - **Une acceptation en cours pendant la suppression** peut écrire sa relation après le nettoyage d'OpenFGA. La machine
   vérifie donc l'objectif une seconde fois, l'écriture faite, et reprend le droit s'il n'existe plus
-  (`INVITATION_NOT_FOUND`). Si OpenFGA tombe en panne à cet instant, la relation reste, sur un objectif qui n'existe
-  plus ; le supprimer de nouveau l'efface.
+  (`INVITATION_NOT_FOUND`). Si OpenFGA tombe en panne à cet instant, la relation peut rester, sur un objectif qui n'existe
+  plus : elle n'ouvre que ses participants.
 - **L'état d'une invitation, final compris, reste dans le stockage des workflows** (Firestore), avec l'adresse
   invitée. C'est une trace technique ; « aucun historique » vaut pour les invitations.
 - **Une réponse interrompue par un arrêt du serveur reprend à la réponse suivante**, avant elle : une acceptation

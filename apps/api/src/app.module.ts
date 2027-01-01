@@ -15,6 +15,7 @@ import { EventsModule } from './events/events.module';
 import { HealthController } from './health/health.controller';
 import { ApiExceptionFilter } from './http/api-exception.filter';
 import { createValidationPipe } from './http/validation.pipe';
+import { ObjectiveCleanupModule } from './objective-cleanup/objective-cleanup.module';
 import { ObjectiveCollaborationModule } from './objective-collaboration/objective-collaboration.module';
 import { ObjectiveInvitationModule } from './objective-invitation/objective-invitation.module';
 import { ObjectivesModule } from './objectives/objectives.module';
@@ -46,6 +47,7 @@ export class AppModule {
         ObjectivesModule,
         ObjectiveInvitationModule,
         ObjectiveCollaborationModule,
+        ObjectiveCleanupModule,
         ConversationModule,
         AssistantModule,
       ],

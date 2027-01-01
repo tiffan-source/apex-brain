@@ -60,6 +60,21 @@ export type Database = {
           },
         ]
       }
+      deleted_objectives: {
+        Row: {
+          deleted_at: string
+          objective_id: string
+        }
+        Insert: {
+          deleted_at?: string
+          objective_id: string
+        }
+        Update: {
+          deleted_at?: string
+          objective_id?: string
+        }
+        Relationships: []
+      }
       invitations: {
         Row: {
           access_right: string

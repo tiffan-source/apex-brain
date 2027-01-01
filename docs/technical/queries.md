@@ -35,7 +35,8 @@ Every query receives the `ownerId` of the person asking and only returns what be
 
 Exception: a query that only runs behind an OpenFGA check takes no `ownerId` (`IsMainObjectiveQuery`,
 `docs/adr/0016-invitation-generique-workflow-par-ressource.md`). The permission is already decided, and
-the query must not be called without it.
+the query must not be called without it. `DeletedObjectives` takes none either: only the background
+cleanup reads it, never a route (`docs/adr/0018-nettoyage-en-arriere-plan-des-objectifs-supprimes.md`).
 
 
 ### Distinction between query and usecase

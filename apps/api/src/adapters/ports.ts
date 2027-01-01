@@ -6,7 +6,7 @@ import { AddMessageCommand, GetConversationsQuery } from '@org/chat';
 import { IdGenerator } from '@org/chore';
 import { EmailSender } from '@org/email';
 import { AddInvitationCommand, GetInvitationQuery, RemoveInvitationCommand } from '@org/invitation';
-import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
+import { DeletedObjectives, IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
 import { GetUserByEmailQuery } from '@org/user';
 import { WorkflowStateStore } from '@org/workflow-runtime';
@@ -21,6 +21,7 @@ export const PORTS = [
   ObjectiveRepository,
   TaskRepository,
   IsMainObjectiveQuery,
+  DeletedObjectives,
   GetObjectiveTreeQuery,
   GetUserByEmailQuery,
   AddInvitationCommand,

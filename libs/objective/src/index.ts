@@ -21,6 +21,7 @@ export * from './lib/queries/is-main-objective.query';
 
 export * from './lib/protocols/objective.repository';
 export * from './lib/protocols/task.repository';
+export * from './lib/protocols/deleted-objectives';
 
 export * from './lib/models/objective';
 export * from './lib/models/task';
