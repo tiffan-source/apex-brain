@@ -14,6 +14,7 @@ import { CurrentUser } from '../../auth/auth.decorators';
 import { openApiErrorSchema, openApiSchema } from '../../http/openapi';
 import { unwrap } from '../../http/result';
 import { taskIdParam, todayFocusResponseSchema } from '../objectives.schemas';
+import { RequiresWriteInTree } from '../tree-access';
 import type { MoveTaskBody, RenameBody, ReprioritizeTaskBody } from './objectives.v2.schemas';
 import {
   moveTaskSchema,
@@ -23,6 +24,11 @@ import {
 } from './objectives.v2.schemas';
 
 const taskNotFound = { status: 404, description: 'TASK_NOT_FOUND', schema: openApiErrorSchema() };
+const writeRightRequired = {
+  status: 403,
+  description: 'WRITE_RIGHT_REQUIRED',
+  schema: openApiErrorSchema(),
+};
 const invalidBody = { status: 400, description: 'VALIDATION_ERROR', schema: openApiErrorSchema() };
 const taskResponse = { status: 200, schema: openApiSchema(taskCommandResponseSchema) };
 
@@ -98,14 +104,13 @@ export class TasksV2Controller {
   }
 
   @Patch(':taskId/complete')
+  @RequiresWriteInTree('task', 'taskId')
   @ApiOperation({ operationId: 'completeTask', summary: 'Marquer un pas comme fait' })
   @ApiResponse(taskResponse)
+  @ApiResponse(writeRightRequired)
   @ApiResponse(taskNotFound)
-  async complete(
-    @CurrentUser() user: AuthenticatedUserOutput,
-    @Param('taskId', { schema: taskIdParam }) taskId: string,
-  ) {
-    return unwrap(await this.completeTask.execute({ taskId, ownerId: user.id }));
+  async complete(@Param('taskId', { schema: taskIdParam }) taskId: string) {
+    return unwrap(await this.completeTask.execute({ taskId }));
   }
 
   @Patch(':taskId/reopen')

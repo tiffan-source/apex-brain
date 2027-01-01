@@ -49,6 +49,18 @@ collaboration, dans le même workflow. L'issue est `objective-collaboration.leav
   tout de suite. Mais les deux façons de finir une collaboration auraient eu deux formes, et l'id des personnes serait
   entré dans un domaine.
 
+### Changer le droit
+
+`PATCH /v2/objectives/{objectiveId}/collaborators/{collaboratorId}/change-right` prend
+`{ right }` (`read` ou `write`) et répond `202 { requestId }`. Une seule commande porte les deux sens (étapes 22 et
+23). Sa permission est `can_change_collaborator_right`, au propriétaire seul, sans rôle exigé.
+
+- **Un collaborateur a une seule relation**, `reader` ou `writer`. Changer son droit remplace l'une par l'autre en une
+  seule écriture d'OpenFGA, qui échoue si la première n'existe pas. C'est cet échec qui donne
+  `COLLABORATOR_NOT_FOUND`, et non une vérification faite avant : entre les deux, un retrait pourrait passer, et la
+  personne retirée redeviendrait collaboratrice. Pour la même raison, retirer et quitter effacent toutes les relations en
+  une seule écriture. Le port `Authorization` gagne pour cela `replaceRelationship` et `deleteRelationships`.
+
 ## Conséquences
 
 - **L'effet est immédiat** : l'accès se demande à OpenFGA à chaque requête. La requête suivante de la personne retirée, ou
@@ -60,4 +72,4 @@ collaboration, dans le même workflow. L'issue est `objective-collaboration.leav
 - **L'issue ne sort pas encore du serveur** ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md)). Un échec est
   journalisé.
 - **À déployer** : écrire la nouvelle version du modèle dans OpenFGA et donner son id à l'API (`FGA_MODEL_ID`). Avec
-  l'ancienne, retirer et quitter répondent `500`.
+  l'ancienne, retirer, quitter et changer un droit répondent `500`.

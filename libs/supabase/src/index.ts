@@ -8,6 +8,8 @@ export * from './lib/objectives/mapper/task.mapper';
 export * from './lib/objectives/repositories/task.repository';
 export * from './lib/objectives/repositories/objective.repository';
 export * from './lib/objectives/queries/is-main-objective.query';
+export * from './lib/objectives/queries/get-main-objective-id.query';
+export * from './lib/objectives/commands/edit-task.command';
 export * from './lib/objectives/bff/get-objective-tree.query';
 
 // invitations

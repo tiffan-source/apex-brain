@@ -10,11 +10,11 @@ import {
 import {
   CollaborationAnnouncement,
   CollaborationContext,
-  CollaborationGesture,
   CollaborationMachine,
   CollaborationRequest,
   getMachine,
   MachineDependencies,
+  RightChangeRequest,
 } from './machine';
 
 /** Tout ce dont le workflow a besoin. De chaque service, il ne connaît que le protocole. */
@@ -37,10 +37,11 @@ const keyOf = (requestId: string): string => `${OBJECTIVE_COLLABORATION_WORKFLOW
 /**
  * Le workflow de la collaboration à un objectif (docs/adr/0017) : ce qu'elle devient une fois l'invitation acceptée.
  * Deux gestes y mettent fin : le propriétaire retire le collaborateur, ou le collaborateur quitte.
+ * Un troisième change son droit.
  *
  * Une instance par demande. Le geste prend la demande et rend son id, sans en attendre la fin : l'issue arrive par un
  * événement (`ObjectiveCollaborationEvent`). Que la personne ait le droit de faire le geste se vérifie avant, à
- * l'entrée de l'API ; qu'il y ait bien une collaboration à finir est une étape de la machine.
+ * l'entrée de l'API ; qu'il y ait bien une collaboration à finir, ou à changer, est une étape de la machine.
  */
 export class ObjectiveCollaborationWorkflow extends ApplicationWorkflow<
   CollaborationMachine,
@@ -62,28 +63,38 @@ export class ObjectiveCollaborationWorkflow extends ApplicationWorkflow<
 
   /** Prendre la demande de retirer un collaborateur, qui perdra tout droit sur l'objectif. */
   remove(input: Omit<CollaborationRequest, 'requestId'>): Promise<Result<{ requestId: string }>> {
-    return this.take('remove', input);
+    return this.take({ type: 'remove', request: input });
   }
 
   /** Prendre la demande de quitter un objectif : la personne met fin à sa propre collaboration, et à aucune autre. */
   leave({ userId, objectiveId }: LeaveInput): Promise<Result<{ requestId: string }>> {
-    return this.take('leave', { userId, objectiveId, collaboratorId: userId });
+    return this.take({ type: 'leave', request: { userId, objectiveId, collaboratorId: userId } });
+  }
+
+  /** Prendre la demande de changer le droit d'un collaborateur : la lecture ou l'écriture, à la place du sien. */
+  changeRight(input: Omit<RightChangeRequest, 'requestId'>): Promise<Result<{ requestId: string }>> {
+    return this.take({ type: 'changeRight', request: input });
   }
 
   private take(
-    gesture: CollaborationGesture,
-    request: Omit<CollaborationRequest, 'requestId'>,
+    gesture:
+      | { type: 'remove' | 'leave'; request: Omit<CollaborationRequest, 'requestId'> }
+      | { type: 'changeRight'; request: Omit<RightChangeRequest, 'requestId'> },
   ): Promise<Result<{ requestId: string }>> {
     return runWithResult(
       async () => {
         const requestId = this.deps.idGenerator.generateId();
         const instance = await this.runtime.obtain(keyOf(requestId), { create: true });
 
-        instance?.actor.send({ type: gesture, request: { ...request, requestId } });
+        instance?.actor.send(
+          gesture.type === 'changeRight'
+            ? { type: gesture.type, request: { ...gesture.request, requestId } }
+            : { type: gesture.type, request: { ...gesture.request, requestId } },
+        );
         return { requestId };
       },
       [],
-      `Failed to take the ${gesture} request`,
+      `Failed to take the ${gesture.type} request`,
     );
   }
 
@@ -93,16 +104,30 @@ export class ObjectiveCollaborationWorkflow extends ApplicationWorkflow<
 
   private toEvent(
     fact: CollaborationAnnouncement,
-    { gesture, requestId, userId, objectiveId, collaboratorId }: CollaborationContext,
+    { gesture, requestId, userId, objectiveId, collaboratorId, right }: CollaborationContext,
   ): ObjectiveCollaborationEvent {
     const id = this.deps.idGenerator.generateId();
-    const { removeSucceeded, removeFailed, leaveSucceeded, leaveFailed } = OBJECTIVE_COLLABORATION_EVENTS;
+    const {
+      removeSucceeded,
+      removeFailed,
+      leaveSucceeded,
+      leaveFailed,
+      changeRightSucceeded,
+      changeRightFailed,
+    } = OBJECTIVE_COLLABORATION_EVENTS;
 
     if (gesture === 'leave') {
       const request = { requestId, userId, objectiveId };
       return fact.type === 'succeeded'
         ? { id, type: leaveSucceeded, payload: request }
         : { id, type: leaveFailed, payload: { ...request, code: fact.code, message: fact.message } };
+    }
+
+    if (gesture === 'changeRight') {
+      const request = { requestId, userId, objectiveId, collaboratorId, right };
+      return fact.type === 'succeeded'
+        ? { id, type: changeRightSucceeded, payload: request }
+        : { id, type: changeRightFailed, payload: { ...request, code: fact.code, message: fact.message } };
     }
 
     const request = { requestId, userId, objectiveId, collaboratorId };

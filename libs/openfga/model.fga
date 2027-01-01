@@ -1,6 +1,7 @@
 # Qui peut faire quoi dans Apex (docs/adr/0015-openfga-decide-de-l-acces.md).
-# Les relations (`owner`, `reader`) sont des faits qu'on écrit. Le reste, OpenFGA l'en déduit : qui participe, et ce que
-# chacun peut faire (`can_*`).
+# Les relations (`owner`, `reader`, `writer`) sont des faits qu'on écrit. Le reste, OpenFGA l'en déduit : qui participe,
+# et ce que chacun peut faire (`can_*`). Un collaborateur a une seule relation : `reader` (il lit) ou `writer` (il lit et
+# écrit). Tout porte sur l'objectif principal, et vaut pour l'arbre entier.
 model
   schema 1.1
 
@@ -10,11 +11,15 @@ type objective
   relations
     define owner: [user]
     define reader: [user]
+    define writer: [user]
 
-    define participant: owner or reader
+    define participant: owner or reader or writer
 
+    define can_view: participant
+    define can_write: owner or writer
     define can_view_participants: participant
     define can_invite: owner
     define can_remove_collaborator: owner
+    define can_change_collaborator_right: owner
     # Le propriétaire peut le demander : c'est le workflow qui lui dit pourquoi il ne part pas (OWNER_CANNOT_LEAVE).
     define can_request_leave: participant

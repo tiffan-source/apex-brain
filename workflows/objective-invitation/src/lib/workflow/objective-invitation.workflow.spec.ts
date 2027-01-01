@@ -195,6 +195,20 @@ describe('ObjectiveInvitationWorkflow', () => {
       },
     );
 
+    it("n'invite pas un collaborateur qui a reçu l'écriture depuis son invitation", async () => {
+      const { authorization, invitations, invite } = setup();
+      authorization.grant({
+        userId: 'bilal',
+        relation: 'writer',
+        resource: { type: 'objective', id: 'o1' },
+      });
+
+      expect((await invite('bilal@apex.test')).outcome.payload).toMatchObject({
+        code: 'ALREADY_COLLABORATOR',
+      });
+      expect(invitations).toEqual([]);
+    });
+
     it("n'invite pas quand on ne peut pas savoir si la personne collabore déjà", async () => {
       const { authorization, invitations, invite } = setup();
       vi.spyOn(authorization, 'check').mockRejectedValue(new Error('OpenFGA injoignable'));

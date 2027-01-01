@@ -1,4 +1,6 @@
 import { MoveTaskUsecase, Objective, ObjectiveNotFoundError, RenameTaskUsecase, Task } from '@org/objective';
+import { SupabaseEditTaskCommand } from '../lib/objectives/commands/edit-task.command';
+import { SupabaseGetMainObjectiveIdQuery } from '../lib/objectives/queries/get-main-objective-id.query';
 import { SupabaseIsMainObjectiveQuery } from '../lib/objectives/queries/is-main-objective.query';
 import { SupabaseObjectiveRepository } from '../lib/objectives/repositories/objective.repository';
 import { SupabaseTaskRepository } from '../lib/objectives/repositories/task.repository';
@@ -123,6 +125,42 @@ describe.skipIf(!integrationEnabled)('Supabase — objectifs et pas (intégratio
     await expect(ask(root.id)).resolves.toBe(true);
     await expect(ask(stage.id)).resolves.toBe(false);
     await expect(ask('inconnu')).resolves.toBe(false);
+  });
+
+  it("retrouve l'objectif principal d'un élément sans demander à qui il est, chaque arbre à part", async () => {
+    const mainObjectiveId = new SupabaseGetMainObjectiveIdQuery(createIntegrationAccess());
+    const { root, stage, todo } = await seedTree();
+    const deep = await insertStage(stage.id, 'Le souffle');
+    const other = await seedTree();
+
+    for (const element of [
+      { type: 'objective', id: root.id },
+      { type: 'objective', id: deep.id },
+      { type: 'task', id: todo.id },
+    ] as const) {
+      await expect(mainObjectiveId.execute(element)).resolves.toBe(root.id);
+    }
+    await expect(mainObjectiveId.execute({ type: 'task', id: other.todo.id })).resolves.toBe(other.root.id);
+
+    // Un inconnu, et un id qui n'est pas du type annoncé.
+    for (const id of ['inconnu', root.id]) {
+      await expect(mainObjectiveId.execute({ type: 'task', id })).resolves.toBeNull();
+    }
+    await expect(mainObjectiveId.execute({ type: 'objective', id: todo.id })).resolves.toBeNull();
+  });
+
+  it('change un pas derrière la garde : ce pas seul, ses champs nommés seuls, toujours à sa propriétaire', async () => {
+    const editTask = new SupabaseEditTaskCommand(createIntegrationAccess());
+    const { done, todo } = await seedTree();
+    const [neighbour, before] = [await tasks.findById(done.id, alice), await tasks.findById(todo.id, alice)];
+
+    const edited = await editTask.execute({ taskId: todo.id, changes: { done: true } });
+
+    expect(edited).toEqual(before?.setDone(true));
+    await expect(tasks.findById(todo.id, alice)).resolves.toEqual(edited);
+    await expect(tasks.findById(todo.id, mallory)).resolves.toBeNull();
+    await expect(tasks.findById(done.id, alice)).resolves.toEqual(neighbour);
+    await expect(editTask.execute({ taskId: 'inconnu', changes: { done: true } })).resolves.toBeNull();
   });
 
   it('filtre les pas par propriétaire', async () => {

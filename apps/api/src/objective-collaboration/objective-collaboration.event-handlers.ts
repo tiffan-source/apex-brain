@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { UNKNOWN_ERROR } from '@org/chore';
 import type {
+  ObjectiveCollaborationChangeRightFailedEvent,
   ObjectiveCollaborationLeaveFailedEvent,
   ObjectiveCollaborationRemoveFailedEvent,
 } from '@org/objective-collaboration';
@@ -15,6 +16,11 @@ export class ObjectiveCollaborationEventHandlers {
   @OnEvent(OBJECTIVE_COLLABORATION_EVENTS.removeFailed)
   logRemoveFailure({ payload }: ObjectiveCollaborationRemoveFailedEvent): void {
     this.logFailure('Removal', payload);
+  }
+
+  @OnEvent(OBJECTIVE_COLLABORATION_EVENTS.changeRightFailed)
+  logChangeRightFailure({ payload }: ObjectiveCollaborationChangeRightFailedEvent): void {
+    this.logFailure('Right change', payload);
   }
 
   @OnEvent(OBJECTIVE_COLLABORATION_EVENTS.leaveFailed)

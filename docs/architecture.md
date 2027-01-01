@@ -55,8 +55,8 @@ Le métier ne voit jamais la personne ni ses rôles : il ne reçoit que l'id du 
 ([ADR 0002](./adr/0002-acces-aux-donnees.md)), et les rôles sont vérifiés à l'entrée de l'API
 ([ADR 0008](./adr/0008-roles.md)). `auth` dépend de `user`, jamais l'inverse ; `akari-access`
 (les droits Akari de chaque rôle) aussi. L'accès à une ressource se vérifie lui aussi à l'entrée de
-l'API, auprès d'OpenFGA ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) : une seule route le
-demande pour l'instant, les autres filtrent encore sur l'id du propriétaire.
+l'API, auprès d'OpenFGA ([ADR 0015](./adr/0015-openfga-decide-de-l-acces.md)) : les
+routes de la collaboration et `completeTask` le demandent, les autres filtrent encore sur l'id du propriétaire.
 
 Les doublures de test (`@org/<lib>/testing`) ne peuvent être importées que par des tests. Les
 lectures BFF (`@org/<lib>/bff`) ne peuvent être importées que par l'infrastructure qui les
@@ -92,6 +92,11 @@ domaine, rien hors du dossier `bff/` ne les lit.
     idParam: 'objectiveId' })`. `AuthorizationGuard` (`apps/api/src/authorization/`) pose la question pour
     la personne du jeton et l'id de l'URL. Un refus répond `404`, sous le code de la ressource
     (`OBJECTIVE_NOT_FOUND`).
+  - *Ouvrir une commande aux collaborateurs en écriture* : `@RequiresWriteInTree('task', 'taskId')`
+    (`apps/api/src/objectives/tree-access.ts`), ou `('objective', 'objectiveId')` pour un objectif ou une étape. La garde
+    retrouve l'objectif principal de l'élément (`GetMainObjectiveIdQuery`), y demande `can_write`, et répond
+    `403 WRITE_RIGHT_REQUIRED` à qui a seulement `can_view`, `404` sous le code de l'élément aux autres. Le cas d'usage
+    perd alors son `ownerId` et écrit par un port sans propriétaire (`EditTaskCommand`), qui ne protège rien à lui seul.
   - *Enregistrer une relation* : `Authorization.writeRelationship`, avant de créer la ressource. La
     création d'un objectif le fait (`ObjectivesV2Controller.create`) ; le métier n'en sait rien.
   - *Un nouveau geste* : une permission `can_…` de plus dans le modèle. *Une nouvelle ressource* : un type
@@ -127,10 +132,11 @@ domaine, rien hors du dossier `bff/` ne les lit.
   personne ; accepter enregistre la collaboration (une relation d'OpenFGA, par `Authorization`) avant d'effacer.
   Supprimer l'objectif efface ses invitations dans la base (deux triggers, à défaut de clé étrangère).
 - **Collaboration** ([ADR 0017](./adr/0017-une-collaboration-a-son-propre-workflow.md)) : une fois l'invitation acceptée,
-  `workflows/objective-collaboration` prend la suite. `ObjectiveCollaborationWorkflow` y met fin, quand le
-  propriétaire retire le collaborateur ou quand celui-ci quitte, avec une instance par demande : refuser au propriétaire
-  de quitter, vérifier que la personne collabore, puis effacer ses relations dans OpenFGA. Les routes répondent `202`,
-  l'issue est un événement.
+  `workflows/objective-collaboration` prend la suite, avec une instance par demande. `ObjectiveCollaborationWorkflow` y
+  met fin, quand le propriétaire retire le collaborateur ou quand celui-ci quitte : refuser au propriétaire de quitter,
+  vérifier que la personne collabore, puis effacer ses relations dans OpenFGA. Il change aussi le droit d'un
+  collaborateur, en remplaçant une relation par l'autre en une seule écriture. Les routes répondent `202`, l'issue est
+  un événement.
 - **Runtime des workflows** : `workflows/runtime` ([ADR 0010](./adr/0010-runtime-des-workflows-et-bus-d-evenements.md)).
   Il héberge les instances d'un workflow, une par clé (l'objectif) : création ou restauration,
   sauvegarde ordonnée de chaque transition par le port `WorkflowStateStore` (Firestore,

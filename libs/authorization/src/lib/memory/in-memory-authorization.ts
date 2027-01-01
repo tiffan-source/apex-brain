@@ -27,6 +27,28 @@ export class InMemoryAuthorization extends Authorization {
     );
   }
 
+  async deleteRelationships(relationships: Relationship[]): Promise<void> {
+    await Promise.all(relationships.map((relationship) => this.deleteRelationship(relationship)));
+  }
+
+  async replaceRelationship(relationship: Relationship, newRelation: string): Promise<boolean> {
+    const { userId, relation, resource } = relationship;
+    const isHeld = (asked: string) =>
+      this.granted.some(
+        (grant) =>
+          grant.userId === userId &&
+          grant.relation === asked &&
+          grant.resource.type === resource.type &&
+          grant.resource.id === resource.id,
+      );
+    if (!isHeld(relation)) return false;
+
+    // Rien n'attend entre les deux : comme dans OpenFGA, personne ne voit l'entre-deux.
+    void this.deleteRelationship(relationship);
+    if (!isHeld(newRelation)) this.grant({ userId, relation: newRelation, resource });
+    return true;
+  }
+
   async check({ userId, ...asked }: CheckRequest): Promise<boolean> {
     return (await this.listUsers(asked)).includes(userId);
   }

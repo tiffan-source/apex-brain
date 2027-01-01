@@ -1,4 +1,5 @@
 import type { BusEvent } from '@org/event-bus';
+import type { CollaboratorRight } from '../workflow/actors.protocols';
 
 /**
  * Les événements de la collaboration à un objectif (docs/adr/0010, 0017) : l'issue d'une demande, que la requête
@@ -13,6 +14,8 @@ export const OBJECTIVE_COLLABORATION_EVENTS = {
   removeFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.remove.failed`,
   leaveSucceeded: `${OBJECTIVE_COLLABORATION_WORKFLOW}.leave.succeeded`,
   leaveFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.leave.failed`,
+  changeRightSucceeded: `${OBJECTIVE_COLLABORATION_WORKFLOW}.change-right.succeeded`,
+  changeRightFailed: `${OBJECTIVE_COLLABORATION_WORKFLOW}.change-right.failed`,
 } as const;
 
 /** La demande de retrait dont un événement donne l'issue. */
@@ -31,6 +34,17 @@ type LeaveRequest = {
   /** La personne qui quitte. */
   userId: string;
   objectiveId: string;
+};
+
+/** La demande de changement de droit dont un événement donne l'issue. */
+type RightChangeRequest = {
+  requestId: string;
+  /** La personne qui change le droit. */
+  userId: string;
+  objectiveId: string;
+  collaboratorId: string;
+  /** Le droit demandé. */
+  right: CollaboratorRight;
 };
 
 type FailureReason = {
@@ -67,8 +81,22 @@ export type ObjectiveCollaborationLeaveFailedEvent = BusEvent<
   LeaveRequest & FailureReason
 >;
 
+/** Le collaborateur a ce droit, qu'il vienne de le recevoir ou qu'il l'ait déjà eu. */
+export type ObjectiveCollaborationChangeRightSucceededEvent = BusEvent<
+  typeof OBJECTIVE_COLLABORATION_EVENTS.changeRightSucceeded,
+  RightChangeRequest
+>;
+
+/** Le droit n'a pas changé : `COLLABORATOR_NOT_FOUND`, ou une panne, après laquelle on peut recommencer. */
+export type ObjectiveCollaborationChangeRightFailedEvent = BusEvent<
+  typeof OBJECTIVE_COLLABORATION_EVENTS.changeRightFailed,
+  RightChangeRequest & FailureReason
+>;
+
 export type ObjectiveCollaborationEvent =
   | ObjectiveCollaborationRemoveSucceededEvent
   | ObjectiveCollaborationRemoveFailedEvent
   | ObjectiveCollaborationLeaveSucceededEvent
-  | ObjectiveCollaborationLeaveFailedEvent;
+  | ObjectiveCollaborationLeaveFailedEvent
+  | ObjectiveCollaborationChangeRightSucceededEvent
+  | ObjectiveCollaborationChangeRightFailedEvent;

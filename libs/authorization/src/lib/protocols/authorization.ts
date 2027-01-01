@@ -40,4 +40,13 @@ export abstract class Authorization {
 
   /** Effacer une relation enregistrée. En effacer une qui n'existe pas ne change rien ; une panne lève une erreur. */
   abstract deleteRelationship(relationship: Relationship): Promise<void>;
+
+  /** Effacer plusieurs relations en une seule écriture : un remplacement simultané passe avant ou après, jamais entre. */
+  abstract deleteRelationships(relationships: Relationship[]): Promise<void>;
+
+  /**
+   * Remplacer une relation enregistrée par une autre, pour la même personne et la même ressource, en une seule
+   * écriture. Rend `false`, sans rien écrire, si la relation à remplacer n'existe pas ; une panne lève une erreur.
+   */
+  abstract replaceRelationship(relationship: Relationship, newRelation: string): Promise<boolean>;
 }

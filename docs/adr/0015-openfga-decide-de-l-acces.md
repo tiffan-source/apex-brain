@@ -65,6 +65,16 @@ OpenFGA décide des accès, et le métier n'en sait rien.
   création, qui peut se perdre (ADR 0010). Une étape n'a pas de propriétaire à elle : un objectif se
   partage avec tout son arbre.
 
+- **Écrire dans un arbre** (étape 21, 30 décembre 2026). Le droit porte sur l'objectif principal, et l'URL nomme souvent
+  un pas ou une étape. La route le déclare avec `@RequiresWriteInTree('task', 'taskId')` : la garde retrouve l'objectif
+  principal dans Supabase, puis demande `can_write` à OpenFGA. Écarté : enregistrer chaque étape et chaque pas dans
+  OpenFGA, qu'il faudrait tenir à jour à chaque ajout, déplacement et suppression, sans transaction commune.
+- **Qui voit l'arbre apprend ce qui lui manque** : un lecteur reçoit `403 WRITE_RIGHT_REQUIRED`, puisqu'il sait déjà que
+  l'arbre existe. Toute autre personne reçoit le `404` d'un élément inconnu. Une route qui ne le prévoit pas répond `404`
+  à tous.
+- **Le geste perd `ownerId` en passant à la garde** : cocher écrit par `EditTaskCommand`, un port sans propriétaire, sur
+  une seule ligne. Le pas garde le sien.
+
 On avance par étapes, chacune un parcours complet : consulter les participants, puis devenir propriétaire
 de l'objectif que l'on crée, puis inviter ([ADR 0016](./0016-invitation-generique-workflow-par-ressource.md)).
 
@@ -74,12 +84,14 @@ de l'objectif que l'on crée, puis inviter ([ADR 0016](./0016-invitation-generiq
   `500`.
 - **Les objectifs créés avant qu'OpenFGA soit configuré n'y ont pas de propriétaire** : la consultation de
   leurs participants est refusée, tant que leurs relations n'ont pas été reprises depuis Supabase.
+- **Cocher un pas aussi dépend d'OpenFGA**, pour tout le monde : sans lui, ou sur un objectif dont il ne connaît pas le
+  propriétaire, cocher répond `404` même au propriétaire. Le déployer et reprendre les propriétaires passe avant.
 - **Supprimer un objectif n'efface pas encore sa relation** : son ancien propriétaire peut toujours
   consulter ses participants, et n'y trouve que lui.
 - **La propriété est notée deux fois**, `user_id` dans Supabase et `owner` dans OpenFGA. Les autres
   routes filtrent toujours sur `ownerId` ; elles passeront à la garde une étape après l'autre, puis
   `ownerId` quittera le métier.
 - **OpenFGA est facultatif tant qu'il n'est pas déployé** : sans `FGA_API_URL`, l'API démarre et refuse
-  la consultation à tous. Il deviendra obligatoire quand d'autres routes en dépendront.
+  à tous ce qui lui demande une permission. Il deviendra obligatoire quand d'autres routes en dépendront.
 - **Changer une règle** demande d'écrire une nouvelle version du modèle dans OpenFGA, puis de donner son
   id à l'API (`FGA_MODEL_ID`) : l'ancienne sert jusque-là.
