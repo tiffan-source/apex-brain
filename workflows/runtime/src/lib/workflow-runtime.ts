@@ -160,7 +160,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
 
   /**
    * Oublier une instance : l'acteur s'arrête, même en pleine étape, et l'état stocké disparaît. Une panne du
-   * stockage est journalisée sans remonter.
+   * stockage remonte : l'instance a quitté la mémoire, et l'oublier de nouveau efface son état.
    */
   forget(key: string): Promise<void> {
     return this.withLock(key, async () => {
@@ -175,11 +175,7 @@ export class WorkflowRuntime<TMachine extends AnyStateMachine> {
         await tracked.persisting;
       }
 
-      try {
-        await this.store.delete(key);
-      } catch (error) {
-        this.logger.error(`Workflow ${key}: the persisted state could not be deleted`, error);
-      }
+      await this.store.delete(key);
     });
   }
 

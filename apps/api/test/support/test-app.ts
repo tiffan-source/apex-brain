@@ -24,9 +24,9 @@ import {
   InMemoryGetInvitationQuery,
   InMemoryRemoveInvitationCommand,
 } from '@org/invitation/testing';
-import { IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
+import { DeletedObjectives, IsMainObjectiveQuery, ObjectiveRepository, TaskRepository } from '@org/objective';
 import { GetObjectiveTreeQuery } from '@org/objective/bff';
-import { createInMemoryObjectiveInfrastructure } from '@org/objective/testing';
+import { createInMemoryObjectiveInfrastructure, InMemoryDeletedObjectives } from '@org/objective/testing';
 import type { Role } from '@org/user';
 import { GetUserByEmailQuery } from '@org/user';
 import { InMemoryGetUserByEmailQuery } from '@org/user/testing';
@@ -37,6 +37,7 @@ import { AppModule } from '../../src/app.module';
 import type { Environment } from '../../src/config/environment';
 import { loadEnvironment } from '../../src/config/environment';
 import { configureApp } from '../../src/configure-app';
+import { DeletedObjectivesCleanup } from '../../src/objective-cleanup/deleted-objectives-cleanup';
 
 export const TEST_ENVIRONMENT = {
   NODE_ENV: 'test',
@@ -68,6 +69,7 @@ export async function createTestApp(
   options: { modules?: Type[]; authorization?: Authorization } = {},
 ) {
   const objectives = createInMemoryObjectiveInfrastructure();
+  const deletedObjectives = new InMemoryDeletedObjectives(objectives.db);
   const invitations = new InMemoryAddInvitationCommand(
     ({ type, id }) => type !== 'objective' || objectives.db.objectives.has(id),
   );
@@ -99,6 +101,7 @@ export async function createTestApp(
       { provide: ObjectiveRepository, useValue: objectives.objectiveRepository },
       { provide: TaskRepository, useValue: objectives.taskRepository },
       { provide: IsMainObjectiveQuery, useValue: objectives.isMainObjectiveQuery },
+      { provide: DeletedObjectives, useValue: deletedObjectives },
       { provide: GetObjectiveTreeQuery, useValue: objectives.getObjectiveTreeQuery },
       {
         provide: GetUserByEmailQuery,
@@ -142,6 +145,9 @@ export async function createTestApp(
    */
   const settle = () => app.get(SendMessageToAIWorkflow).idle();
 
+  /** Un passage de la tâche de fond qui nettoie les objectifs supprimés, sans attendre son tour. */
+  const cleanUp = () => app.get(DeletedObjectivesCleanup).run();
+
   /**
    * Créer une personne et rendre de quoi appeler l'API en son nom. Sans `roles`, elle a `standard`
    * comme tout nouveau compte ; `[]` donne un compte sans rôle.
@@ -158,6 +164,7 @@ export async function createTestApp(
     http,
     signIn,
     objectives,
+    deletedObjectives,
     invitations,
     chat,
     auth,
@@ -169,6 +176,7 @@ export async function createTestApp(
     akariJournal,
     clock,
     settle,
+    cleanUp,
     close: () => app.close(),
   };
 }

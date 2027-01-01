@@ -1,6 +1,5 @@
 import { Body, Controller, Delete, HttpCode, HttpStatus, Inject, Param, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { SendMessageToAIWorkflow } from '@org/ai-assistant';
 import type { AuthenticatedUserOutput } from '@org/auth';
 import { Authorization } from '@org/authorization';
 import { IdGenerator } from '@org/chore';
@@ -55,7 +54,6 @@ export class ObjectivesV2Controller {
     @Inject(RemoveObjectiveDeadlineUsecase)
     private readonly removeObjectiveDeadline: RemoveObjectiveDeadlineUsecase,
     @Inject(DeleteObjectiveUsecase) private readonly deleteObjective: DeleteObjectiveUsecase,
-    @Inject(SendMessageToAIWorkflow) private readonly assistant: SendMessageToAIWorkflow,
     @Inject(Authorization) private readonly authorization: Authorization,
     @Inject(IdGenerator) private readonly ids: IdGenerator,
   ) {}
@@ -183,8 +181,8 @@ export class ObjectivesV2Controller {
   }
 
   /**
-   * Un objectif ou une étape, avec tout ce qui en dépend. La base emporte étapes, pas, conversation
-   * et messages ; l'état de l'assistant, qui vit hors de la base, part ensuite.
+   * La base emporte étapes, pas, conversation, messages et invitations. Ce qui vit hors d'elle part ensuite, en
+   * arrière-plan (`DeletedObjectivesCleanup`).
    */
   @Delete(':objectiveId')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -199,6 +197,5 @@ export class ObjectivesV2Controller {
     @Param('objectiveId', { schema: objectiveIdParam }) objectiveId: string,
   ): Promise<void> {
     unwrap(await this.deleteObjective.execute({ objectiveId, ownerId: user.id }));
-    await this.assistant.forget(objectiveId);
   }
 }

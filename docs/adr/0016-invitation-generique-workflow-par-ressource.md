@@ -153,9 +153,11 @@ Supprimer un objectif efface ses invitations dans la même transaction, et aucun
 - **L'issue ne sort pas encore du serveur** : l'événement est interne, et aucun flux ne le porte au client
   ([ADR 0014](./0014-temps-reel-un-flux-par-personne.md)). Un échec est journalisé.
 - **Pas de clé étrangère vers l'objectif**, puisque la ressource est générique : un autre type de ressource à partager
-  demandera ses propres triggers. La relation d'un objectif supprimé, elle, reste encore dans OpenFGA.
-- **Une acceptation en cours pendant la suppression** peut encore écrire sa relation dans OpenFGA. Elle n'ouvre rien
-  d'autre que les participants d'un objectif qui n'existe plus ; l'effacer viendra avec celle du propriétaire.
+  demandera ses propres triggers.
+- **Une acceptation en cours pendant la suppression** peut écrire sa relation après le nettoyage d'OpenFGA. La machine
+  vérifie donc l'objectif une seconde fois, l'écriture faite, et reprend le droit s'il n'existe plus
+  (`INVITATION_NOT_FOUND`). Si OpenFGA tombe en panne à cet instant, la relation peut rester, sur un objectif qui n'existe
+  plus : elle n'ouvre que ses participants.
 - **L'état d'une invitation, final compris, reste dans le stockage des workflows** (Firestore), avec l'adresse
   invitée. C'est une trace technique ; « aucun historique » vaut pour les invitations.
 - **Une réponse interrompue par un arrêt du serveur reprend à la réponse suivante**, avant elle : une acceptation

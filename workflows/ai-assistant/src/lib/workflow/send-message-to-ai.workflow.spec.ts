@@ -1039,14 +1039,18 @@ describe('SendMessageToAIWorkflow', () => {
       await expect(workflowStates.findById('m1')).resolves.not.toBeNull();
     });
 
-    it('journalise une panne du stockage sans la remonter', async () => {
-      const { workflow, workflowStates } = createWorkflowHarness();
-      const failure = new Error('Firestore indisponible');
-      vi.spyOn(workflowStates, 'delete').mockRejectedValueOnce(failure);
+    it("remonte une panne du stockage ; l'oublier de nouveau efface l'état", async () => {
+      const { workflow, ai, workflowStates } = createWorkflowHarness();
+      ai.willRespond(ai.text('Bonjour.'));
+      await workflow.sendMessage('o1', 'alice', 'Salut');
+      await waitForStatus(workflow, 'ready');
+      vi.spyOn(workflowStates, 'delete').mockRejectedValueOnce(new Error('Firestore indisponible'));
 
-      await expect(workflow.forget('o1')).resolves.toBeUndefined();
+      await expect(workflow.forget('o1')).rejects.toThrow('Firestore indisponible');
+      expect(workflow.activeInstanceCount).toBe(0);
 
-      expect(silentLogger.errors).toEqual([failure]);
+      await workflow.forget('o1');
+      await expect(workflowStates.findById('o1')).resolves.toBeNull();
     });
   });
 });

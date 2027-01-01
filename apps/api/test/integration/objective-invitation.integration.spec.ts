@@ -368,7 +368,8 @@ describe.skipIf(!openFgaTestUrl)('Inviter sur un objectif, contre OpenFGA (inté
     const alice = t.signIn('alice@apex.test', ['premium']);
     const as = { Authorization: alice.authorization };
     const { id } = (await t.http().post('/v2/objectives').set(as).send({ title: 'Courir' })).body;
-    await t.http().delete(`/v2/objectives/${id}`).set(as);
+    // La tâche de fond n'est pas encore passée : ses relations restent.
+    expect((await t.http().delete(`/v2/objectives/${id}`).set(as)).status).toBe(204);
 
     await t
       .http()

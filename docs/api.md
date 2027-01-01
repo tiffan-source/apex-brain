@@ -107,9 +107,11 @@ cache sans tout relire :
   comme une destination inconnue ou appartenant à une autre personne.
 - `deleteObjective` vaut pour un objectif comme pour une étape, et emporte tout ce qui en dépend :
   ses étapes, leurs pas et, pour un objectif principal, sa conversation, ses messages et son
-  assistant (arrêté même en plein tour). Supprimer une étape ne touche ni à son objectif, ni à sa
+  assistant (arrêté même en plein tour, en une minute environ). Supprimer une étape ne touche ni à son objectif, ni à sa
   conversation. Les invitations en attente sur l'objectif disparaissent avec lui : y répondre échoue par
-  `INVITATION_NOT_FOUND`. La suppression est définitive : il n'y a pas de corbeille.
+  `INVITATION_NOT_FOUND`. Les accès, collaborateurs compris, s'effacent ensuite en arrière-plan
+  ([ADR 0018](./adr/0018-nettoyage-en-arriere-plan-des-objectifs-supprimes.md)) : d'ici là, seuls ses participants
+  peuvent encore se lire. La suppression est définitive : il n'y a pas de corbeille.
 - Supprimer un élément déjà supprimé (double appui, nouvel essai après une coupure) répond `404` :
   le client peut le traiter comme un succès.
 - `importance` et `urgency` vont de 1 à 5 (à partir de 3 : important, urgent).

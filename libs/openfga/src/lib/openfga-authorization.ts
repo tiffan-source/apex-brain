@@ -1,7 +1,8 @@
-import { Authorization, CheckRequest, ListUsersRequest, Relationship } from '@org/authorization';
+import { Authorization, CheckRequest, ListUsersRequest, Relationship, Resource } from '@org/authorization';
 import {
   ClientWriteRequestOnDuplicateWrites,
   ClientWriteRequestOnMissingDeletes,
+  ConsistencyPreference,
   CredentialsMethod,
   OpenFgaClient,
 } from '@openfga/sdk';
@@ -21,6 +22,9 @@ export type OpenFgaConfig = {
  * erreur ; il ne désigne pourtant qu'une ressource, ou une personne, qui n'existe pas.
  */
 const APEX_ID = /^[\w-]{1,200}$/;
+
+/** Combien de relations OpenFGA rend, et efface, en une requête. */
+const MAX_TUPLES = 100;
 
 /** L'autorisation, décidée par OpenFGA d'après son modèle et les relations qu'il garde. */
 export class OpenFgaAuthorization extends Authorization {
@@ -72,5 +76,24 @@ export class OpenFgaAuthorization extends Authorization {
       // Le SDK réessaie après une coupure : la relation peut alors être déjà effacée.
       { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } },
     );
+  }
+
+  async deleteRelationshipsOf({ type, id }: Resource): Promise<void> {
+    if (!APEX_ID.test(id)) return;
+
+    // On efface ce qu'OpenFGA a enregistré, sans nommer les relations : un droit ajouté au modèle part aussi.
+    // Chaque lecture reprend du début, puisque les relations déjà lues sont effacées.
+    for (;;) {
+      const { tuples } = await this.client.read(
+        { object: `${type}:${id}` },
+        { pageSize: MAX_TUPLES, consistency: ConsistencyPreference.HigherConsistency },
+      );
+      if (tuples.length === 0) return;
+
+      await this.client.deleteTuples(
+        tuples.map(({ key: { user, relation, object } }) => ({ user, relation, object })),
+        { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } },
+      );
+    }
   }
 }

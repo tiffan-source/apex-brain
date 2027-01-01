@@ -328,6 +328,7 @@ describe('Conversation et assistant (e2e)', () => {
 
       expect(t.chat.db.conversations.size).toBe(0);
       expect(t.chat.db.messages.size).toBe(0);
+      await t.cleanUp();
       await expect(t.workflowStates.findById(objectiveId)).resolves.toBeNull();
 
       const afterwards = await Promise.all([
@@ -376,24 +377,11 @@ describe('Conversation et assistant (e2e)', () => {
         .http()
         .delete(`/v2/objectives/${objectiveId}`)
         .set('Authorization', mallory.authorization);
+      await t.cleanUp();
 
       expect(stolen.status).toBe(404);
       await expect(state()).resolves.toMatchObject({ status: 'ready' });
       await expect(t.workflowStates.findById(objectiveId)).resolves.not.toBeNull();
-    });
-
-    it("répond 204 quand l'état de l'assistant ne peut pas être effacé : l'objectif est déjà supprimé", async () => {
-      const logged = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-      vi.spyOn(t.workflowStates, 'delete').mockRejectedValueOnce(new Error('Firestore indisponible'));
-
-      const response = await remove();
-
-      expect(response.status).toBe(204);
-      expect(t.objectives.db.objectives.has(objectiveId)).toBe(false);
-      expect(logged).toHaveBeenCalledWith(
-        expect.stringContaining('could not be deleted'),
-        expect.stringContaining('Firestore indisponible'),
-      );
     });
   });
 
