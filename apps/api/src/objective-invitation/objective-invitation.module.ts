@@ -17,8 +17,6 @@ import {
 } from '@org/objective-invitation';
 import { GetUserByEmailQuery } from '@org/user';
 import { WorkflowStateStore } from '@org/workflow-runtime';
-import type { Environment } from '../config/environment';
-import { APP_ENVIRONMENT } from '../config/environment';
 import { nestWorkflowLogger } from '../workflows/nest-workflow-logger';
 import { InvitationController } from './invitation.controller';
 import { ObjectiveInvitationController } from './objective-invitation.controller';
@@ -26,9 +24,6 @@ import { ObjectiveInvitationEventHandlers } from './objective-invitation.event-h
 
 /** À quelle fréquence libérer la mémoire des invitations qui attendent une réponse. */
 const EVICTION_INTERVAL_MS = 5 * 60_000;
-
-/** Où mène l'e-mail quand il ne part pas (`EMAIL_SENDER=memory`) et que l'adresse n'est pas donnée. */
-const LOCAL_WEB_APP_URL = 'http://localhost:4200';
 
 /** Inviter sur un objectif, accepter, refuser, annuler (docs/adr/0016) : le workflow, construit avec ses dépendances. */
 @Module({
@@ -61,9 +56,8 @@ const LOCAL_WEB_APP_URL = 'http://localhost:4200';
     },
     {
       provide: EmailService,
-      useFactory: (emailSender: EmailSender, { WEB_APP_URL }: Environment) =>
-        new EmailService(emailSender, WEB_APP_URL ?? LOCAL_WEB_APP_URL),
-      inject: [EmailSender, APP_ENVIRONMENT],
+      useFactory: (emailSender: EmailSender) => new EmailService(emailSender),
+      inject: [EmailSender],
     },
     {
       provide: ObjectiveInvitationWorkflow,

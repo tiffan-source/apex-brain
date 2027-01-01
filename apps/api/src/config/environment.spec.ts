@@ -8,7 +8,6 @@ const minimal = {
   FIREBASE_PROJECT_ID: 'apex',
   RESEND_API_KEY: 're_test',
   EMAIL_FROM: 'Apex <apex@apex.test>',
-  WEB_APP_URL: 'https://apex.test',
 };
 
 describe('loadEnvironment', () => {
@@ -92,9 +91,9 @@ describe('loadEnvironment', () => {
   });
 
   it('exige de quoi envoyer les e-mails, sauf quand ils restent en mémoire', () => {
-    const { RESEND_API_KEY: _key, EMAIL_FROM: _from, WEB_APP_URL: _url, ...withoutEmail } = minimal;
+    const { RESEND_API_KEY: _key, EMAIL_FROM: _from, ...withoutEmail } = minimal;
 
-    expect(() => loadEnvironment(withoutEmail)).toThrow(/RESEND_API_KEY[^]*EMAIL_FROM[^]*WEB_APP_URL/);
+    expect(() => loadEnvironment(withoutEmail)).toThrow(/RESEND_API_KEY[^]*EMAIL_FROM/);
     expect(loadEnvironment({ ...withoutEmail, EMAIL_SENDER: 'memory' })).toMatchObject({
       EMAIL_SENDER: 'memory',
     });

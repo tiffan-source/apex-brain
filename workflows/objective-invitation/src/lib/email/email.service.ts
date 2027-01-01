@@ -1,34 +1,15 @@
-import { EmailSender } from '@org/email';
+import { compose, EmailSender } from '@org/email';
 import { IEmailActor, InviteToJoinInput } from '../workflow/actors.protocols';
+import { INVITE_TO_JOIN_TEMPLATE } from './invite-to-join.template';
 
-/**
- * L'acteur e-mail du workflow, branché sur `@org/email` : c'est ici que s'écrit le message.
- *
- * Il ne nomme ni l'objectif, ni qui invite : l'invité les verra dans l'application, une fois son adresse confirmée.
- */
+/** L'acteur e-mail du workflow, branché sur `@org/email` : il choisit le template, le fait remplir et l'envoie. */
 export class EmailService implements IEmailActor {
-  constructor(
-    private readonly emailSender: EmailSender,
-    /** L'adresse du client web, où l'on crée son compte. */
-    private readonly webAppUrl: string,
-  ) {}
+  constructor(private readonly emailSender: EmailSender) {}
 
-  inviteToJoin({ invitationId, recipient }: InviteToJoinInput): Promise<void> {
-    const invitation = 'Quelqu’un vous invite à collaborer à un objectif dans Apex.';
-    const instructions =
-      'Créez votre compte avec cette adresse e-mail et confirmez-la : vous pourrez alors répondre à l’invitation.';
-    const ignore = 'Si vous n’attendiez pas cette invitation, ignorez ce message.';
-
-    return this.emailSender.send({
+  async inviteToJoin({ invitationId, recipient }: InviteToJoinInput): Promise<void> {
+    await this.emailSender.send({
+      ...compose(INVITE_TO_JOIN_TEMPLATE),
       to: recipient,
-      subject: 'Vous êtes invité à rejoindre Apex',
-      text: [invitation, instructions, this.webAppUrl, ignore].join('\n\n'),
-      html: [
-        `<p>${invitation}</p>`,
-        `<p>${instructions}</p>`,
-        `<p><a href="${this.webAppUrl}">Rejoindre Apex</a></p>`,
-        `<p>${ignore}</p>`,
-      ].join('\n'),
       idempotencyKey: `objective-invitation/${invitationId}`,
     });
   }

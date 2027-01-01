@@ -85,7 +85,6 @@ describe("Adaptateurs de production : l'envoi des e-mails", () => {
       EMAIL_SENDER: 'resend',
       RESEND_API_KEY: 're_test',
       EMAIL_FROM: 'Apex <apex@apex.test>',
-      WEB_APP_URL: 'https://apex.test',
     });
     expect(withResend.get(EmailSender)).toBeInstanceOf(ResendEmailSender);
 

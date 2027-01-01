@@ -52,7 +52,7 @@ describe('ObjectiveInvitationWorkflow', () => {
           removeInvitation,
         ),
         collaborationService: new CollaborationService(authorization),
-        emailService: new EmailService(emailSender, 'https://apex.test'),
+        emailService: new EmailService(emailSender),
         idGenerator,
         workflowStates,
         eventPublisher: { publish: async (event) => void events.push(event) },
@@ -154,8 +154,8 @@ describe('ObjectiveInvitationWorkflow', () => {
           {
             to: 'chloe@apex.test',
             subject: expect.stringContaining('Apex'),
-            text: expect.stringContaining('https://apex.test'),
-            html: expect.stringContaining('href="https://apex.test"'),
+            text: expect.stringContaining('https://todo-30edf.web.app/'),
+            html: expect.stringContaining('href="https://todo-30edf.web.app/"'),
             idempotencyKey: `objective-invitation/${invitations[0].id}`,
           },
         ]);
